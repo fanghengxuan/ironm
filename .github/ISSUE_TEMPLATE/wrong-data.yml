@@ -1,0 +1,49 @@
+name: An exercise or food is wrong
+description: "IronM recognised an exercise as a different one (or not at all), lit the wrong muscles, listed the wrong equipment, or has wrong nutrition numbers."
+title: "data: <what you wrote> → <what IronM did>"
+labels: ["bug", "good first issue"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This is the highest-leverage report the project takes. A fix is usually one entry in
+        `ironm_agent/exercises.yaml` (with its rows in `exercise_tags.yaml` and `exercise_feel.yaml`)
+        or in the food data. Cover personal data in screenshots.
+  - type: dropdown
+    id: kind
+    attributes:
+      label: What is wrong
+      options:
+        - Exercise recognised as a different one, or not at all
+        - Muscles or body map
+        - Equipment
+        - How-to, cues or form check
+        - Food or nutrition numbers
+        - Other
+    validations:
+      required: true
+  - type: input
+    id: said
+    attributes:
+      label: Exactly what you wrote or said
+      placeholder: "弹力绳划船 / RDL / 麦当劳板烧鸡腿堡"
+    validations:
+      required: true
+  - type: input
+    id: got
+    attributes:
+      label: What IronM did
+      placeholder: "Recognised as 哑铃推举"
+    validations:
+      required: true
+  - type: input
+    id: right
+    attributes:
+      label: What is right
+    validations:
+      required: true
+  - type: input
+    id: source
+    attributes:
+      label: Source, if any
+      description: A link, the brand's published nutrition table, a textbook.

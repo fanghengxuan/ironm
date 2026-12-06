@@ -1,6 +1,7 @@
 """用自己的模型（spec [2026-11-03] §153、[2026-11-05] §167）：每个人填自己的 API，没有默认模型。
 
 - 服务商预设（PRESETS）或自定义（兼容 OpenAI 格式）；自定义地址只许 https 公网地址（防止被拿来访问内网）。
+  自己部署、模型也在自己电脑或内网上的，打开 IRONM_LOCAL_MODELS 后可以用 http 和内网、本机地址（§343 需求 3）。
 - 密钥用 mirobody 的加密函数存；对外只给末四位；日志不记密钥和接口返回的内容。
 - pick(user_id)：他自己填的模型（所有环节都走他的对话模型，看图走看图模型）；没填返回 None，
   调用方说"先填你自己的模型"（网页接口回 428），后台任务跳过。不拿服务器的密钥顶上。
@@ -13,6 +14,7 @@ import asyncio
 import base64
 import ipaddress
 import logging
+import os
 import socket
 import struct
 import zlib
@@ -74,30 +76,47 @@ class BadAddress(ValueError):
     pass
 
 
+LOCAL_ENV = "IRONM_LOCAL_MODELS"  # 1 = 自己部署：模型地址可以用 http 和内网、本机（§343 需求 3）；线上网站不开
+
+
+def local_models() -> bool:
+    return os.environ.get(LOCAL_ENV, "").strip().lower() in ("1", "true", "yes", "on")
+
+
 def check_url(provider: str, base_url: str) -> str:
-    """预设用预设的地址；自定义的只许 https、主机解析出来全是公网地址。返回要用的地址。"""
+    """预设用预设的地址；自定义的只许 https、主机解析出来全是公网地址。返回要用的地址。
+    开了 IRONM_LOCAL_MODELS 的（自己部署）还可以用 http 和内网、本机地址；云服务器的元数据地址（169.254.x.x 这类）照旧不行。"""
     if provider in PRESETS:
         return PRESETS[provider].base_url
+    local = local_models()
     u = urlparse(base_url.strip())
-    if u.scheme != "https" or not u.hostname:
-        raise BadAddress("接口地址要以 https:// 开头")
+    if u.scheme not in (("https", "http") if local else ("https",)) or not u.hostname:
+        raise BadAddress("接口地址要以 http:// 或 https:// 开头" if local else "接口地址要以 https:// 开头")
     try:
-        infos = socket.getaddrinfo(u.hostname, u.port or 443, proto=socket.IPPROTO_TCP)
+        infos = socket.getaddrinfo(u.hostname, u.port or (443 if u.scheme == "https" else 80), proto=socket.IPPROTO_TCP)
     except OSError as e:
         raise BadAddress("这个地址解析不出来，检查一下有没有写错") from e
     for info in infos:
-        if not ipaddress.ip_address(info[4][0]).is_global:
+        ip = ipaddress.ip_address(info[4][0])
+        if local:
+            if ip.is_link_local or ip.is_multicast or ip.is_unspecified or ip.is_reserved:
+                raise BadAddress("不能用这个地址")
+        elif not ip.is_global:
             raise BadAddress("不能用内网或本机的地址")
     return base_url.strip().rstrip("/")
 
 
 def config_for(m: UserModel) -> ModelsConfig:
     """他的模型配置：所有对话环节都用他的对话模型，看图用看图模型（没填用对话模型）。"""
-    extra = dict(PRESETS[m.provider].extra_body or {}) if m.provider in PRESETS else {}
+    def extra(model: str) -> dict[str, Any]:
+        if m.provider in PRESETS:
+            return dict(PRESETS[m.provider].extra_body or {})
+        # 自定义服务商（中转）：DeepSeek 模型和官方一样关思考（§294）；别家不认这个参数，不带
+        return dict(PRESETS["deepseek"].extra_body or {}) if "deepseek" in model.lower() else {}
 
     def stage(model: str) -> StageModel:
         return StageModel(base_url=m.base_url, model=model, api_key_env=KEY_ENV,
-                          extra_body=extra, timeout_s=45, max_retries=1)  # fmt: skip
+                          extra_body=extra(model), timeout_s=45, max_retries=1)  # fmt: skip
 
     chat = stage(m.chat_model)
     return ModelsConfig(

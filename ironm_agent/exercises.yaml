@@ -110,6 +110,7 @@ exercises:
 
   - id: bulgarian-split-squat
     name: 保加利亚分腿蹲
+    sides: true
     part: 腿臀
     muscles: 股四头肌、臀大肌
     equipment: [自重, 哑铃]
@@ -127,6 +128,7 @@ exercises:
 
   - id: reverse-lunge
     name: 后撤弓步
+    sides: true
     part: 腿臀
     muscles: 股四头肌、臀大肌
     equipment: [自重, 哑铃]
@@ -160,6 +162,7 @@ exercises:
 
   - id: step-up
     name: 台阶上下
+    sides: true
     part: 腿臀
     muscles: 股四头肌、臀大肌
     equipment: [自重, 哑铃]
@@ -194,6 +197,7 @@ exercises:
 
   - id: band-lateral-walk
     name: 弹力带侧向走
+    sides: true
     part: 腿臀
     muscles: 臀中肌
     equipment: [弹力带]
@@ -278,6 +282,7 @@ exercises:
 
   - id: one-arm-row
     name: 单臂哑铃划船
+    sides: true
     part: 背
     muscles: 背阔肌、菱形肌、肱二头肌
     equipment: [哑铃]
@@ -443,6 +448,7 @@ exercises:
 
   - id: dead-bug
     name: 死虫式
+    sides: true
     part: 核心
     muscles: 腹横肌、腹直肌
     equipment: [自重]
@@ -460,6 +466,7 @@ exercises:
 
   - id: side-plank
     name: 侧平板支撑
+    sides: true
     timed: true
     part: 核心
     muscles: 腹斜肌、臀中肌
@@ -477,6 +484,7 @@ exercises:
 
   - id: bird-dog
     name: 鸟狗式
+    sides: true
     part: 核心
     muscles: 竖脊肌、臀大肌、腹横肌
     equipment: [自重]
@@ -578,6 +586,7 @@ exercises:
 
   - id: walking-lunge
     name: 哑铃行进弓步
+    sides: true
     part: 腿臀
     muscles: 股四头肌、臀大肌
     equipment: [哑铃, 自重]
@@ -629,6 +638,7 @@ exercises:
 
   - id: single-leg-rdl
     name: 单腿罗马尼亚硬拉
+    sides: true
     part: 腿臀
     muscles: 腘绳肌、臀大肌、臀中肌
     equipment: [哑铃, 壶铃, 自重]
@@ -731,6 +741,7 @@ exercises:
 
   - id: side-lunge
     name: 哑铃侧弓步
+    sides: true
     part: 腿臀
     muscles: 大腿内侧、臀大肌、股四头肌
     equipment: [哑铃, 自重]
@@ -765,6 +776,7 @@ exercises:
 
   - id: pistol-squat
     name: 单腿深蹲
+    sides: true
     part: 腿臀
     muscles: 股四头肌、臀大肌、臀中肌
     equipment: [自重]
@@ -783,6 +795,7 @@ exercises:
 
   - id: band-kickback
     name: 弹力带臀部后踢
+    sides: true
     part: 腿臀
     muscles: 臀大肌
     equipment: [弹力带]
@@ -991,7 +1004,7 @@ exercises:
     name: 反向划船
     part: 背
     muscles: 背阔肌、斜方肌、三角肌后束
-    equipment: [单杠, 自重]
+    equipment: [单杠, 器械]  # 要横杠：低单杠或史密斯（§327）；只有自重的在家做门把手毛巾划船
     level: 入门
     steps:
       - 躺在低单杠或史密斯杠下，双手握杠
@@ -1177,6 +1190,7 @@ exercises:
 
   - id: cable-lateral-raise
     name: 单臂绳索侧平举
+    sides: true
     part: 肩
     muscles: 三角肌中束
     equipment: [器械, 弹力带]
@@ -1364,6 +1378,7 @@ exercises:
 
   - id: russian-twist
     name: 俄罗斯转体
+    sides: true
     part: 核心
     muscles: 腹斜肌
     equipment: [自重, 哑铃]
@@ -1398,6 +1413,7 @@ exercises:
 
   - id: pallof-press
     name: 抗旋转推
+    sides: true
     part: 核心
     muscles: 腹斜肌、腹直肌
     equipment: [弹力带, 器械]
@@ -1416,6 +1432,7 @@ exercises:
 
   - id: side-bend
     name: 哑铃体侧屈
+    sides: true
     part: 核心
     muscles: 腹斜肌
     equipment: [哑铃]
@@ -1434,6 +1451,7 @@ exercises:
 
   - id: plank-shoulder-tap
     name: 平板支撑交替拍肩
+    sides: true
     part: 核心
     muscles: 腹直肌、腹斜肌
     equipment: [自重]
@@ -1470,6 +1488,7 @@ exercises:
 
   - id: dumbbell-snatch
     name: 哑铃单臂抓举
+    sides: true
     part: 全身
     muscles: 臀大肌、腘绳肌、肩
     equipment: [哑铃, 壶铃]
@@ -1505,6 +1524,7 @@ exercises:
 
   - id: hip-flexor-stretch
     name: 跪姿髋屈肌拉伸
+    sides: true
     part: 拉伸放松
     muscles: 大腿前侧上部、髋前侧
     equipment: [自重]
@@ -1522,6 +1542,7 @@ exercises:
 
   - id: hamstring-band-stretch
     name: 仰卧弹力带大腿后侧拉伸
+    sides: true
     part: 拉伸放松
     muscles: 大腿后侧
     equipment: [弹力带]
@@ -1539,6 +1560,7 @@ exercises:
 
   - id: quad-stretch
     name: 站姿大腿前侧拉伸
+    sides: true
     part: 拉伸放松
     muscles: 大腿前侧
     equipment: [自重]
@@ -1556,6 +1578,7 @@ exercises:
 
   - id: pigeon-stretch
     name: 鸽子式拉伸
+    sides: true
     part: 拉伸放松
     muscles: 臀部、髋外侧
     equipment: [自重]
@@ -1573,6 +1596,7 @@ exercises:
 
   - id: calf-stretch
     name: 站姿小腿拉伸
+    sides: true
     part: 拉伸放松
     muscles: 小腿
     equipment: [自重]
@@ -1642,6 +1666,7 @@ exercises:
   # §79：标准三分化里的单手绳索下拉
   - id: single-arm-pulldown
     name: 单臂高位下拉
+    sides: true
     part: 背
     muscles: 背阔肌、肱二头肌
     equipment: [器械, 弹力带]
@@ -2004,6 +2029,7 @@ exercises:
 
   - id: curtsy-lunge
     name: 交叉后撤弓步
+    sides: true
     part: 腿臀
     muscles: 臀大肌、臀中肌、股四头肌
     equipment: [自重, 哑铃]
@@ -2022,6 +2048,7 @@ exercises:
 
   - id: split-squat
     name: 原地分腿蹲
+    sides: true
     part: 腿臀
     muscles: 股四头肌、臀大肌
     equipment: [自重, 哑铃]
@@ -2058,6 +2085,7 @@ exercises:
 
   - id: standing-hip-abduction
     name: 站姿侧抬腿
+    sides: true
     part: 腿臀
     muscles: 臀中肌
     equipment: [自重, 弹力带]
@@ -2076,6 +2104,7 @@ exercises:
 
   - id: single-leg-glute-bridge
     name: 单腿臀桥
+    sides: true
     part: 腿臀
     muscles: 臀大肌、腘绳肌
     equipment: [自重]
@@ -2203,6 +2232,7 @@ exercises:
 
   - id: cossack-squat
     name: 哥萨克深蹲
+    sides: true
     part: 腿臀
     muscles: 臀大肌、股四头肌、大腿内侧
     equipment: [自重, 哑铃, 壶铃]
@@ -2257,6 +2287,7 @@ exercises:
 
   - id: archer-push-up
     name: 弓箭手俯卧撑
+    sides: true
     part: 胸
     muscles: 胸大肌、肱三头肌、三角肌前束
     equipment: [自重]
@@ -2455,6 +2486,7 @@ exercises:
 
   - id: kettlebell-renegade-row
     name: 壶铃撑地划船
+    sides: true
     part: 背
     muscles: 背阔肌、菱形肌、腹肌
     equipment: [壶铃, 哑铃]
@@ -2527,6 +2559,7 @@ exercises:
 
   - id: archer-pull-up
     name: 弓箭手引体
+    sides: true
     part: 背
     muscles: 背阔肌、肱二头肌
     equipment: [单杠]
@@ -2671,6 +2704,7 @@ exercises:
 
   - id: kettlebell-push-press
     name: 壶铃单臂借力推举
+    sides: true
     part: 肩
     muscles: 三角肌前束、肱三头肌
     equipment: [壶铃]
@@ -2706,6 +2740,7 @@ exercises:
 
   - id: cable-external-rotation
     name: 站姿绳索外旋
+    sides: true
     part: 肩
     muscles: 肩袖肌群、三角肌后束
     equipment: [器械, 弹力带]
@@ -2760,6 +2795,7 @@ exercises:
 
   - id: overhead-carry
     name: 单臂过头负重走
+    sides: true
     part: 肩
     muscles: 三角肌、斜方肌上部、腹斜肌
     equipment: [哑铃, 壶铃]
@@ -2797,6 +2833,7 @@ exercises:
 
   - id: side-lying-rear-delt-raise
     name: 侧卧单臂后束举
+    sides: true
     part: 肩
     muscles: 三角肌后束
     equipment: [哑铃]
@@ -2815,6 +2852,7 @@ exercises:
 
   - id: concentration-curl
     name: 哑铃集中弯举
+    sides: true
     part: 手臂
     muscles: 肱二头肌
     equipment: [哑铃]
@@ -3031,6 +3069,7 @@ exercises:
 
   - id: bicycle-crunch
     name: 自行车卷腹
+    sides: true
     part: 核心
     muscles: 腹直肌、腹斜肌
     equipment: [自重]
@@ -3049,6 +3088,7 @@ exercises:
 
   - id: heel-touch
     name: 仰卧左右摸脚跟
+    sides: true
     part: 核心
     muscles: 腹斜肌、腹直肌
     equipment: [自重]
@@ -3139,6 +3179,7 @@ exercises:
 
   - id: cable-woodchop
     name: 绳索伐木
+    sides: true
     part: 核心
     muscles: 腹斜肌、腹直肌
     equipment: [器械, 弹力带]
@@ -3157,6 +3198,7 @@ exercises:
 
   - id: landmine-rotation
     name: 地雷管转体
+    sides: true
     part: 核心
     muscles: 腹斜肌、肩
     equipment: [杠铃]
@@ -3175,6 +3217,7 @@ exercises:
 
   - id: kettlebell-windmill
     name: 壶铃风车
+    sides: true
     part: 核心
     muscles: 腹斜肌、肩、臀
     equipment: [壶铃, 哑铃]
@@ -3267,6 +3310,7 @@ exercises:
 
   - id: turkish-get-up
     name: 壶铃土耳其起立
+    sides: true
     part: 全身
     muscles: 肩、腹斜肌、臀大肌
     equipment: [壶铃, 哑铃]
@@ -3323,6 +3367,7 @@ exercises:
 
   - id: jump-lunge
     name: 交替弓步跳
+    sides: true
     part: 全身
     muscles: 股四头肌、臀大肌、小腿
     equipment: [自重]
@@ -3505,6 +3550,7 @@ exercises:
 
   - id: skater-hop
     name: 滑冰跳
+    sides: true
     part: 有氧
     muscles: 心肺、臀部、大腿
     equipment: [自重]
@@ -3613,6 +3659,7 @@ exercises:
 
   - id: cross-body-shoulder-stretch
     name: 手臂横拉肩部拉伸
+    sides: true
     part: 拉伸放松
     muscles: 肩膀后侧、上背
     equipment: [自重]
@@ -3632,6 +3679,7 @@ exercises:
 
   - id: overhead-triceps-stretch
     name: 头后上臂拉伸
+    sides: true
     part: 拉伸放松
     muscles: 上臂后侧、肩膀
     equipment: [自重]
@@ -3708,6 +3756,7 @@ exercises:
 
   - id: neck-side-stretch
     name: 颈部侧向拉伸
+    sides: true
     part: 拉伸放松
     muscles: 颈部侧面、肩膀上方
     equipment: [自重]
@@ -3727,6 +3776,7 @@ exercises:
 
   - id: standing-side-stretch
     name: 站姿体侧拉伸
+    sides: true
     part: 拉伸放松
     muscles: 体侧、侧腰、背部两侧
     equipment: [自重]
@@ -3746,6 +3796,7 @@ exercises:
 
   - id: worlds-greatest-stretch
     name: 世界最伟大拉伸
+    sides: true
     part: 拉伸放松
     muscles: 髋前侧、大腿后侧、臀部、上背
     equipment: [自重]
@@ -3783,6 +3834,7 @@ exercises:
 
   - id: seated-twist-stretch
     name: 坐姿扭转拉伸
+    sides: true
     part: 拉伸放松
     muscles: 臀部、腰背、体侧
     equipment: [自重]
@@ -3857,6 +3909,7 @@ exercises:
 
   - id: supine-twist-stretch
     name: 仰卧转体拉伸
+    sides: true
     part: 拉伸放松
     muscles: 腰背、体侧、臀部
     equipment: [自重]
@@ -3873,3 +3926,21 @@ exercises:
     easier: 膝盖下面垫枕头，不用贴到地
     harder: 上面那条腿伸直，用对侧手轻压
     avoid: 腰椎间盘突出发作、转身就腰疼或腿发麻时先别做
+
+  - id: prone-towel-pulldown  # §327：只有自重时补竖直拉的一位（反向划船改成要横杠后）
+    name: 俯卧毛巾下拉
+    part: 背
+    muscles: 背阔肌、菱形肌、斜方肌中下部
+    equipment: [自重]
+    level: 入门
+    common: false
+    steps:
+      - 俯卧在垫子上，双臂向头前伸直，双手抓住一条毛巾两端，把毛巾拉紧
+      - 胸口和手臂微微离地，额头朝下，脖子放松
+      - 两手一直向外扯紧毛巾，屈肘把毛巾拉到后脑勺下方，肩胛骨往下、往中间夹
+      - 停一下，再慢慢把手臂伸回头前，全程毛巾绷紧
+    cues: [两手一直往外扯毛巾, 下巴微收，眼睛看地]
+    mistakes: [耸肩缩脖子, 腰往上抬得太高]
+    easier: 胸口不抬，手臂贴着地面滑
+    harder: 拉到最低处停 2–3 秒，或换成弹力带对抗
+    avoid: 手臂举过头顶肩膀就疼时先别做；腰不舒服时胸口少抬一点

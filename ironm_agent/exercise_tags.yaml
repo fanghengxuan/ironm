@@ -237,3 +237,4 @@ tags:
   foam-roll-upper-back: {pattern: stretch, friendly: [joint.shoulder]}
   foam-roll-glutes: {pattern: stretch, friendly: [joint.lumbar, joint.hip]}
   supine-twist-stretch: {pattern: stretch, friendly: [joint.lumbar]}
+  prone-towel-pulldown: {pattern: v_pull, groups: [part.back, group.biceps], stress: [joint.shoulder], muscles: [muscle.lats, muscle.mid_lower_traps], assist: [muscle.rhomboids, muscle.biceps, muscle.posterior_delt]}

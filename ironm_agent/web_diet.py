@@ -124,7 +124,7 @@ async def add_from_foods(
     mine = await _mine_by_id(kitchen, user_id, body.foods)
     lines = [_from_lib(x, mine) for x in body.foods]
     name = body.name.strip() or "、".join(re.sub(r"[（(].*?[)）]", "", x.name) for x in lines)[:40]
-    meal = meal_from(_kind(body.kind), name, lines, estimated=False, note="按食物库算")
+    meal = meal_from(_kind(body.kind), name, lines, estimated=False, note="按食物库算", via="页面")
     return await _save_meal(store, user_id, meal)
 
 
@@ -158,9 +158,9 @@ async def edit_meal(
             lines.append(food_line(x.name, x.grams, x.oil, food_id=had[x.name].food_id))
         else:
             raise HTTPException(422, f"食物库里没有「{x.name}」")
-    old = found.meal
+    old = found.meal  # 怎么记的（照片估的）、几点吃的照旧（12-02 审查）
     meal = meal_from(old.kind, old.name, lines, estimated=old.estimated, confidence=old.confidence,
-                     said=old.said, note="改过份量")  # fmt: skip
+                     said=old.said, note="改过份量", via=old.via, at=old.at)  # fmt: skip
     row = await store.replace(user_id, meal_id, meal)
     if row is None:
         raise HTTPException(404, "这条记录不存在")

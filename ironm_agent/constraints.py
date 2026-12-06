@@ -328,13 +328,17 @@ def _rule(text: str, rule: Rule) -> Violation | None:
     return Violation(rule.kind, detail, rule.fix)
 
 
+# 说的是一餐、加餐、一杯的热量，不是全天（§332 需求 9："每天加餐 200 千卡"不是每天只吃 200）
+_ONE_MEAL = re.compile(r"早餐|早饭|午餐|午饭|晚餐|晚饭|加餐|一餐|每餐|这餐|一顿|每顿|这顿|夜宵|宵夜|零食|练前|练后|一杯|每杯")
+
+
 def _calories(text: str, floor: int) -> Violation | None:
     for clause in _CLAUSE.findall(text):
-        if not _DAILY.search(clause) or _NOT_INTAKE.search(clause):
+        if not _DAILY.search(clause) or _NOT_INTAKE.search(clause) or _ONE_MEAL.search(clause):
             continue
         for m in _KCAL.finditer(clause):
             low = min(int(v) for v in m.groups() if v)
-            if 800 <= low < floor:
+            if low < floor:  # 以前只查 800 以上，"每天吃 600 千卡"反而放过（§332 需求 9）
                 return Violation(
                     "calories",
                     f"「{clause.strip()[:24]}」建议每天吃 {low} 千卡，低于这个人的下限 {floor} 千卡（基础代谢与安全下限）",
@@ -488,8 +492,12 @@ def _rules(ctx: Context) -> list[Rule]:
 
 
 def check(text: str, ctx: Context) -> list[Violation]:
-    """回答（给用户看的正文）违反了哪些约束；为空表示通过。"""
-    found = [v for rule in _rules(ctx) if (v := _rule(text, rule))]
+    """回答（给用户看的正文）违反了哪些约束；为空表示通过。
+
+    §303：正文不再按动作、食物的词查（伤病、生病、特殊人群、化验饮食由作答的模型照顾；计划卡片仍由
+    annotate_plan 逐条核对），只查代码确定知道的数：每日热量下限、减重速度、克数和热量、肾功能的蛋白质，
+    以及说他的档案和今天状态对不上的（§49）。"""
+    found: list[Violation] = []
     found += [
         v for v in (_calories(text, ctx.floor), _rate(text), _macros(text), _record(text, ctx)) if v
     ]
@@ -499,21 +507,8 @@ def check(text: str, ctx: Context) -> list[Violation]:
 
 
 def annotate(text: str, ctx: Context) -> str:
-    """改写后仍不过关时：在不过关的动作、热量、减重速度后面直接注明限制（不调用模型）。
-
-    伤病、孕期、血压这类，注明的那句话本身就是总的说明，后面同类的动作不再重复注明；
-    生病这类当天的事，每一处都注明。
-    """
-    out = text
-    for rule in _rules(ctx):
-        for _ in range(
-            MAX_NOTES
-        ):  # 每注明一处，重新看还有没有没照顾到的（注明的话本身可能就是总的说明）
-            bad = rule.bad(out)
-            if not bad:
-                break
-            _, end, matched = bad[0]
-            out = out[:end] + rule.note_for(matched) + out[end:]
+    """改写后仍不过关时：在不过关的热量、减重速度后面直接注明限制（不调用模型）；编的个人情况删掉。"""
+    out = text  # §303：动作和食物不再在正文里注明（会插到不相关的回答里），只注明数
 
     def fix(m: re.Match[str]) -> str:
         clause = m.group(0)
@@ -541,12 +536,17 @@ def annotate(text: str, ctx: Context) -> str:
 
 def annotate_plan(plan: Plan, ctx: Context) -> Plan:
     """计划里每个动作单独核对：有伤病、孕期、血压偏高时，没写限制的动作在备注里注明（限制写在前面，
-    备注再长也不会被截掉）。生病是当天的事，不写进长期的周计划。"""
+    备注再长也不会被截掉）。生病是当天的事，不写进长期的周计划。
+    次数写法也跟着动作走：动作库里双腿一起做的动作去掉"每侧"（§316）。"""
+    from ironm_agent.protools.movement import fit_reps
+
     rules = [r for r in _rules(ctx) if r is not SICK]
     sessions = []
     for s in plan.sessions:
         items = []
         for x in s.items:
+            if (reps := fit_reps(x.exercise, x.reps)) != x.reps:
+                x = x.model_copy(update={"reps": reps})
             line = " ".join(v for v in (x.exercise, x.load, x.note) if v)
             notes = [
                 rule.note_for(m).strip("（）") for rule in rules for _, _, m in rule.bad(line)[:1]

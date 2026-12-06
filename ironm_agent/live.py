@@ -19,6 +19,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from ironm_agent.ddl import run_ddl
 from ironm_agent.exercises import library
 from ironm_agent.progression import Decided, coach_target, history
+from ironm_agent.protools.movement import same
 from ironm_agent.start_weight import needs_weight, start_of
 from ironm_agent.training import LogItem, Plan, SetDone, WorkoutLog
 
@@ -47,13 +48,16 @@ class LiveItem(BaseModel):
     target: str = Field(default="", max_length=40)  # 计划目标或上次做的，给他看
     best: float | None = Field(
         default=None, ge=0, le=1000
-    )  # 以前最好的一组的估算最大重量（§92 破纪录）
+    )  # 以前最好的一组的估算最大重量：只用来提醒"比以前重不少，是不是多按了"
+    best_kg: float | None = Field(default=None, ge=0, le=1000)  # 以前最好的一组（更重的优先，一样重看次数）：破纪录按它比
+    best_reps: int | None = Field(default=None, ge=0, le=1000)
     plan_kg: float | None = Field(
         default=None, ge=0, le=1000
     )  # 开始时预填的重量（计划目标或上次的），训练中自己调的上下限按它算（§104）
     sets: list[LiveSet] = Field(default_factory=list, max_length=20)
     cardio: bool = False  # 有氧：一段一行只记时长（页面填分钟，存秒）（§130）
     tip: str = Field(default="", max_length=40)  # 没记过重量的动作：怎么试出重量的一句话（§229）
+    goal_s: int | None = Field(default=None, ge=1, le=3600)  # 按秒做的：每组目标几秒，计时到点会响（§343 需求 2）
 
 
 class Live(BaseModel):
@@ -183,6 +187,14 @@ def _move(name: str) -> Any:
     return next((x for x in library().exercises if x.name == name), None)
 
 
+def _found(name: str) -> Any:
+    """按名字认到的动作（全名、常见说法，§328）；记什么、休息多久照它来。能加哪些动作仍只认全名（known）。"""
+    from ironm_agent.protools.movement import find
+
+    m = find(name)
+    return m.exercise if m is not None else None
+
+
 def _said(name: str) -> Any:
     """常见叫法对应的动作（"骑车"是骑行）：只用来判断记什么（有氧只记时长、不让填重量，§196 复核），不放宽能加哪些动作。"""
     from ironm_agent.protools.movement import SAYS
@@ -195,7 +207,7 @@ def rest_of(name: str, rests: dict[str, int]) -> int:
     """组间休息：改过的照用；杠铃动作 120 秒，其余 90 秒。"""
     if name in rests:
         return rests[name]
-    move = _move(name)
+    move = _found(name)
     return REST_BARBELL if move is not None and "杠铃" in move.equipment else REST_DEFAULT
 
 
@@ -211,12 +223,12 @@ def new_item(
     """一个动作：重量和次数按管家定的下次目标预先填好；管家没定（或已经不适用）的逐组照上次，
     没做过的按计划写组数；都没有时空着（§163 需求 6：不按规则算进阶）。
     mode：我的动作（§198）自己选的记法（strength / timed / cardio），有就按它。"""
-    move = _move(name) or _said(name)
+    move = _found(name) or _said(name)
     cardio = mode == "cardio" if mode else bool(move is not None and move.part == "有氧")
     timed = (mode == "timed" if mode else bool(move is not None and move.timed)) or cardio
     planned = (
         next((x for s in sorted(plan.sessions, key=lambda s: s.day != date.today().isoweekday())
-              for x in s.items if x.exercise == name), None)  # 今天那一次排前面（复核 11-05）
+              for x in s.items if same(x.exercise, name)), None)  # 今天那一次排前面（复核 11-05）
         if plan
         else None
     )
@@ -269,8 +281,27 @@ def new_item(
         tip = start.hint
         if start.kind == "suggest" and not last:
             sets = [x.model_copy(update={"weight_kg": start.weight_kg}) for x in sets]
+    top = best_set(name, logs)
+    goal = None
+    if timed:  # 教练定的、计划写的（"30–45 秒"取前一个数），都没有用上次做的（§343 需求 2）
+        goal = (goal_seconds(mine.reps) if mine is not None else None) or (
+            goal_seconds(planned.reps) if planned is not None else None) or (last[0][1][-1].seconds if last else None)
     return LiveItem(exercise=name, timed=timed, rest=rest_of(name, rests), target=target[:40],
-                    best=best_e1rm(name, logs), plan_kg=sets[0].weight_kg, sets=sets, tip=tip)  # fmt: skip
+                    best=best_e1rm(name, logs), best_kg=top[0] if top else None, best_reps=top[1] if top else None,
+                    plan_kg=sets[0].weight_kg, sets=sets, tip=tip,
+                    goal_s=goal if goal and 1 <= goal <= 3600 else None)  # fmt: skip
+
+
+_GOAL = re.compile(r"(\d+)\s*(?:[-–~～到至]\s*\d+\s*)?(秒|分钟)")
+
+
+def goal_seconds(reps: str) -> int | None:
+    """次数写法里的目标秒数："30–45 秒"→30、"每侧 20 秒"→20、"1–2 分钟"→60；没写秒、分钟的返回 None。"""
+    m = _GOAL.search(reps or "")
+    if m is None:
+        return None
+    n = int(m.group(1))
+    return n * 60 if m.group(2) == "分钟" else n
 
 
 def _e1rm(weight: float | None, reps: int | None) -> float | None:
@@ -287,19 +318,23 @@ def best_e1rm(name: str, logs: Sequence[WorkoutLog]) -> float | None:
     return max(got) if got else None
 
 
+def best_set(name: str, logs: Sequence[WorkoutLog]) -> tuple[float, int] | None:
+    """这个动作以前最好的一组（重量、次数）：更重的优先，一样重次数多的优先；没做过、没记重量返回 None。"""
+    from ironm_agent.share import best
+
+    got = [b for x in logs if x.done for it in x.items if same(it.exercise, name) and (b := best(it))]
+    return max(got) if got else None
+
+
 def records(log: WorkoutLog, before: Sequence[WorkoutLog]) -> list[dict[str, Any]]:
-    """这次破了的纪录：最好的一组超过以前最好的（以前没做过的不算）。"""
-    out = []
-    for item in log.items:
-        old = best_e1rm(item.exercise, before)
-        sets = [(s, e) for s in item.done_sets if (e := _e1rm(s.weight_kg, s.reps))]
-        if old is None or not sets:
-            continue
-        s, e = max(sets, key=lambda x: x[1])
-        if e > old:
-            out.append({"exercise": item.exercise, "weight_kg": s.weight_kg, "reps": s.reps,
-                        "e1rm": e, "before": old})  # fmt: skip
-    return out
+    """这次破了的纪录：最好的一组比以前最好的更重，一样重看次数（以前没做过的不算）。
+    和分享卡、记录页是同一个算法（负责人 12-02 定，§328），只多带上以前最好的那一组。"""
+    from ironm_agent import share
+    from ironm_agent.protools.movement import key
+
+    earlier = share.earlier_best(log, before)
+    return [{**r, "before_kg": earlier[key(r["exercise"])][0], "before_reps": earlier[key(r["exercise"])][1]}
+            for r in share.records(log, before)]  # fmt: skip
 
 
 def known(name: str) -> str:

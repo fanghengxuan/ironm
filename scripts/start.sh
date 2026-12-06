@@ -134,6 +134,8 @@ set -a; . ./.env; set +a
 export PG_URL="postgres://ironm:${PG_PASSWORD}@127.0.0.1:${IRONM_PG_PORT}/mirobody"
 # 不要 mirobody 预置的演示账号和固定验证码；.env 里自己指了别的（开发用）就照它的
 export IRONM_EXTRA_CONFIG="${IRONM_EXTRA_CONFIG:-config/selfhost.yaml}"
+# 在自己电脑上跑：模型地址可以用 http 和本机、内网地址（如本机的 Ollama，§343）；.env 里写 IRONM_LOCAL_MODELS=0 关掉
+export IRONM_LOCAL_MODELS="${IRONM_LOCAL_MODELS:-1}"
 URL="http://127.0.0.1:${PORT}/iron/"
 say "启动 IronM（下面是服务的日志，起好后会再提示打开哪个网址）"
 cd vendor/mirobody   # mirobody 自带的网页按这个目录找

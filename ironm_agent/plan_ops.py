@@ -16,11 +16,15 @@ from pydantic import Field, ValidationError, field_validator
 from ironm_agent.exercises import Equipment
 from ironm_agent.protools.movement import (
     JOINT_NAMES,
+    TIMED_REPS,
     Move,
     equipment_ok,
     find,
+    fit_reps,
     ranked,
+    same,
     stressed,
+    timed_as_count,
 )
 from ironm_agent.protools.plan_check import (
     MAJOR,
@@ -108,6 +112,7 @@ class Applied:
     skipped: list[str] = field(default_factory=list)  # "这一条没改：原因"
     notes: list[str] = field(default_factory=list)  # 代码替用户做的修正（换掉不合适的动作、减组）
     touched: set[int] = field(default_factory=set)  # 改到的天
+    empty_days: list[int] = field(default_factory=list)  # 要挪、要删的那天本来没有训练（§304：不出卡片，回去问他）
 
     @property
     def changes(self) -> str:
@@ -115,12 +120,7 @@ class Applied:
 
 
 def _same(a: str, b: str) -> bool:
-    if not a or not b:
-        return False
-    if a == b or a in b or b in a:
-        return True
-    ma, mb = find(a), find(b)
-    return ma is not None and ma is mb
+    return same(a, b)  # 和各处同一个办法（§328 需求 5）：不按"包含"算
 
 
 def _check_conflicts(ops: Sequence[Op]) -> None:
@@ -224,7 +224,10 @@ def apply(
     sessions = [s.model_copy(deep=True) for s in plan.sessions]
     out = Applied(plan, plan)
     for op in sorted(ops, key=lambda o: ORDER.index(o.kind)):
+        empty = op.kind in ("move", "remove") and op.day is not None and _session(sessions, op.day) is None
         line, why = _one(sessions, op, equipment, injured, out, blocked)
+        if empty and not line:
+            out.empty_days.append(op.day)  # type: ignore[arg-type]
         if line:
             out.done.append(op)
             out.lines.append(line)
@@ -308,8 +311,11 @@ def _one(
             return "", note
         was = hits[0][0].items[hits[0][1]].exercise
         for hs, hi in hits:
+            reps = fit_reps(name, hs.items[hi].reps)  # 次数写法跟着换后的动作（§316）
+            if timed_as_count(name, reps):
+                reps = TIMED_REPS
             hs.items[hi] = hs.items[hi].model_copy(
-                update={"exercise": name, "load": op.load or "", "note": ""}
+                update={"exercise": name, "reps": reps, "load": op.load or "", "note": ""}
             )
             out.touched.add(hs.day)
         if note:

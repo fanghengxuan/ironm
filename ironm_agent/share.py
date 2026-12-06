@@ -7,6 +7,7 @@ from collections.abc import Collection, Sequence
 from datetime import date, timedelta
 from typing import Any
 
+from ironm_agent.protools.movement import key
 from ironm_agent.training import LogItem, WorkoutLog, week_of
 
 DIET_BAND = 0.10  # 饮食达标：一天吃的在目标热量上下 10% 以内
@@ -41,20 +42,26 @@ def best(it: LogItem) -> tuple[float, int] | None:
     return max(sets) if sets else None
 
 
-def records(log: WorkoutLog, earlier: Sequence[WorkoutLog]) -> list[dict[str, Any]]:
-    """这次破的纪录：这个动作这次最好的一组比以前每一次都好；以前没做过的不算破纪录。"""
+def earlier_best(log: WorkoutLog, earlier: Sequence[WorkoutLog]) -> dict[str, tuple[float, int]]:
+    """这次训练之前，每个动作最好的一组（按动作的键，同一个动作换个叫法也算，§328）。"""
     before: dict[str, tuple[float, int]] = {}
     for x in earlier:
         if not x.done or x.day >= log.day:
             continue
         for it in x.items:
             b = best(it)
-            if b is not None and (it.exercise not in before or b > before[it.exercise]):
-                before[it.exercise] = b
+            if b is not None and ((k := key(it.exercise)) not in before or b > before[k]):
+                before[k] = b
+    return before
+
+
+def records(log: WorkoutLog, earlier: Sequence[WorkoutLog]) -> list[dict[str, Any]]:
+    """这次破的纪录：这个动作这次最好的一组比以前每一次都好；以前没做过的不算破纪录。"""
+    before = earlier_best(log, earlier)
     out = []
     for it in log.items:
         b = best(it)
-        if b is not None and it.exercise in before and b > before[it.exercise]:
+        if b is not None and (k := key(it.exercise)) in before and b > before[k]:  # 同一个动作换个叫法也算（§328）
             out.append({"exercise": it.exercise, "weight_kg": b[0], "reps": b[1]})
     return out
 

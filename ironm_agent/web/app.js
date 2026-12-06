@@ -159,9 +159,15 @@ async function api(path, opts = {}) {
   if (res.status === 401 || res.status === 403) { signOut(); throw new Error("登录已失效，请重新登录"); }
   const body = await res.json().catch(() => ({}));
   if (res.status === 428) throw noModelError(body);
-  if (!res.ok) throw new Error(body.detail || body.msg || `请求失败（${res.status}）`);
+  if (!res.ok) {
+    const e = new Error(body.detail || body.msg || `请求失败（${res.status}）`);
+    e.stale = res.headers.get("x-iron-stale") === "1";  // 计划在出卡后改过（§333 需求 3）：可以"仍然覆盖"
+    throw e;
+  }
   return body;
 }
+// 确认卡片的地址；force：计划在出卡后改过、他看了提示仍要用这张覆盖（§333 需求 3）
+const draftUrl = (id, action, force = false) => `/iron/api/drafts/${encodeURIComponent(id)}/${action}${force ? "?force=true" : ""}`;
 // 没填自己的模型（§167）：服务端回 428；出错的地方用 errLine 给"去填模型"的入口
 const NO_MODEL = "先在「我 → 模型和 API」填你自己的模型，这个功能要用你的模型。";
 function noModelError(body) { const e = new Error(body?.detail || NO_MODEL); e.noModel = true; return e; }
@@ -467,6 +473,26 @@ function todayMuscles(items, lib) {
   }
   return { main, groups: [...groups.values()].sort((a, b) => b.sets - a.sets) };
 }
+// 热力晕染（§324）：练到的肌肉底下垫一层模糊的同形色块，往外晕开；上面用由亮到深的渐变。
+// 每张图自己一份 defs（id 不重复）；颜色都取 CSS 变量，渐变和模糊交给样式用 --heat-fill、--heat-blur
+let heatSeq = 0;
+function heatDefs(svg) {
+  const n = ++heatSeq, defs = s("defs", {});
+  const blur = s("filter", { id: `hblur${n}`, x: "-40%", y: "-40%", width: "180%", height: "180%" });
+  blur.append(s("feGaussianBlur", { stdDeviation: "16" }));
+  const grad = s("radialGradient", { id: `hgrad${n}`, cx: ".45", cy: ".4", r: ".75" });
+  for (const [o, c] of [["0", "--amber"], [".55", "--load-hot"], ["1", "--fire"]]) grad.append(s("stop", { offset: o, style: `stop-color:var(${c})` }));
+  defs.append(blur, grad);
+  svg.append(defs);
+  svg.style.setProperty("--heat-fill", `url(#hgrad${n})`);
+  return `url(#hblur${n})`;
+}
+// 晕开的那一层：只是垫在底下的影子，不接点按
+const heatGlow = (blur, parts, cls) => {
+  const g = s("g", { class: `heat-glow ${cls}`, filter: blur, "aria-hidden": "true" });
+  for (const d of parts) g.append(s("path", { d }));
+  return g;
+};
 function bodyFigs(main, cls, drawn = null) {
   const box = h("div", { class: cls, "aria-hidden": "true" });
   loadFlat().then((data) => {
@@ -474,6 +500,9 @@ function bodyFigs(main, cls, drawn = null) {
     box.replaceChildren(...["front", "back"].map((side) => {
       const f = figs[side], [x, y, w, hgt] = f.viewBox;
       const svg = s("svg", { viewBox: `${x} ${y} ${w} ${hgt}` });
+      const blur = heatDefs(svg);
+      const hot = f.parts.filter((part) => main.has(`${side}:${part.slug}`)).flatMap((part) => part.d);
+      if (hot.length) svg.append(heatGlow(blur, hot, "bf-glow"));
       for (const part of f.parts) {
         const k = `${side}:${part.slug}`;
         const g = s("g", { class: main.has(k) ? "bf-main" : part.slug === "hair" ? "bf-hair" : "bf-base", "data-k": k });
@@ -573,20 +602,43 @@ function modelCard(mine) {
 const GEAR_PLACES = [["gym", "健身房"], ["home", "家里"], ["both", "都有"]];
 const GEAR = [["哑铃", "哑铃"], ["壶铃", "壶铃"], ["弹力带", "弹力带"], ["杠铃", "杠铃"], ["单杠", "单杠"], ["器械", "健身器械"]];
 const GEAR_WORDS = Object.fromEntries(GEAR);
+const GEAR_HEAVY = ["哑铃", "壶铃", "杠铃"];  // 可以填"最重几公斤"的几样（§327）
+// 自己加的"1kg哑铃""5 公斤壶铃"：认成勾上那一样、带上重量（§327）
+const gearWithKg = (v) => {
+  const a = v.match(/^(?:一对|一副|两个|一个|一只|可调)?(\d{1,3}(?:\.\d{1,2})?)(kg|KG|Kg|公斤|千克|斤)的?(?:可调)?(哑铃|壶铃|杠铃)$/);
+  const b = a ? null : v.match(/^(?:可调)?(哑铃|壶铃|杠铃)(\d{1,3}(?:\.\d{1,2})?)(kg|KG|Kg|公斤|千克|斤)$/);
+  const [num, unit, kind] = a ? [a[1], a[2], a[3]] : b ? [b[2], b[3], b[1]] : [];
+  if (!kind) return null;
+  const kg = Number(num) / (unit === "斤" ? 2 : 1);
+  return kg >= 0.5 && kg <= 300 ? { kind, kg } : null;
+};
+// 勾了哑铃、壶铃、杠铃时的"最重几公斤"（选填）
+const gearKgRow = (st) => {
+  const on = GEAR_HEAVY.filter((k) => st.gear.has(k));
+  if (!on.length) return null;
+  return h("div", { class: "gear-kg" }, on.map((k) => {
+    const input = scrub(h("input", { type: "number", inputmode: "decimal", min: "0.5", max: "300", step: "0.5", value: st.kg[k] ?? "",
+      placeholder: "选填", "aria-label": `${k}最重几公斤` }));
+    input.addEventListener("input", () => { const v = Number(input.value); if (input.value && v >= 0.5 && v <= 300) st.kg[k] = v; else delete st.kg[k]; });
+    return h("label", {}, h("span", {}, `${k}最重`), input, h("span", {}, "公斤"));
+  }));
+};
+const gearKgBody = (st) => Object.fromEntries(Object.entries(st.kg).filter(([k]) => st.gear.has(k)));
 const gearLine = (g) => {
-  const have = [...g.gear.map((x) => GEAR_WORDS[x]), ...(g.custom || [])];
+  const kg = g.max_kg || {};
+  const have = [...g.gear.map((x) => kg[x] ? `${GEAR_WORDS[x]}（最重 ${kg[x]} 公斤）` : GEAR_WORDS[x]), ...(g.custom || [])];
   const home = have.length ? `家里有${have.join("、")}` : "家里只有自重";
   return g.place === "gym" ? "在健身房练，器械都有" : g.place === "both" ? `健身房和家里都练，${home}` : `在家练，${home.slice(2)}`;
 };
 let gearLater = false;  // 首页卡片点了"以后再说"：这次先收起，下次进首页再出现
 
 function gearForm(g, done) {
-  const st = { place: g?.place || null, gear: new Set(g?.gear || []), custom: [...(g?.custom || [])] };
+  const st = { place: g?.place || null, gear: new Set(g?.gear || []), custom: [...(g?.custom || [])], kg: { ...(g?.max_kg || {}) } };
   const home = h("div", { class: "st-row" });
   const msg = h("p", { class: "muted", role: "status" });
   const save = h("button", { class: "btn block", type: "button", onclick: async () => {
     save.disabled = true;
-    try { done(await api("/iron/api/gear", { method: "PUT", body: JSON.stringify({ place: st.place, gear: [...st.gear], custom: st.custom }) })); }
+    try { done(await api("/iron/api/gear", { method: "PUT", body: JSON.stringify({ place: st.place, gear: [...st.gear], custom: st.custom, max_kg: gearKgBody(st) }) })); }
     catch (err) { msg.className = "error"; msg.textContent = err.message; save.disabled = false; }
   } }, "好了");
   // 自己加器材（§107 补充）：只写有的；和上面同名的、重复的不再加
@@ -597,8 +649,9 @@ function gearForm(g, done) {
     if (!v) return;
     if (/没有|无|不/.test(v)) { msg.textContent = "写有的器材就行，没有的不用写"; return; }
     if (st.custom.length >= 8) { msg.textContent = "最多加 8 样"; return; }
-    const same = GEAR.find(([k, w]) => k === v || w === v);
-    if (same) st.gear.add(same[0]); else if (!st.custom.includes(v)) st.custom.push(v);
+    const same = GEAR.find(([k, w]) => k === v || w === v), withKg = gearWithKg(v);
+    if (same) st.gear.add(same[0]); else if (withKg) { st.gear.add(withKg.kind); st.kg[withKg.kind] = withKg.kg; }
+    else if (!st.custom.includes(v)) st.custom.push(v);
     input.value = ""; draw(); input.focus();
   };
   input.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); add(); } });  // 输入法选字时的回车不算
@@ -607,6 +660,7 @@ function gearForm(g, done) {
     home.replaceChildren(h("span", { class: "label" }, "家里有什么"),
       choice([...GEAR, ["none", "只有自重"]], (k) => k === "none" ? !st.gear.size && !st.custom.length : st.gear.has(k),
         (k) => { if (k === "none") { st.gear.clear(); st.custom = []; } else if (!st.gear.delete(k)) st.gear.add(k); draw(); }),
+      gearKgRow(st),
       st.custom.length ? h("div", { class: "st-chips" }, st.custom.map((n) => h("span", { class: "gear-tag" }, n,
         h("button", { type: "button", "aria-label": `删掉${n}`, onclick: () => { st.custom = st.custom.filter((x) => x !== n); msg.textContent = ""; draw(); } }, icon("x", "xs"))))) : null,
       h("div", { class: "gear-add" }, input, h("button", { class: "btn small ghost", type: "button", onclick: add }, "加上")));
@@ -624,7 +678,7 @@ function gearResult(r) {
   if (!r.lacking?.length) return null;
   return h("div", { class: "gear-lack" },
     h("p", {}, `计划里有 ${r.lacking.length} 个动作要用你没有的器械：${r.lacking.join("、")}`),
-    h("button", { class: "btn small", type: "button", onclick: () => askCoach(`我的场所和器材改成了：${gearLine(r)}。计划里${r.lacking.join("、")}要用我没有的器械，帮我按现在的器械调一下计划`) }, icon("coach", "sm"), "让 IronM 按现在的器械调"));
+    h("button", { class: "btn small", type: "button", onclick: () => askCoach(`我刚在器材页改了器材，计划里${r.lacking.join("、")}要用我没有的器械，帮我按现在的器械调一下计划`, "plan") }, icon("coach", "sm"), "让 IronM 按现在的器械调"));
 }
 
 function gearCard(g) {
@@ -707,7 +761,7 @@ function trainCard(brief, tr, week, lib, photos = {}) {
     h("h2", { class: "quest-title" }, title), questWeather(week), sub ? h("p", { class: "quest-sub" }, sub) : null, ...more);
   if (!tr.plan) {
     return card("今日委托 · 还没有计划", "让 IronM 按你的目标排一份，或者从方案里挑一套。",
-      h("button", { class: "btn block go", type: "button", onclick: () => askCoach("帮我排一个每周训练计划") }, "让 IronM 排一份"),
+      h("button", { class: "btn block go", type: "button", onclick: () => askCoach("帮我排一个每周训练计划", "plan") }, "让 IronM 排一份"),
       h("a", { class: "btn ghost block", href: "#atlas/plans" }, "从方案库挑"));
   }
   if (!today?.session) return card("今日委托 · 休息", "散散步、拉拉伸，让身体恢复。");
@@ -953,12 +1007,13 @@ function sayRow(x, n) {
 }
 
 // 首页点"好"确认一份预览（§163）：先确认预览（真正生效），再把这条待确认收起；刷新首页，撤销放在提示里
-async function confirmPending(x, draft, row) {
+async function confirmPending(x, draft, row, force = false) {
   for (const b of row.querySelectorAll("button")) b.disabled = true;
   try {
-    await api(`/iron/api/drafts/${encodeURIComponent(draft.id)}/confirm`, { method: "POST", body: "{}" });
+    await api(draftUrl(draft.id, "confirm", force), { method: "POST", body: "{}" });
   } catch (err) {
-    row.append(h("p", { class: "msg-note" }, err.message));
+    row.append(h("p", { class: "msg-note" }, err.message,
+      err.stale ? h("button", { class: "link", type: "button", onclick: () => confirmPending(x, draft, row, true) }, " 仍然覆盖") : null));
     for (const b of row.querySelectorAll("button")) b.disabled = false;
     return;
   }
@@ -1130,7 +1185,8 @@ function planLibSheet(x, lib = null) {
           h("span", {}, h("b", {}, it.move), h("small", {}, `${it.sets} 组 × ${it.reps}`), it.note ? h("small", { class: "pk-itn" }, it.note) : null)))))),
     x.intensity ? h("div", {}, h("h3", {}, "强度"), h("p", {}, x.intensity)) : null,
     x.progress ? h("div", {}, h("h3", {}, "怎么加量"), h("p", {}, x.progress)) : null,
-    h("p", { class: "caption" }, "排计划时 IronM 会按你的器械、伤病和时间调整动作；想用这个方案，跟 IronM 说一声。"));
+    h("p", { class: "caption" }, "IronM 会按你的器械、伤病和时间调整动作，确认后才保存。"),
+    h("button", { class: "btn block", type: "button", onclick: () => askCoach(`我想用「${x.name}」这个训练计划，按我的情况改一下`, "plan") }, "按我的情况用这个计划"));  // §315
 }
 
 // 饮食方案库（§184）：每份是一整天怎么吃；点开看适合谁、怎么吃、一天吃什么，能套用成饮食计划（换之前的存一份，能撤销一次）
@@ -1521,7 +1577,7 @@ async function trainPlan(view) {
   if (!tr.plan) {
     view.append(h("div", { class: "card" }, h("div", { class: "empty" }, icon("dumbbell"), "还没有训练计划"),
       h("div", { class: "btn-row" },
-        h("button", { class: "btn small", type: "button", onclick: () => askCoach("帮我排一个每周训练计划") }, "让 IronM 排一份"),
+        h("button", { class: "btn small", type: "button", onclick: () => askCoach("帮我排一个每周训练计划", "plan") }, "让 IronM 排一份"),
         h("a", { class: "btn ghost small", href: "#atlas/plans" }, "从方案库挑"))));
     return;
   }
@@ -1687,7 +1743,7 @@ async function pvMoveSheet(ctx, it, shownIt, { ld, last }) {
 // 让 IronM 改（§278）：一句话说情况，或点常见说法；发到对话里由管家改
 function pvAskSheet(c, v) {
   const what = `${c.weekday}的${v.name}`;
-  const ask = (said) => askCoach(said ? `帮我改一下${what}：${said}` : "帮我看看现在的训练计划，需要调整吗？");
+  const ask = (said) => askCoach(said ? `帮我改一下${what}：${said}` : "帮我看看现在的训练计划，需要调整吗？", "plan");
   const box = h("textarea", { class: "pv-input", rows: "3", maxlength: "200", placeholder: "说说今天的情况，比如时间、身体、场地", "aria-label": "想怎么改" });
   openSheet("让 IronM 改",
     h("div", { class: "pv-ask-h" }, mech(40), h("p", {}, `改的是${what}，${v.items.length} 个动作`)),
@@ -2500,6 +2556,7 @@ function weekMsgView(r) {
 
 // ---- 完成反馈（spec [2026-10-23] §92）：系统设了减少动态效果时只留文字和静态标记 ----------------------
 const calm = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+const liveBest = (it) => (it.best_kg && it.best_reps ? { weight_kg: it.best_kg, reps: it.best_reps } : null);  // 以前最好的一组
 const e1rm = (w, r) => (w && r && r <= 30 ? (r === 1 ? w : w * (1 + r / 30)) : null);  // 和服务端同一个公式
 const buzz = (p) => { try { if (!calm()) navigator.vibrate?.(p); } catch { /* 不支持振动 */ } };
 
@@ -2987,10 +3044,14 @@ function draftView(box, d, answer, warning) {
   const temp = d.kind === "temp";
   const msg = h("p", { class: "muted", role: "status" });
   const actions = h("div", { class: "btn-row" });
-  const act = async (action, done) => {
+  const act = async (action, done, force = false) => {
     for (const b of actions.querySelectorAll("button")) b.disabled = true;
-    try { await api(`/iron/api/drafts/${d.id}/${action}`, { method: "POST" }); done(); cache.metrics = null; }
-    catch (err) { msg.className = "error"; msg.textContent = err.message; for (const b of actions.querySelectorAll("button")) b.disabled = false; }
+    try { await api(draftUrl(d.id, action, force), { method: "POST" }); done(); cache.metrics = null; }
+    catch (err) {
+      msg.className = "error"; msg.replaceChildren(err.message,
+        err.stale ? h("button", { class: "link", type: "button", onclick: () => act(action, done, true) }, " 仍然覆盖") : "");
+      for (const b of actions.querySelectorAll("button")) b.disabled = false;
+    }
   };
   const undo = h("button", { class: "btn ghost", type: "button", onclick: () => act("undo", () => { msg.textContent = draftUndone(d); actions.replaceChildren(); }) }, "撤销");
   if (d.state === "confirmed") { actions.append(undo); msg.textContent = draftDone(d); }
@@ -3105,7 +3166,7 @@ async function moves(view) {
   }
   // 搜索（§281 需求 5）：搜法照旧（名字、练哪、部位里有这个词）；结果按部位分组，器械胶囊按结果统计，命中的字标出来
   function foundView(q) {
-    const hit = lib.parts.flatMap((p) => byPart[p].filter((x) => `${x.name}${x.muscles}${x.part}`.includes(q)));
+    const hit = lib.parts.flatMap((p) => byPart[p].filter((x) => avMatch(x, q)));
     if (!hit.some((x) => x.equipment.includes(moveFilter.equip))) moveFilter.equip = "全部器械";
     const list = moveFilter.equip === "全部器械" ? hit : hit.filter((x) => x.equipment.includes(moveFilter.equip));
     const groups = lib.parts.map((p) => [p, list.filter((x) => x.part === p)]).filter((g) => g[1].length);
@@ -3145,7 +3206,7 @@ function moveCard(x, video, open, best = null, q = "") {
     : url ? h("img", { class: "av-pic", src: url, alt: "", loading: "lazy" })
       : h("span", { class: `av-nopic ${avHue(x.part)}` }, x.name.slice(0, 1));
   return pressable(h("div", { class: "av-row", "aria-label": `${x.name}，点开看做法` }, pic,
-    h("span", { class: "av-mid" }, h("b", {}, avHl(x.name, q)), h("span", { class: "av-mu" }, avHl(x.muscles, q)),
+    h("span", { class: "av-mid" }, h("b", {}, avHl(x.name, q)), h("span", { class: "av-mu" }, avHl(x.muscles, q), q && !x.name.includes(q) && avSaid(x, q) ? ` · 也叫${avSaid(x, q)}` : null),
       h("span", { class: "av-meta" }, h("i", { class: `av-lv${x.level === "进阶" ? " adv" : ""}` }, x.level), h("span", {}, x.equipment.join("、")))),
     best ? h("span", { class: "av-best" }, h("b", {}, String(best.weight_kg), h("small", {}, "kg")), h("small", {}, "历史最佳")) : null), open);
 }
@@ -3192,6 +3253,10 @@ function avOthers(lib, pics, byPart, sel, pick) {
   }));
 }
 // 搜到的字包成 <mark>
+// 按常见说法也搜得到（§328 需求 7）：不分大小写，不看空格和连字符
+const avKey = (s) => String(s || "").toLowerCase().replace(/[\s\-'’·]+/g, "");
+const avSaid = (x, q) => (x.says || []).concat(x.en || []).find((s) => avKey(s).includes(avKey(q))) || "";
+const avMatch = (x, q) => `${x.name}${x.muscles}${x.part}`.includes(q) || !!avSaid(x, q);
 function avHl(text, q) {
   if (!q || !text.includes(q)) return text;
   return text.split(q).flatMap((t, i) => (i ? [h("mark", {}, q), t] : [t]));
@@ -3219,6 +3284,7 @@ function exerciseSheet(x, note, has, admin, redraw, best) {
   openSheet(x.name,
     h("div", { class: "av-hero" }, video, h("i", { class: `av-lv${x.level === "进阶" ? " adv" : ""}` }, x.level)),
     h("div", { class: "av-mus" }, h("em", {}, x.part), h("em", {}, "练哪"), x.muscles.split("、").map((m) => h("i", { class: isMain(m) ? "main" : "" }, m))),
+    x.says?.length ? h("p", { class: "caption av-aka" }, `也叫：${x.says.slice(0, 4).join("、")}`) : null,
     h("div", { class: `av-facts${best === undefined ? " two" : ""}` }, fact("器械", x.equipment.join("、")), fact("难度", x.level),
       best === undefined ? null : best ? h("div", {}, h("span", {}, "历史最佳"), h("b", { class: "hot" }, String(best.weight_kg), h("small", {}, "kg")))
         : fact("历史最佳", "还没练过", "none")),
@@ -3649,7 +3715,7 @@ const planDaysLine = (p) => `每周 ${p.sessions.length} 天 · ${p.sessions.map
 // 转写在后台，离开页面再回来看得到进度；视频和声音转完就删，文字只存给自己。下一步按这些文字生成原版和按你改过的方案。
 // §283：页面上只说在读视频，不露出转文字这一步
 const VT_STATE = { queued: "排队中，前面还有人", audio: "正在读视频…", text: "正在读视频" };
-const vtTried = new Set();  // 读完自动出方案时已经发起过的（出错不自动重试，点开能手动再出）
+const vtTried = new Set();  // 这次打开页面已经自动发起过的；出错过的由服务端记着（plan_failed，§332 需求 11），刷新后也不自动再出
 const mmss = (t) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, "0")}`;
 function videoTextBlock() {
   // 特色卡（11-09 放到方案页最上面）：标题区固定，下面是上传、进度、等着生成方案的
@@ -3674,7 +3740,7 @@ function videoTextBlock() {
     if (pj?.state === "failed") note = errLine(new Error(pj.error || "这次没整理出来"));
     let making = pj && pj.state !== "failed" ? r.items.find((x) => x.id === pj.id) : null;
     // §283：读完不用再点，自动开始出方案（一次一个；出过错、发起过的不再自动发）
-    const next = !making && !(r.job && r.job.state !== "failed") ? r.items.find((x) => !x.planned && !vtTried.has(x.id) && !(pj?.state === "failed" && pj.id === x.id)) : null;
+    const next = !making && !(r.job && r.job.state !== "failed") ? r.items.find((x) => !x.planned && !x.plan_failed && !vtTried.has(x.id) && !(pj?.state === "failed" && pj.id === x.id)) : null;
     if (next) {
       vtTried.add(next.id);
       try { await api(`/iron/api/video-text/${encodeURIComponent(next.id)}/plan`, { method: "POST", body: "{}" }); making = next; }
@@ -3691,7 +3757,8 @@ function videoTextBlock() {
       status, note,
       r.items.length ? h("h3", { class: "vt-sub" }, "你传的视频") : null,
       r.items.length ? h("div", { class: "mine-grid" }, ...r.items.map((x) => pressable(h("div", { class: `mine-card vt-card${x.planned ? " ready" : ""}` },
-        h("b", {}, x.name), x.planned ? h("small", { class: "vt-ready" }, "方案好了，点开选存哪份") : h("small", {}, making?.id === x.id ? "正在出方案…" : "等着出方案"),
+        h("b", {}, x.name), x.planned ? h("small", { class: "vt-ready" }, "方案好了，点开选存哪份") : h("small", {}, making?.id === x.id ? "正在出方案…" : x.plan_failed ? "上次没出成，点开再出" : "等着出方案"),
+        x.poor ? h("small", { class: "vt-poor" }, "声音不清楚，方案可能不全") : null,
         h("small", {}, `视频 ${mmss(x.seconds)} · ${x.days_left <= 1 ? "明天自动删" : `${x.days_left} 天后自动删`}`)),
         () => (x.planned ? videoPlanSheet(x, load) : videoTextSheet(x, load, !!making)))))
       : null);
@@ -3699,6 +3766,18 @@ function videoTextBlock() {
   };
   load();
   return box;
+}
+function vtFileSeconds(f) {  // 选文件时先在浏览器里读时长（§337 需求 11）；读不出（格式不认、超时）给 null，照常传、由服务端查
+  return new Promise((resolve) => {
+    const v = document.createElement("video");
+    const url = URL.createObjectURL(f);
+    const end = (secs) => { clearTimeout(timer); URL.revokeObjectURL(url); v.removeAttribute("src"); resolve(secs); };
+    const timer = setTimeout(() => end(null), 5000);
+    v.preload = "metadata"; v.muted = true;
+    v.onloadedmetadata = () => end(Number.isFinite(v.duration) ? v.duration : null);
+    v.onerror = () => end(null);
+    v.src = url;
+  });
 }
 function uploadRow(r, reload, started) {
   const msg = h("span", { class: "muted" });
@@ -3709,6 +3788,11 @@ function uploadRow(r, reload, started) {
     if (f.size > r.max_mb * 1024 * 1024) { msg.textContent = `视频太大了，最大 ${r.max_mb} MB`; return; }
     if (r.items.length >= r.limit) { msg.textContent = `最多存 ${r.limit} 条，先删掉几条不用的`; return; }
     label.classList.add("disabled"); input.disabled = true;
+    const secs = await vtFileSeconds(f);  // §337 需求 11：太长的当场说，不白传
+    if (secs && secs > r.max_minutes * 60) {
+      msg.textContent = `这个视频 ${Math.ceil(secs / 60)} 分钟，最长 ${r.max_minutes} 分钟，剪短点再传`;
+      label.classList.remove("disabled"); input.disabled = false; return;
+    }
     const form = new FormData(); form.append("video", f, f.name);
     try {
       const body = await send("/iron/api/video-text", form, (p) => { msg.textContent = `正在上传 ${Math.round(p * 100)}%`; });
@@ -3728,7 +3812,8 @@ async function videoTextSheet(x, reload, busy = false) {
     catch (err) { msg.replaceChildren(errLine(err)); make.disabled = false; }
   } }, busy ? "正在出另一个，好了再来" : "出方案");
   openSheet(x.name,
-    h("p", { class: "lede" }, "出两份：博主原版，和 IronM 按你的情况调整的"),
+    h("p", { class: "lede" }, x.plan_failed ? "上次没出成，可以再出一次" : "出两份：博主原版，和 IronM 按你的情况调整的"),
+    x.poor ? h("p", { class: "vp-look" }, "声音不清楚，方案可能不全") : null,
     make, msg,
     h("p", { class: "caption" }, `视频 ${mmss(x.seconds)} · ${x.days_left <= 1 ? "明天" : `${x.days_left} 天后`}自动删`),
     h("div", { class: "vt-actions" }, twoStep("删掉", "确认删掉？", async (b) => {
@@ -3739,7 +3824,7 @@ async function videoTextSheet(x, reload, busy = false) {
 
 // 生成的两份方案（§201）：博主原版（每项带出自第几秒和原话，没说的写"没说"）和按你改的（每处改动写为什么）；
 // 勾选存哪份，"存好了"存进我的方案，"都不要了"不存；选完就删掉这段文字和结果。两份都不会自动换成当前计划。
-const VP_STEP = { original: "正在整理博主原版…", adapt: "正在按你的情况改…" };
+const VP_STEP = { screen: "正在看视频画面…", original: "正在整理博主原版…", adapt: "正在按你的情况改…" };
 function vpDays(sessions) {  // 内容一样的几天合成一行
   const groups = [];
   for (const s of sessions) {
@@ -3749,69 +3834,238 @@ function vpDays(sessions) {  // 内容一样的几天合成一行
   }
   return groups;
 }
-function vpOriginal(o) {
+// §341 视频方案对照（12-02 定稿"动作图串"）：上面两串动作图，博主原版一串、按你调整一串，连线标出换了谁；
+// 点哪串，下面列哪份的清单。改了的点开写"原：… → 你的：…"、因为、原话出自第几秒。
+const VP_FIELD = { sets: "组数", reps: "次数", rest: "休息", load: "重量" };
+const VP_KIND = { add: "加", swap: "换", edit: "改", remove: "删" };
+const VP_BEAD = 56, VP_GAP = 4;  // 串里一颗的宽、间距（连线按这个算位置）
+const svgBox = (cls, markup) => { const el = h("span", { class: cls }); el.innerHTML = markup; return el; };  // 只放代码拼的图形（数和固定字），不放用户文字
+const vpShort = (name) => String(name || "").replace(/（.*?）/g, "");
+function vpBead(name, cls = "vp-bead") {  // 有动作图放图，没有放名字首字
+  const url = exImg(cache.exercises, name);
+  return url ? h("span", { class: cls }, h("img", { src: url, alt: name, loading: "lazy" }))
+    : h("span", { class: `${cls} vp-letter`, "aria-label": name }, String(name || "").trim().slice(0, 1));
+}
+function vpNumbered(o) {  // 原版各项编号（1.1、1.2…），和 conflicts / diffs 的 no 对上
+  const out = [];
+  (o.raw.sessions || []).forEach((s, si) => (s.items || []).forEach((it, ii) => out.push({ no: `${si + 1}.${ii + 1}`, it })));
+  return out;
+}
+const vpDiffAt = (a, day, i) => (a.diffs || []).find((d) => (d.slots || []).some(([dd, ii]) => dd === day && ii === i));
+function vpCanRevert(o, d) {  // 后端对动作库里没有的原版动作不让单独换回（加的去掉总可以）
+  if (d.kind === "add") return true;
+  const it = vpNumbered(o).find((x) => x.no === d.no)?.it;
+  return !(it && it.in_library === false);
+}
+function vpUnclearAt(o, unclear) {  // 听不清的时刻落在出现时刻不晚于它的最后一项
+  const items = vpNumbered(o), m = new Map();
+  for (const u of unclear || []) {
+    let hit = null;
+    for (const x of items) if ((x.it.t || 0) <= u.t) hit = x;
+    if (hit) m.set(hit.no, u);
+  }
+  return m;
+}
+function vpReel(d, o, a, { sel, onSel, keep, band, stale }) {
+  const items = vpNumbered(o), conf = new Set((d.conflicts || []).filter((c) => c.plan === (d.originals.indexOf(o))).map((c) => c.no));
+  const unc = vpUnclearAt(o, d.unclear);
+  const day0 = a?.plan?.sessions?.[0];
+  const slot = (name, dot, t) => h("span", { class: "vp-slot" }, h("span", { class: "vp-pin" }, vpBead(name), dot),
+    h("span", { class: "vp-sn" }, vpShort(name)), t != null ? h("time", {}, mmss(t)) : null);
+  const strip = (kids, n) => h("div", { class: "vp-strip" }, n > 1 ? h("span", { class: "vp-thread", style: `width:${(n - 1) * (VP_BEAD + VP_GAP)}px` }) : null, kids);
+  const origStrip = strip(items.map((x) => slot(x.it.exercise,
+    conf.has(x.no) ? h("i", { class: "vp-dot", title: "说的和画面上不一样" }) : unc.has(x.no) ? h("i", { class: "vp-dot gold", title: "听不清" }) : null,
+    x.it.t)), items.length);
+  let link = null, mineStrip = null;
+  if (day0) {
+    const n = day0.items.length, srcs = (a.srcs || {})[String(day0.day)] || [];
+    const width = Math.max(n, items.length) * (VP_BEAD + VP_GAP) - VP_GAP;
+    const cx = (i) => i * (VP_BEAD + VP_GAP) + VP_BEAD / 2;
+    const paths = [], pills = [];
+    day0.items.forEach((it, i) => {
+      const df = vpDiffAt(a, day0.day, i), no = srcs[i], j = no ? items.findIndex((x) => x.no === no) : -1;
+      if (j >= 0) paths.push(`<path class="${df ? "on" : ""}" d="M${cx(j)} 0 C${cx(j)} 16 ${cx(i)} 16 ${cx(i)} 32"/>`);
+      else if (df) paths.push(`<path class="is-add" d="M${cx(i)} 12 L${cx(i)} 32"/>`);
+      if (df) pills.push(h("i", { class: `vp-kind${df.kind === "add" ? " is-add" : ""}`, style: `left:${cx(i)}px` }, VP_KIND[df.kind] || "改"));
+    });
+    link = h("span", { class: "vp-link", style: `width:${width}px` },
+      svgBox("", `<svg width="${width}" height="32" viewBox="0 0 ${width} 32">${paths.join("")}</svg>`), pills);
+    mineStrip = strip(day0.items.map((it) => slot(it.exercise, null, null)), n);
+  } else {
+    mineStrip = strip(items.map(() => h("span", { class: "vp-slot" }, h("span", { class: "vp-bead vp-empty" }))), 0);
+  }
+  const box = (k) => h("label", { class: "vp-keep", onclick: (e) => e.stopPropagation() },
+    h("input", { type: "checkbox", checked: keep.get(k), onchange: (e) => keep.set(k, e.currentTarget.checked) }), "存这份");
+  const ver = (k, title, sub, keepKey) => h("div", { class: `vp-ver ${k}${sel === k ? " on" : ""}${k === "mine" && stale ? " stale" : ""}` },
+    h("div", { class: "vp-vh", role: "tab", tabindex: "0", "aria-selected": String(sel === k), onclick: () => onSel(k),
+      onkeydown: (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onSel(k); } } },
+      h("b", {}, title), h("small", {}, sub), keepKey != null ? box(keepKey) : null));
+  const orig = ver("orig", "博主原版", o.raw.title || "", d.originals.indexOf(o));
+  const mine = ver("mine", "IronM 按你调整", a?.plan?.title || "", a ? "adapted" : null);
+  // 一个能横着滑的框里放两串和连线，动作多时一起滑，上下对得齐
+  const lane = h("div", { class: "vp-lane" }, h("div", { onclick: () => onSel("orig") }, origStrip),
+    link || h("div", { style: "height:8px" }), h("div", { class: stale ? "vp-faded" : "", onclick: () => onSel("mine") }, mineStrip));
+  return h("div", { class: "vp-reel", role: "tablist" }, orig, lane, mine, band);
+}
+function vpPicks(d, oi, onPick) {  // 说的和画面上写的不一样：就地二选一
+  const items = vpNumbered(d.originals[oi]);
+  return (d.conflicts || []).map((c, k) => [c, k]).filter(([c]) => c.plan === oi).map(([c, k]) => {
+    const it = items.find((x) => x.no === c.no)?.it;
+    const now = c.chosen || (String(c.value).includes(c.screen) ? "screen" : "said");
+    return h("div", { class: "vp-conflict" },
+      h("small", {}, it ? h("time", {}, mmss(it.t)) : null, h("b", {}, it?.exercise || c.exercise), ` 的${VP_FIELD[c.field] || "数"}，说的和画面上写的不一样`),
+      h("div", { class: "vp-opts" }, [["said", "mic", `说的 ${c.said}`], ["screen", "file", `画面上 ${c.screen}`]].map(([use, ic, label]) =>
+        h("button", { type: "button", class: `vp-opt${now === use ? " on" : ""}`, "aria-pressed": String(now === use),
+          onclick: (e) => now !== use && onPick(k, use, e.currentTarget) }, icon(ic, "xs"), label))));
+  });
+}
+function vpLook(d) {  // 请看一眼：听不清的排前面（串上点了金点），先露两条，其余点开
+  const xs = [...[...(d.unclear || [])].sort((x, y) => x.t - y.t).map((u) => ({ t: `${mmss(u.t)} ${u.text}`, u: true })),
+    ...(d.flags || []).filter((t) => !t.includes("画面上写的不一样")).map((t) => ({ t }))];
+  if (!xs.length) return null;
+  const el = h("div", { class: "vp-look" }, h("div", { class: "vp-look-h" }, icon("info", "sm"), h("b", {}, "请看一眼"), h("small", {}, `${xs.length} 条`)),
+    h("ul", {}, xs.map((x, i) => h("li", { class: `${x.u ? "u" : ""}${i >= 2 ? " more" : ""}` }, x.t))));
+  if (xs.length > 2) {
+    const label = h("span", {}, `还有 ${xs.length - 2} 条`);
+    el.append(h("button", { class: "vp-more", type: "button", "aria-expanded": "false", onclick: (e) => {
+      const all = el.classList.toggle("all");
+      label.textContent = all ? "收起" : `还有 ${xs.length - 2} 条`;
+      e.currentTarget.setAttribute("aria-expanded", String(all));
+    } }, label, icon("chevron", "xs")));
+  }
+  return el;
+}
+function vpOriginal(o, conflicts = []) {
+  // §337 需求 10：数从画面上读的标出来；说的和画面上写的不一样时在上面二选一，这里写现在按哪个
   const raw = o.raw;
-  const head = [
-    raw.days_per_week ? `每周 ${raw.days_per_week} 次` : "每周练几次：没说",
+  const head = [raw.days_per_week ? `每周 ${raw.days_per_week} 次` : "每周练几次：没说",
     raw.goal && raw.goal !== "没说" ? `目标：${raw.goal}` : null].filter(Boolean).join(" · ");
   return h("div", { class: "vp-body" }, h("p", { class: "muted" }, head),
-    ...(raw.sessions || []).map((s) => h("div", { class: "vp-day" }, h("b", {}, s.name),
-      h("ul", { class: "vp-items" }, (s.items || []).map((it) => h("li", {},
-        h("div", {}, h("span", { class: "vp-move" }, it.exercise), " ",
-          h("span", {}, `${it.sets ?? "组数没说"}${it.sets ? " 组" : ""} × ${it.reps || "次数没说"}`),
-          it.load ? h("span", { class: "muted" }, ` · ${it.load}`) : null, it.rest ? h("span", { class: "muted" }, ` · 休息 ${it.rest}`) : null,
-          it.in_library === false ? h("span", { class: "chip" }, "库里没有") : null),
-        it.how ? h("small", { class: "muted" }, `推算：${it.how}`) : null,
-        h("small", { class: "vp-quote" }, h("time", {}, mmss(it.t || 0)), `「${it.quote || ""}」`)))))),
-    ...(raw.notes || []).map((n) => h("p", { class: "vp-quote" }, h("time", {}, mmss(n.t || 0)), `${n.text}「${n.quote || ""}」`)),
-    o.filled?.length ? h("p", { class: "caption" }, o.filled.join("；")) : null);
+    o.filled?.length ? h("p", { class: "caption" }, o.filled.join("；")) : null,
+    ...(raw.sessions || []).filter((s) => (s.items || []).length).map((s, si) => h("div", { class: "vp-day" }, h("b", {}, s.name),
+      ...(s.items || []).map((it, ii) => {
+        const no = `${si + 1}.${ii + 1}`;
+        const seen = Object.entries(it.src || {}).filter(([, v]) => v === "screen").map(([k]) => VP_FIELD[k] || k);
+        const c = conflicts.find((x) => x.no === no);
+        return h("div", { class: "vp-item" }, h("div", { class: "vp-row" }, vpBead(it.exercise),
+          h("div", { class: "vp-rb" }, h("div", { class: "vp-move" }, it.exercise),
+            h("div", { class: "vp-spec" }, h("span", {}, `${it.sets ?? "组数没说"}${it.sets ? " 组" : ""} × ${it.reps || "次数没说"}`),
+              it.load ? h("em", {}, it.load) : null, it.rest ? h("em", {}, `休息 ${it.rest}`) : null,
+              it.in_library === false ? h("span", { class: "chip" }, "库里没有") : null,
+              seen.length ? h("span", { class: "chip" }, `${seen.join("、")}是画面上写的`) : null),
+            it.how ? h("small", { class: "muted" }, `推算：${it.how}`) : null,
+            c ? h("small", { class: "vp-diff" }, `${VP_FIELD[c.field] || "数"}按${(c.chosen || "said") === "screen" ? "画面上写的" : "说的"}，在上面改`) : null,
+            h("p", { class: "vp-quote" }, h("time", {}, mmss(it.t || 0)), `「${it.quote || ""}」`))));
+      }))),
+    ...(raw.notes || []).map((n) => h("p", { class: "vp-quote" }, h("time", {}, mmss(n.t || 0)), `${n.text}「${n.quote || ""}」`)));
 }
-function vpAdapted(a) {
+function vpAdapted(a, o, onRevert = null) {
+  // §337 需求 6、7：改了哪里由代码比出来；改了的行挂"换""加"，点开写"原：… → 你的：…"、因为、原话；能换回的才有"这项用原版"
+  const diffs = a.diffs || [], items = vpNumbered(o);
+  const why = (d) => d.why ? h("p", { class: "vp-why" }, h("b", {}, "因为"), d.why) : h("p", { class: "vp-why" }, "（没写理由）");
+  const panel = (d) => {
+    const it = items.find((x) => x.no === d.no)?.it;
+    return h("div", { class: "vp-panel" },
+      h("p", { class: "vp-fromto" }, d.kind === "add" ? "博主没有，加的" : [`原：${d.from} → 你的：`, h("b", {}, d.to)]),
+      why(d), it?.quote ? h("p", { class: "vp-quote" }, h("time", {}, mmss(it.t || 0)), `「${it.quote}」`) : null,
+      onRevert && vpCanRevert(o, d) ? h("button", { class: "btn quiet small", type: "button", onclick: (e) => onRevert(d, e.currentTarget) }, "这项用原版") : null);
+  };
+  const row = (name, spec, note, d) => {
+    const item = h("div", { class: "vp-item" });
+    item.append(h("div", { class: "vp-row" }, vpBead(name),
+      h("div", { class: "vp-rb" }, h("div", { class: "vp-move" }, name), h("div", { class: "vp-spec" }, ...spec), note ? h("small", { class: "muted" }, note) : null),
+      d ? h("button", { type: "button", class: `vp-tag${d.kind === "add" ? " is-add" : ""}`, "aria-expanded": "false", onclick: (e) => {
+        e.currentTarget.setAttribute("aria-expanded", String(item.classList.toggle("open")));
+      } }, VP_KIND[d.kind] || "改", icon("chevron", "xs")) : null), d ? panel(d) : null);
+    return item;
+  };
+  const stuck = diffs.filter((d) => d.kind !== "add" && !vpCanRevert(o, d));
+  const removed = diffs.filter((d) => d.kind === "remove");
   return h("div", { class: "vp-body" },
+    a.goal ? h("p", { class: "caption" }, `按你的目标「${a.goal}」和条件改`) : null,
+    a.same ? h("p", { class: "vp-same" }, "按你的条件不用改，和原版一样") : null,
     a.why_this ? h("p", { class: "muted" }, a.why_this) : null,
-    ...vpDays(a.plan.sessions).map((g) => h("div", { class: "vp-day" }, h("b", {}, `${g.days.map(weekdayName).join("、")} · ${g.s.name}（约 ${g.s.minutes} 分钟）`),
-      h("ul", { class: "vp-items" }, g.s.items.map((it) => h("li", {}, h("span", { class: "vp-move" }, it.exercise), ` ${it.sets} 组 × ${it.reps}`,
-        it.load ? h("span", { class: "muted" }, ` · ${it.load}`) : null))))),
-    (a.changes || []).length ? h("div", { class: "vp-changes" }, h("b", {}, "改了哪里、为什么"),
-      h("ul", {}, a.changes.map((c) => h("li", {}, `${c.from || ""} → ${c.to || c.exercise || ""}：`, h("span", { class: "muted" }, c.why || ""))))) : null);
+    stuck.length ? h("p", { class: "vp-hint" }, icon("info", "xs"), stuck.length === items.length
+      ? `博主原版 ${items.length} 个动作，动作库里都没有，不能单独换回；想照博主的练，存原版那份`
+      : `换掉的原版动作有 ${stuck.length} 个动作库里没有，不能单独换回；想照博主的练，存原版那份`) : null,
+    ...vpDays(a.plan.sessions).map((g) => h("div", { class: "vp-day" },
+      h("b", {}, `${g.days.map(weekdayName).join("、")} · ${g.s.name}（约 ${g.s.minutes} 分钟）`),
+      ...g.s.items.map((it, i) => row(it.exercise, [h("span", {}, `${it.sets} 组 × ${it.reps}`), it.load ? h("em", {}, it.load) : null],
+        it.note, vpDiffAt(a, g.s.day, i))))),
+    removed.length ? h("div", { class: "vp-day" }, h("b", {}, "删掉的"), ...removed.map((d) => row(String(d.from || "").split(" ")[0], [h("s", {}, d.from)], "", d))) : null);
 }
-async function videoPlanSheet(x, reload) {
+async function videoPlanSheet(x, reload, tab = "orig") {
   openSheet(x.name, h("p", { class: "muted" }, "正在读…"));
   let d;
-  try { d = await api(`/iron/api/video-text/${encodeURIComponent(x.id)}/plan`); }
+  try { [d] = await Promise.all([api(`/iron/api/video-text/${encodeURIComponent(x.id)}/plan`), exercises().catch(() => null)]); }  // 动作图要动作库
   catch (err) { openSheet(x.name, errLine(err)); return; }
-  const url = `/iron/api/video-text/${encodeURIComponent(x.id)}/plan/save`;
+  vpShow(x, d, tab);
+}
+function vpShow(x, d, tab) {
+  const base = `/iron/api/video-text/${encodeURIComponent(x.id)}/plan`;
+  const post = (path, body) => api(base + path, { method: "POST", body: JSON.stringify(body) });
   const msg = h("div", { role: "status" });
   const done = async (body, b) => {
     b.disabled = true;
     try {
-      const r = await api(url, { method: "POST", body: JSON.stringify(body) });
+      const r = await api(`/iron/api/video-text/${encodeURIComponent(x.id)}/plan/save`, { method: "POST", body: JSON.stringify(body) });
       closeSheet(); flash(r.saved.length ? `存进我的方案了${r.moves.length ? `，还加了 ${r.moves.length} 个我的动作` : ""}` : "好的，都不要了"); render();
     } catch (err) { msg.replaceChildren(errLine(err)); b.disabled = false; }
   };
   const drop = twoStep("都不要了", "确认都不要？", (b) => done({ original: [], adapted: false }, b), "btn quiet small");
-  if (d.status === "not_plan") {
-    openSheet(x.name, h("p", { class: "lede" }, "这个视频讲的不是训练计划"), d.about ? h("p", { class: "muted" }, d.about) : null, msg, h("div", { class: "vt-actions" }, drop));
+  const poor = x.poor ? h("p", { class: "vp-warn" }, "声音不清楚，方案可能不全") : null;
+  if (d.status === "not_plan") {  // §337 需求 5：讲的是别的、讲吃的，说清楚
+    const lede = d.kind === "diet" ? "暂时只支持训练计划" : d.about ? `这个视频讲的是${d.about}，没有能照着练的计划` : "这个视频讲的不是训练计划";
+    openSheet(x.name, h("p", { class: "lede" }, lede), d.kind === "diet" && d.about ? h("p", { class: "muted" }, d.about) : null, poor, msg, h("div", { class: "vt-actions" }, drop));
     return;
   }
-  const picks = [];
-  const pick = (label, value) => { const c = h("input", { type: "checkbox", checked: true }); picks.push([c, value]); return h("label", { class: "vp-pick" }, c, label); };
-  const look = [...(d.flags || []), ...(d.unclear || []).map((u) => `${mmss(u.t || 0)} ${u.text}`)];
+  const from = d.adapted_from || 0, many = d.originals.length > 1;
+  const keep = new Map([...d.originals.map((_, i) => [i, true]), ["adapted", true]]);  // 存哪份：切串、切套时不丢勾选
+  let sel = tab === "mine" ? "mine" : "orig", oi = from;
+  const restart = async (b, path, body, note) => {  // 重出：后台跑，好了会通知
+    b.disabled = true; msg.replaceChildren();
+    try { await post(path, body); closeSheet(); flash(note); render(); }
+    catch (err) { msg.replaceChildren(errLine(err)); b.disabled = false; }
+  };
+  const onPick = async (k, use, b) => {
+    b.disabled = true;
+    try { vpShow(x, await post("/pick", { conflict: k, use }), "orig"); }
+    catch (err) { msg.replaceChildren(errLine(err)); b.disabled = false; }
+  };
+  const onRevert = async (diff, b) => {
+    b.disabled = true;
+    try { vpShow(x, await post("/revert", { diff: diff.id }), "mine"); flash("这项换回原版了"); }
+    catch (err) { b.replaceWith(errLine(err)); }  // 过不了计划检查：说原因，不换
+  };
   const save = h("button", { class: "btn go", type: "button", onclick: () => {
-    const chosen = picks.filter(([c]) => c.checked).map(([, v]) => v);
+    const chosen = [...keep].filter(([, on]) => on).map(([k]) => k);
     if (!chosen.length) { msg.textContent = "勾一份再存，或者点「都不要了」"; return; }
     done({ original: chosen.filter((v) => v !== "adapted"), adapted: chosen.includes("adapted") }, save);
   } }, "存好了");
-  openSheet(x.name,
-    look.length ? h("div", { class: "vp-look" }, h("b", {}, "请看一眼"), h("ul", {}, look.map((t) => h("li", {}, t)))) : null,
-    ...d.originals.map((o, i) => h("section", { class: "vp-card" },
-      h("div", { class: "vp-head" }, h("h3", {}, `博主原版${d.originals.length > 1 ? ` ${i + 1}` : ""} · ${o.raw.title || ""}`), pick("存这份", i)),
-      vpOriginal(o))),
-    h("section", { class: "vp-card mine" },
-      h("div", { class: "vp-head" }, h("h3", {}, "IronM 按你调整"), d.adapted ? pick("存这份", "adapted") : null),
-      d.adapted ? vpAdapted(d.adapted)
-        : d.blocked ? h("p", { class: "error" }, d.blocked)
-        : h("p", { class: "muted" }, "没改出合适的版本，可以重新生成")),
+  const a = d.adapted;
+  // 改版那串下面的一条：原版的数改过了要重出 / 没改出来 / 不该练 / 改动较大
+  const band = () => d.adapt_stale && a ? h("div", { class: "vp-band" }, h("span", {}, "原版的数改过了"),
+      h("button", { class: "btn small", type: "button", onclick: (e) => restart(e.currentTarget, "/adapt", { which: from }, "正在按新的数重出，好了会告诉你") }, "按新的数重出"))
+    : d.blocked ? h("div", { class: "vp-band plain" }, icon("alert", "xs"), h("span", {}, d.blocked))
+    : !a ? h("div", { class: "vp-band plain" }, h("span", {}, "没改出合适的版本"),
+      h("button", { class: "btn small", type: "button", onclick: (e) => restart(e.currentTarget, "", {}, "重新出了，好了会告诉你") }, "重新生成"))
+    : a.big && sel === "mine" ? h("div", { class: "vp-band" }, h("span", {}, "改动较大：一半以上的动作换掉或删掉了，看看是不是还想练博主这套")) : null;
+  const body = h("div", { class: "vp-sheet" });
+  const draw = () => {
+    const o = d.originals[oi];
+    const sets = many ? h("div", { class: "vp-sets" }, d.originals.map((s, i) => h("button", {  // §337 需求 4：讲了几套都列出来，按你改按选中的那套出
+      type: "button", class: `vp-set${i === oi ? " on" : ""}`, onclick: () => { oi = i; sel = "orig"; draw(); } }, `第 ${i + 1} 套`, i === from ? h("small", {}, "按这套改的") : null)),
+      oi !== from ? h("button", { class: "btn quiet small", type: "button", onclick: (e) => restart(e.currentTarget, "/adapt", { which: oi }, `正在按第 ${oi + 1} 套改，好了会告诉你`) }, "按这套改") : null) : null;
+    const reel = vpReel(d, o, oi === from ? a : null, { sel, onSel: (k) => { sel = k; if (k === "mine") oi = from; draw(); }, keep, band: oi === from ? band() : null, stale: !!d.adapt_stale });
+    const legend = h("div", { class: "vp-legend" },
+      (d.conflicts || []).some((c) => c.plan === oi) ? h("span", {}, h("i"), "说的和画面上不一样") : null,
+      (d.unclear || []).length ? h("span", {}, h("i", { class: "gold" }), "听不清") : null);
+    const list = sel === "mine" && a ? vpAdapted(a, d.originals[from], onRevert) : vpOriginal(o, (d.conflicts || []).filter((c) => c.plan === oi));
+    body.replaceChildren(poor, d.screen === "failed" ? h("p", { class: "caption" }, "没读到画面，只按声音整理") : null,
+      sets, reel, legend, ...vpPicks(d, oi, onPick), vpLook(d), list);
+  };
+  draw();
+  openSheet(x.name, body,
     h("p", { class: "caption" }, "存进我的方案，点「用这套」才换计划；想改哪里，跟 IronM 说。"),
     msg, h("div", { class: "vt-actions" }, save, drop));
 }
@@ -4978,6 +5232,16 @@ function flatBody(mm, pick, sex) {
   const figure = (fig, side) => {
     const [x, y, w, hgt] = fig.viewBox;
     const svg = s("svg", { viewBox: `${x} ${y} ${w} ${hgt}`, class: "flat-svg", role: "img", "aria-label": side === "front" ? "正面" : "背面" });
+    // 晕开的一层（§324）：刚练过、恢复中、快好了、可以练、酸痛的肌肉各按自己的颜色垫一层；最近没练的不晕
+    const blur = heatDefs(svg), glows = s("g", { class: "heat-glows" });
+    svg.append(glows);
+    for (const part of fig.parts) {
+      const ms = byRegion[`${side}:${part.slug}`] || [];
+      if (!ms.length) continue;
+      const low = ms.reduce((a, m) => (m.recovery < a.recovery ? m : a));
+      const tone = ms.some((m) => m.state === "sore") ? "sore" : muscleTone(low);
+      if (tone !== "t-none") glows.append(heatGlow(blur, part.d, tone));
+    }
     for (const part of fig.parts) {
       const ms = byRegion[`${side}:${part.slug}`] || [];
       const g = s("g", {});
@@ -5344,7 +5608,7 @@ function rankPlan(p) {
     p.source ? h("p", { class: "caption" }, `参考${p.source.authors.join("、")}的公开计划（`,
       h("a", { href: p.source.url, target: "_blank", rel: "noopener" }, p.source.secondhand ? "第三方整理" : "原发"),
       `，${p.source.seen} 查看），不是官方计划。`) : null,
-    h("button", { class: "btn", type: "button", onclick: () => askCoach(p.ask) }, "按我的情况用这个计划"));
+    h("button", { class: "btn", type: "button", onclick: () => askCoach(p.ask, "plan") }, "按我的情况用这个计划"));
 }
 
 // 评论：热门 / 最新；写评论（200 字内）；点赞、举报、删自己的；昵称可改
@@ -5898,7 +6162,7 @@ async function me(view) {
       row("upload", "导入健康数据和化验单", "", () => openSheet("导入健康数据和化验单", addGrid())),
       row("note", "我的文件", "", async () => { const box = h("div", {}, h("p", { class: "muted" }, "正在读取…")); openSheet("我的文件", box); box.replaceChildren(await filesSection()); })),
     group("user", "账号与模型",
-      row("coach", "模型和 API", "可以用自己的模型", modelSheet),
+      row("coach", "模型和 API", "可以用自己的模型", () => modelSheet()),
       row("info", "说明", "", () => openSheet("说明", h("p", { class: "muted" }, ABOUT)))),
     group("file", "账号与隐私",
       row("download", "导出我的数据", "下载成文件", exportSheet),
@@ -5992,7 +6256,8 @@ function deleteSheet() {
 }
 
 // 用自己的模型（§153）：选服务商、填密钥、选模型，先测试再保存；密钥只显示末四位
-async function modelSheet() {
+// after：保存成功后关掉面板再做的事（建档完从这里填的，存好直接进首页，§326）
+async function modelSheet(after) {
   const box = h("div", { class: "sheet-stack model-form" }, h("p", { class: "muted" }, "正在读取…"));
   openSheet("模型和 API", box);
   let r;
@@ -6029,7 +6294,8 @@ async function modelSheet() {
   } }, "测试连接");
   const save = h("button", { class: "btn", type: "button", onclick: async () => {
     save.disabled = true;
-    try { await api("/iron/api/my-model", { method: "PUT", body: body() }); msg.className = "muted"; msg.replaceChildren("已保存：以后用你自己的模型，费用记在你的账户上。"); key.value = ""; document.querySelector(".model-card")?.remove(); }
+    try { await api("/iron/api/my-model", { method: "PUT", body: body() }); msg.className = "muted"; msg.replaceChildren("已保存：以后用你自己的模型，费用记在你的账户上。"); key.value = ""; document.querySelector(".model-card")?.remove();
+      if (typeof after === "function") { closeSheet(); flash("模型存好了。"); after(); return; } }
     catch (err) { msg.className = "error"; msg.replaceChildren(err.message); }
     save.disabled = false;
   } }, icon("check", "sm"), "保存");
@@ -6195,7 +6461,8 @@ function drawFiles() {
     f.error ? h("small", {}, f.error) : f.data ? null : h("small", {}, `${Math.round(f.progress * 100)}%`),
     h("button", { type: "button", "aria-label": "去掉这个附件", onclick: () => { chat.files.splice(i, 1); drawFiles(); syncComposer(); } }, icon("x", "xs")))));
 }
-function askCoach(question) { chat.pending = question; closeSheet(); location.hash = "#chat"; }
+// intent 是 "plan"：要 IronM 改、排计划的按钮（§342），发问题前先告诉它，那一轮先装排计划规程、没出卡片会提醒它
+function askCoach(question, intent = null) { chat.pending = question; chat.pendingIntent = intent; closeSheet(); location.hash = "#chat"; }
 
 // 发训练视频（§224）：选动作、选视频，在这台设备上按摄像头看动作的同一套规则逐帧分析，结果写成一段文字交给
 // IronM 点评；视频不上传、不保存。对话记录里这段显示成结果卡片
@@ -6452,8 +6719,8 @@ function chatPage(view) {
     if (chat.els?.thread !== thread) return;  // 已经离开对话页
     drawThread();
     if (chat.pending) {
-      const q = chat.pending; chat.pending = null;
-      if (chat.busy) { input.value = q; grow(); } else ask(q);
+      const q = chat.pending, it = chat.pendingIntent; chat.pending = null; chat.pendingIntent = null;
+      if (chat.busy) { input.value = q; grow(); } else ask(q, it);
     } else if (matchMedia("(min-width: 760px)").matches) input.focus();
   })();
 }
@@ -6537,6 +6804,7 @@ function msgView(msg) {
     msg.notices.map((t) => h("div", { class: "msg-note" }, t)),
     msg.done && msg.options?.length ? optionsView(msg) : null,
     msg.cards.map((c) => cardView(msg, c)),
+    receiptsView(msg),
     msg.error ? h("div", { class: "msg-note" }, msg.error) : null,
     msg.sources ? h("details", { class: "sources", open: msg.srcOpen, ontoggle: (e) => { msg.srcOpen = e.currentTarget.open; } },
       h("summary", {}, icon("chevron", "xs"), "依据与来源"), h("div", { class: "src" }, msg.sources)) : null,
@@ -6554,6 +6822,7 @@ function applyBlock(msg, b) {
       if (b.id === "sources") break;
       if (b.id === "options") { msg.options = (b.args?.options || []).map((o) => ({ ...o })); break; }  // 推荐下面的按钮（§261）
       if (String(b.id || "").startsWith("card-")) { if (!msg.cards.some((c) => c.id === b.id)) msg.cards.push({ id: b.id, kind: b.args?.kind, draft: b.args?.draft, data: null, state: "", busy: false, error: "" }); break; }
+      if (String(b.id || "").startsWith("receipt-")) { msg.receipts ||= []; if (!msg.receipts.some((c) => c.id === b.id)) msg.receipts.push({ id: b.id, data: null, state: "", busy: false }); break; }
       if (!msg.steps.some((x) => x.id === b.id)) msg.steps.push({ id: b.id, name: b.name || "", task: b.args?.["任务"] || "", result: "", done: false });
       break;
     case "tool_result": {
@@ -6561,6 +6830,11 @@ function applyBlock(msg, b) {
       if (String(b.tool_call_id || "").startsWith("card-")) {
         const card = msg.cards.find((c) => c.id === b.tool_call_id);
         if (card) { try { card.data = JSON.parse(b.content || "{}"); } catch { card.data = null; } }
+        break;
+      }
+      if (String(b.tool_call_id || "").startsWith("receipt-")) {
+        const r = (msg.receipts || []).find((c) => c.id === b.tool_call_id);
+        if (r) { try { r.data = JSON.parse(b.content || "{}"); } catch { r.data = null; } }
         break;
       }
       const step = msg.steps.find((x) => x.id === b.tool_call_id);
@@ -6614,66 +6888,238 @@ function optionsView(msg) {
   }));
 }
 
-// 预览卡片（计划、训练记录、临时调整）：确认才写入，写入后能撤销；状态从服务端取（刷新后也对）
+// 预览卡片（计划、训练记录、临时调整……）：确认才写入，写入后能撤销；状态从服务端取（刷新后也对）
+// §341（12-02 定稿"题材图形"）：计划卡画一周七格、改的那天亮起，下面配换掉和换上的动作图；调热量画成刻度尺
 const CARD_STATE = { pending: "", confirmed: "已保存", cancelled: "已取消", undone: "已撤销" };
+let cdLib = null;
+const CD_DAYS = WEEK.map((w) => `周${w}`);
+function cdThumb(name, cls) {  // 动作图（线稿白底）；没图的画同样大小的首字块
+  const url = exImg(cache.exercises, name);
+  return url ? h("img", { class: cls, src: url, alt: name, loading: "lazy" }) : h("span", { class: `${cls} cd-fb`, "aria-label": name }, String(name).slice(0, 1));
+}
+function cdItem(s) {  // "高脚杯深蹲 4×8–10（备注）" → 名字、组次
+  const m = String(s).match(/^(.*?)\s+(\d[^（]*?)\s*(?:（.+）)?$/);
+  return m ? { name: m[1], sets: m[2] } : { name: String(s), sets: "" };
+}
+function cdChanged(d) {  // 改了哪几天、每天写"换 1""加 1"
+  const byDay = new Map(), tag = new Map();
+  for (const r of d.rows || []) { if (!byDay.has(r.what)) byDay.set(r.what, []); byDay.get(r.what).push(r); }
+  for (const [day, rs] of byDay) {
+    const o = rs.filter((r) => r.after === "去掉").length, i = rs.filter((r) => !r.before).length, m = rs.length - o - i, sw = Math.min(o, i);
+    tag.set(day, [sw && `换 ${sw}`, i - sw && `加 ${i - sw}`, o - sw && `减 ${o - sw}`, m && `改 ${m}`].filter(Boolean).join(" "));
+  }
+  if (!(d.rows || []).length && d.replaces) for (const s of d.sessions || []) if (s.changed) tag.set(s.day, "改");
+  return { byDay, tag };
+}
+function cdWeek(d, mode = "") {  // mode：""=待确认（大格），ok / off=处理过（一条细带）
+  const { tag } = cdChanged(d), ses = new Map((d.sessions || []).map((s) => [s.day, s])), removed = new Set(d.removed || []);
+  const mini = !!mode;
+  return h("div", { class: `cd-week${mini ? ` mini ${mode}` : ""}` }, CD_DAYS.map((day, i) => {
+    const s = ses.get(day), hot = tag.has(day);
+    const blk = s ? h("div", { class: `cd-blk${hot ? " hot" : ""}` }, mini ? (hot && mode === "ok" ? icon("check", "xs") : null)
+      : h("b", {}, s.name))  // 一格太窄，只写训练名；分钟在下面每天那块里
+      : h("div", { class: `cd-blk ${removed.has(day) ? "gone" : "rest"}` }, mini ? null : removed.has(day) ? "去掉" : "休");
+    return h("div", { class: "cd-wd" }, h("i", {}, WEEK[i]), blk, !mini && tag.size ? h("em", { class: "cd-tag" }, tag.get(day) || "") : null);
+  }));
+}
+function cdSwaps(d) {  // 改了的每一天：去掉的（灰、划线）→ 换上的；加上的单独一张
+  const { byDay } = cdChanged(d);
+  const pic = (text, kind) => {
+    const it = cdItem(text);
+    return h("div", { class: `cd-pic cd-${kind}` }, h("div", { class: "cd-frame" }, cdThumb(it.name, "cd-img"),
+      h("em", {}, { out: "去掉", in: "换上", add: "加上" }[kind])), h("b", {}, it.name), h("span", {}, it.sets));
+  };
+  const to = () => h("div", { class: "cd-to" }, icon("chevron", "xs"));
+  const ses = new Map((d.sessions || []).map((s) => [s.day, s]));
+  return h("div", { class: "cd-sw" }, [...byDay].map(([day, rs]) => {
+    const outs = rs.filter((r) => r.after === "去掉"), ins = rs.filter((r) => !r.before), mods = rs.filter((r) => r.before && r.after !== "去掉");
+    const lines = [];
+    for (let k = 0; k < Math.max(outs.length, ins.length); k++) {
+      lines.push(h("div", { class: "cd-row" }, outs[k] ? pic(outs[k].before, "out") : null, outs[k] && ins[k] ? to() : null,
+        ins[k] ? pic(ins[k].after, outs[k] ? "in" : "add") : null));
+    }
+    // 整天换了、改了时长这类不是动作的行：照旧写成一行字
+    for (const r of mods) lines.push(cdItem(r.before).sets ? h("div", { class: "cd-row" }, pic(r.before, "out"), to(), pic(r.after, "in"))
+      : h("p", { class: "cd-say" }, `${r.before} → ${r.after}`));
+    return h("div", { class: "cd-grp" }, h("h4", {}, h("i", { class: "cd-dot" }), day, ses.get(day) ? h("span", {}, ses.get(day).name) : null), lines);
+  }));
+}
+function cdImpact(d) {  // "每周组数：臀 16 → 19、腘绳肌 9 → 12" → 一行小条；别的影响照旧一行字
+  return (d.impact || []).map((x) => {
+    const cut = x.indexOf("："), head = cut > 0 ? x.slice(0, cut) : "", body = cut > 0 ? x.slice(cut + 1) : x;
+    const ms = [...body.matchAll(/([^\s、，,]+)\s*(\d+(?:\.\d+)?)\s*→\s*(\d+(?:\.\d+)?)/g)];
+    if (!ms.length) return h("p", { class: "muted" }, x);
+    const max = Math.max(...ms.flatMap((m) => [+m[2], +m[3]]));
+    return h("div", { class: "cd-imp" }, head ? h("small", {}, head) : null, ms.map((m) => {
+      const a = +m[2], b = +m[3], lo = Math.min(a, b), hi = Math.max(a, b);
+      return h("span", { class: "cd-ib" }, m[1], h("span", { class: "cd-trk" }, h("i", { class: "was", style: `width:${lo / max * 100}%` }),
+        h("i", { class: b >= a ? "up" : "was", style: `left:${lo / max * 100}%;width:${(hi - lo) / max * 100}%` })), `${a} → `, h("b", {}, String(b)));
+    }));
+  });
+}
+function cdDays(d) {  // 整份新计划：每天一块，练的那天配第一个动作的图
+  const ses = new Map((d.sessions || []).map((s) => [s.day, s])), removed = new Set(d.removed || []);
+  return h("div", { class: "cd-days" }, CD_DAYS.map((day) => {
+    const s = ses.get(day);
+    if (!s) return h("div", { class: `cd-off${removed.has(day) ? " gone" : ""}` }, h("b", {}, day), removed.has(day) ? "去掉" : "休息");
+    const its = (s.items || []).map(cdItem);
+    return h("div", { class: `cd-dt${s.changed && d.replaces ? " changed" : ""}` }, h("h4", {}, day, h("i", {}, s.name), h("em", {}, `约 ${s.minutes} 分钟`)),
+      its.length ? cdThumb(its[0].name, "cd-hero") : h("span"),
+      h("div", { class: "cd-lis" }, its.map((x) => h("div", { class: "cd-li" }, h("b", {}, x.name), h("span", {}, x.sets)))));
+  }));
+}
+function cdRuler(before, after, mode = "") {  // 刻度尺：mode ""=待确认，ok=已调，lock=之后又调过撤不了，off=作废、取消、撤销
+  const W = 300, P = 22, H = mode ? 100 : 118;  // 和卡片里实际的宽差不多，字不被缩小
+  const lo = Math.floor((Math.min(after, before) - 100) / 100) * 100, hi = Math.ceil((Math.max(after, before) + 100) / 100) * 100;
+  const X = (v) => +(P + (v - lo) / (hi - lo) * (W - 2 * P)).toFixed(1);
+  const sy = mode ? 44 : 60, sh = mode ? 22 : 30, ty = mode ? 16 : 22;
+  const xb = X(before), xa = X(after), a = Math.min(xa, xb), b = Math.max(xa, xb);
+  let s = `<svg class="cd-r ${mode}" viewBox="0 0 ${W} ${H}" role="img" aria-label="每日热量目标 ${before} → ${after} 千卡">`;
+  s += `<rect class="strip" x="${P - 12}" y="${sy}" width="${W - 2 * P + 24}" height="${sh}" rx="9"/><rect class="band" x="${a}" y="${sy}" width="${b - a}" height="${sh}"/>`;
+  for (let v = lo; v <= hi; v += 25) {
+    const big = v % 100 === 0;
+    s += `<line class="tk" x1="${X(v)}" x2="${X(v)}" y1="${sy + sh}" y2="${sy + sh - (big ? 10 : v % 50 === 0 ? 6 : 3)}"/>`;
+    if (big) s += `<text class="tl" x="${X(v)}" y="${sy + sh + 16}">${v}</text>`;
+  }
+  const on = mode === "ok" || mode === "lock";
+  s += `<line class="mb" x1="${xb}" x2="${xb}" y1="${ty + 6}" y2="${sy + sh}"/><line class="ma" x1="${xa}" x2="${xa}" y1="${ty + 6}" y2="${sy + sh}"/>`;
+  s += `<circle class="pb" cx="${xb}" cy="${sy}" r="4.5"/><circle class="pa" cx="${xa}" cy="${sy}" r="${on ? 8 : 6}"/>`;
+  if (on) s += `<path class="ck" d="M${xa - 3.5} ${sy}l2.5 2.5 4.5-4.5"/>`;
+  const L = { "": ["现在", "确认后"], ok: ["原来", "现在"], lock: ["原来", "这次调到"], off: ["", ""] }[mode];
+  s += `<text class="lb" x="${xb}" y="${ty}">${L[0] ? L[0] + " " : ""}${before}</text><text class="la" x="${xa}" y="${ty}">${L[1] ? L[1] + " " : ""}${after}</text>`;
+  const dir = xa < xb ? 1 : -1, y = sy - (mode ? 14 : 18);
+  if (!mode) {
+    s += `<path class="ar" d="M${xb - dir * 8} ${y}H${xa + dir * 11}M${xa + dir * 17} ${y - 5}L${xa + dir * 11} ${y}L${xa + dir * 17} ${y + 5}"/>`;
+    s += `<text class="dl" x="${(xa + xb) / 2}" y="${y - 7}">${after - before > 0 ? "+" : "−"}${Math.abs(after - before)}</text>`;
+  }
+  if (mode === "lock") {  // 想撤回原来的值：回程箭头半路被拦住
+    const mid = (xa + xb) / 2;
+    s += `<path class="ar back" d="M${xa + dir * 10} ${y}H${xb - dir * 7}M${xb - dir * 12} ${y - 4}L${xb - dir * 7} ${y}L${xb - dir * 12} ${y + 4}"/>`;
+    s += `<circle class="stop" cx="${mid}" cy="${y}" r="8"/><path class="stopx" d="M${mid - 3} ${y - 3}l6 6M${mid + 3} ${y - 3}l-6 6"/>`;
+  }
+  return svgBox("cd-rw", s + "</svg>");
+}
+// 改器材点了「加上」后（§344）：计划里缺器械的动作，带一个"让 IronM 按现在的器械调"；刷新页面后不再显示
+function gearAfter(card, done) {
+  const a = done && card.after;
+  if (!a || (!a.lacking.length && !a.added)) return [];
+  const said = a.lacking.length ? `我刚改了器材，计划里${a.lacking.join("、")}要用我没有的器械，帮我按现在的器械调一下计划` : "我刚加了新器材，帮我把它用进计划";
+  const go = () => (location.hash === "#chat" && !chat.busy ? ask(said, "plan") : askCoach(said, "plan"));  // 就在对话页：直接发
+  return [h("p", { class: "caption" }, a.lacking.length ? `计划里${a.lacking.join("、")}要用你现在没有的器械。` : "要把新器材用进计划吗？"),
+    h("button", { class: "btn small", type: "button", onclick: go }, icon("coach", "sm"), "让 IronM 按现在的器械调")];
+}
 function cardView(msg, card) {
   const d = card.data;
   if (!d) return null;
   if (!card.state && !card.busy) { card.busy = true; loadCard(msg, card); }
+  if (!cache.exercises && !cdLib) cdLib = exercises().then(() => refresh(msg)).catch(() => null);  // 动作图要动作库，只读一次
   const state = card.state || "pending";
   const expired = state === "pending" && Date.parse(d.expires) < Date.now();
   const plan = card.kind === "plan", temp = card.kind === "temp";  // temp：临时调整（§163），到期回到原计划
   const diet = card.kind === "diet";  // 换饮食方案（§190）：确认时按当时的热量目标算份数
-  const body = diet
+  const kcal = card.kind === "kcal";  // 调热量（§333 需求 7）：确认才改每日热量目标
+  const gear = card.kind === "gear";  // 改器材（§344）：点「加上」才改，改完问要不要按现在的器械调计划
+  const act = (action) => cardAction(msg, card, action);
+  const open = state === "pending" && !expired;
+  const ruler = kcal && d.before != null && d.after != null;
+  const voided = kcal && /作废/.test(card.error || "");  // 出卡后目标又调过：服务端已作废
+  const locked = kcal && state === "confirmed" && /不能撤销/.test(card.error || "");  // 之后又调过，撤不了
+  const handled = !open || voided;  // 处理过的卡收成一行状态
+  const tile = (cls, name) => h("span", { class: `cd-tile ${cls}` }, icon(name, "sm"));
+  const head = handled
+    ? h("div", { class: "cd-hd" }, tile(state === "confirmed" && !voided ? "good" : "", state === "confirmed" && !voided ? (locked ? "lock" : "check") : expired ? "timer" : state === "undone" ? "history" : "x"),
+      h("div", { class: "cd-ht" }, h("b", {}, voided ? d.title : state === "confirmed" ? (plan ? "计划已保存" : temp ? "已生效，到期回到原计划" : diet ? "饮食计划已换" : kcal ? "热量目标已调" : gear ? "器材已改" : "已记下") : d.title),
+        h("small", { class: voided ? "strike" : "" }, d.headline || "")),
+      state === "confirmed" && !voided ? h("button", { class: `btn quiet small${locked ? " dead" : ""}`, type: "button", disabled: card.busy || locked, onclick: () => act("undo") }, "撤销")
+        : h("span", { class: "chip" }, voided ? "已作废" : expired ? (temp ? "已作废：过了开始日期还没确认" : "已过期，让教练重新生成") : temp && state === "undone" ? "已撤销，回到原计划" : CARD_STATE[state] || state))
+    : h("div", { class: "cd-hd" }, tile("acc", plan ? "dumbbell" : temp ? "timer" : diet || kcal ? (kcal ? "flame" : "food") : "check"),
+      h("div", { class: "cd-ht" }, h("small", {}, d.title), h("b", {}, d.headline || "")));
+  const mode = state === "confirmed" && !voided ? (locked ? "lock" : "ok") : "off";
+  const body = plan
+    ? (handled ? [cdWeek(d, mode)]
+      : [d.changes ? h("p", { class: "cd-say" }, d.changes) : null, cdWeek(d), d.rows ? cdSwaps(d) : cdDays(d),
+        ...(d.skipped || []).map((x) => h("p", { class: "msg-note" }, `没改：${x}`)), d.hint ? h("p", { class: "muted" }, d.hint) : null,
+        ...cdImpact(d)])
+    : ruler
+    ? (handled ? [cdRuler(d.before, d.after, mode)]
+      : [cdRuler(d.before, d.after), ...(d.items || []).map((it) => /^原因/.test(it) ? h("p", { class: "cd-why" }, icon("info", "xs"), it) : h("p", { class: "cd-cap" }, it))])
+    : diet
     ? [(d.items || []).length ? h("ul", {}, d.items.map((it) => h("li", {}, it))) : null,
-      state === "pending" && !expired ? h("p", { class: "caption" }, d.note || "确认后换掉工作日、周末四顿，份数按确认时的热量目标算；同时改了目标的，先确认改目标。") : null]
+      open ? h("p", { class: "caption" }, d.note || "确认后换掉工作日、周末四顿，份数按确认时的热量目标算；同时改了目标的，先确认改目标。") : null]
+    : gear
+    ? (handled ? gearAfter(card, state === "confirmed" && !voided) : [(d.items || []).length ? h("ul", {}, d.items.map((it) => h("li", {}, it))) : null])
     : temp
     ? [(d.items || []).length ? h("ul", { class: "temp-lines" }, d.items.map((it) => h("li", {}, it))) : null,
-      state === "pending" && !expired ? h("p", { class: "caption" }, `${TEMP_RULE}没确认的过了开始日期就作废。`)
+      open ? h("p", { class: "caption" }, `${TEMP_RULE}没确认的过了开始日期就作废。`)
         : state === "confirmed" ? h("p", { class: "caption" }, "到了结束日期自动回到原计划，也可以提前撤销。") : null]
-    : plan && d.rows
-    ? [d.changes ? h("p", { class: "card-changes" }, d.changes) : null,  // 按操作改的：只列变化的行（spec [2026-10-23] §45）
-      h("ul", { class: "pv-rows" }, d.rows.map((r) => h("li", {}, h("b", {}, r.what), " ",
-        r.before ? h("span", { class: "muted" }, r.before) : null, r.before ? " → " : "", r.after))),
-      ...(d.impact || []).map((x) => h("p", { class: "muted" }, x)),
-      ...(d.skipped || []).map((x) => h("p", { class: "msg-note" }, `没改：${x}`)),
-      d.hint ? h("p", { class: "muted" }, d.hint) : null]
-    : plan
-    ? [d.changes ? h("p", { class: "card-changes" }, d.changes) : null,
-      ...(d.sessions || []).map((x) => h("div", { class: `pv-session${x.changed && d.replaces ? " changed" : ""}` },
-        h("div", { class: "pv-head" }, h("b", {}, `${x.day} · ${x.name}`), h("span", { class: "muted" }, `约 ${x.minutes} 分钟`)),
-        h("ul", {}, x.items.map((it) => h("li", {}, it))))),
-      (d.removed || []).length ? h("p", { class: "muted" }, `去掉：${d.removed.join("、")}`) : null]
+    : handled ? []
     : [(d.items || []).length ? h("ul", {}, d.items.map((it) => h("li", {}, it))) : null,
       d.rpe ? h("p", { class: "muted" }, `感受 ${d.rpe} 分`) : null, d.note ? h("p", { class: "muted" }, d.note) : null];
-  const act = (action) => cardAction(msg, card, action);
-  const buttons = state === "pending" && !expired
-    ? [h("button", { class: "btn small", type: "button", disabled: card.busy, onclick: () => act("confirm") }, plan ? "确认，保存计划" : temp ? "确认，这几天这样练" : diet ? "确认，换饮食计划" : "确认，记下"),
-      h("button", { class: "btn quiet small", type: "button", disabled: card.busy, onclick: () => act("cancel") }, "取消")]
-    : state === "confirmed"
-      ? [h("span", { class: "chip good" }, plan ? "计划已保存" : temp ? "已生效，到期回到原计划" : diet ? "饮食计划已换" : "已记下"), h("button", { class: "btn quiet small", type: "button", disabled: card.busy, onclick: () => act("undo") }, "撤销")]
-      : [h("span", { class: "chip" }, expired ? (temp ? "已作废：过了开始日期还没确认" : "已过期，让教练重新生成") : temp && state === "undone" ? "已撤销，回到原计划" : CARD_STATE[state] || state)];
-  return h("div", { class: `preview ${state}` },
-    h("div", { class: "pv-title" }, icon(plan ? "dumbbell" : temp ? "timer" : diet ? "food" : "check", "sm"), h("b", {}, d.title), h("span", { class: "muted" }, d.headline || "")),
-    ...body,
-    h("div", { class: "pv-actions" }, buttons),
-    card.error ? h("p", { class: "msg-note" }, card.error) : null);
+  const buttons = open && !voided ? h("div", { class: "pv-actions" },
+    h("button", { class: "btn small", type: "button", disabled: card.busy, onclick: () => act("confirm") }, plan ? "确认，保存计划" : temp ? "确认，这几天这样练" : diet ? "确认，换饮食计划" : kcal ? "确认，调热量" : gear ? "加上" : "确认，记下"),
+    h("button", { class: "btn quiet small", type: "button", disabled: card.busy, onclick: () => act("cancel") }, gear ? "不用" : "取消")) : null;
+  return h("div", { class: `preview cd ${state}${handled ? " done" : ""}` }, head, ...body, buttons,
+    card.error ? h("p", { class: "cd-warn" }, icon("alert", "xs"), h("span", {}, card.error,
+      card.stale ? h("button", { class: "link", type: "button", onclick: () => cardAction(msg, card, "confirm", true) }, " 仍然覆盖") : null)) : null);
+}
+// 对话里直接记下的一餐、读数（§333 需求 8）：回执带"撤销"，24 小时内点了删掉这一条。
+// §341：同一条回答里的几条合成一张，上面一条今天的时间线标出记下的时刻（撤销期 24 小时，倒推记下的时刻）
+const cdAt = (d) => new Date(Date.parse(d.until) - 864e5);
+const cdHm = (t) => `${String(t.getHours()).padStart(2, "0")}:${String(t.getMinutes()).padStart(2, "0")}`;
+function cdReceipt(title) {  // "午餐：米饭、番茄炒蛋，约 520 千卡"、"体重 72.5 公斤"
+  let m = String(title).match(/^(.+?)：(.+?)，约\s*([\d.]+)\s*千卡$/);
+  if (m) return { label: m[1], sub: m[2], pre: "约 ", num: m[3], unit: " 千卡" };
+  m = String(title).match(/^(\S+?)\s+([\d.]+)\s*(\S+)$/);
+  return m ? { label: m[1], num: m[2], unit: ` ${m[3]}` } : { label: "", value: String(title) };
+}
+function receiptsView(msg) {
+  const list = (msg.receipts || []).filter((r) => r.data);
+  if (!list.length) return null;
+  const now = new Date(), pct = (t) => (t.getHours() * 60 + t.getMinutes()) / 1440 * 100;
+  const today = (t) => t.toDateString() === now.toDateString();
+  const meal = (r) => String(r.id).startsWith("receipt-meal-");
+  const undo = async (r) => {
+    r.busy = true; refresh(msg);
+    try { await api(r.data.undo, { method: "DELETE" }); r.state = "undone"; cache.metrics = null; }
+    catch (err) { r.state = /不存在/.test(err.message) ? "gone" : ""; r.error = r.state ? "" : err.message; }
+    r.busy = false; refresh(msg);
+  };
+  const groups = new Map();  // 同一刻的几条挂在同一个点上
+  for (const r of list) { const t = cdAt(r.data); if (today(t)) { const k = cdHm(t); if (!groups.has(k)) groups.set(k, []); groups.get(k).push(r); } }
+  const ribbon = groups.size ? h("div", { class: "cd-rib", "aria-hidden": "true" }, h("small", { class: "cd-today" }, "今天"), h("i", { class: "ln" }),
+    h("i", { class: "past", style: `width:${pct(now)}%` }), [0, 6, 12, 18, 24].map((t) => h("em", { class: "t", style: `left:${t / 24 * 100}%` }, String(t))),
+    [...groups].map(([k, rs]) => h("div", { class: "cd-pin", style: `left:${pct(cdAt(rs[0].data))}%` }, h("b", {}, k),
+      h("div", { class: "ics" }, rs.map((r) => h("span", { class: `cd-pi${meal(r) ? "" : " reading"} ${r.state || ""}` }, icon(meal(r) ? "food" : "wave", "xs")))),
+      h("i", { class: "stem" }), h("i", { class: `cd-pt ${rs.every((r) => r.state) ? "off" : ""}` })))) : null;
+  return h("div", { class: "preview cd cd-rc" }, ribbon, list.map((r) => {
+    const p = cdReceipt(r.data.title), open = Date.parse(r.data.until) > Date.now();
+    const right = r.state === "undone" ? h("span", { class: "chip" }, "已撤销") : r.state === "gone" ? h("span", { class: "chip" }, "这条已经删掉了")
+      : open ? h("div", { class: "cd-rt" }, h("button", { class: "btn quiet small", type: "button", disabled: r.busy, onclick: () => undo(r) }, "撤销"),
+        h("small", {}, `${today(new Date(r.data.until)) ? "" : "明天 "}${cdHm(new Date(r.data.until))} 前`)) : null;
+    return h("div", { class: `cd-rr ${r.state || ""}` }, h("span", { class: `cd-tile ${meal(r) ? "acc" : "vio"}` }, icon(meal(r) ? "food" : "wave", "sm")),
+      h("div", { class: "tx" }, h("small", {}, p.label ? `已记下 · ${p.label}` : "已记下"),
+        h("p", { class: "v" }, p.num ? [p.pre || "", h("b", {}, p.num), p.unit] : p.value), p.sub ? h("p", { class: "sub" }, p.sub) : null,
+        r.error ? h("p", { class: "msg-note" }, r.error) : null),
+      right);
+  }));
 }
 async function loadCard(msg, card) {
   try { card.state = (await api(`/iron/api/drafts/${encodeURIComponent(card.draft)}`)).draft.state; }
   catch { card.state = "pending"; }
   card.busy = false; refresh(msg);
 }
-async function cardAction(msg, card, action) {
-  card.busy = true; card.error = ""; refresh(msg);
+async function cardAction(msg, card, action, force = false) {
+  card.busy = true; card.error = ""; card.stale = false; refresh(msg);
   try {
-    card.state = (await api(`/iron/api/drafts/${encodeURIComponent(card.draft)}/${action}`, { method: "POST", body: "{}" })).draft.state;
+    const r = await api(draftUrl(card.draft, action, force), { method: "POST", body: "{}" });
+    card.state = r.draft.state;
+    if (r.lacking) card.after = { lacking: r.lacking, added: r.added };  // 改器材点了加上（§344）：接着问要不要调计划
     cache.metrics = null;
-  } catch (err) { card.error = err.message; }
+  } catch (err) { card.error = err.message; card.stale = !!err.stale; }
   card.busy = false; refresh(msg);
 }
 
-async function ask(question) {
+async function ask(question, intent = null) {
   const q = String(question || "").trim();
   if (!q || chat.busy) return;
   const msg = coachMsg();
@@ -6685,6 +7131,7 @@ async function ask(question) {
   drawThread();
   try {
     if (!chat.session) chat.session = (await apiData("/api/session", { method: "POST", body: "{}" })).session_id;
+    if (intent) await api("/iron/api/chat/intent", { method: "POST", body: JSON.stringify({ kind: intent }) }).catch(() => {});  // 记不上也照常问
     await stream(q, msg, attached);
     if (!msg.text && !msg.error) msg.error = "这次没有收到回答，请稍后再试。";
   } catch (err) {
@@ -6934,6 +7381,11 @@ const OB_PLACES = [["gym", "健身房", "gym"], ["home", "家里", "home"], ["bo
 const OB_GEAR_ICONS = { 哑铃: "dumbbell", 壶铃: "kettlebell", 弹力带: "band", 杠铃: "barbell", 单杠: "pullup", 器械: "machine" };
 const OB_PARTS = [["joint.shoulder", "肩"], ["joint.elbow", "肘"], ["joint.wrist", "腕"], ["joint.lumbar", "腰背"], ["joint.hip", "髋"], ["joint.knee", "膝"], ["joint.ankle", "踝"]];
 const OB_DAYS = [2, 3, 4, 5, 6];
+// 两屏安全题（§324）：题目自己写，不用 PAR-Q+ 的名称和原题
+const OB_CONDITIONS = [["cardiac", "心脏病", "heart"], ["hypertension", "高血压", "bars"], ["diabetes", "糖尿病", "dna"], ["kidney", "肾病", "body"],
+  ["medication", "在吃药", "note"], ["pregnancy", "怀孕或产后一年内", "user"], ["surgery", "近期做过手术", "alert"]];
+const OB_SYMPTOMS = [["chest", "胸口发紧或疼", "heart"], ["breath", "稍微动一下就喘", "wave"], ["dizzy", "头晕或晕倒过", "alert"],
+  ["palpitation", "心慌", "bars"], ["doctor", "医生说过不宜运动", "file"]];
 const OB_MINUTES = [30, 45, 60, 90];
 
 function obCard(ic, label, on, onclick, sub = "") {
@@ -6968,7 +7420,8 @@ async function welcomePage(view) {
   const [by, bm, bd] = (p.birth || "").split("-").map(Number);
   const st = { sex: p.sex || null, goal: p.goal || null, activity: p.activity || null, y: by || 0, m: bm || 0, d: bd || 0,
     height: p.height_cm ?? null, weight: null, level: null, per_week: null, minutes: null,
-    place: null, gear: new Set(), custom: [], parts: new Set(), none: false, note: "" };
+    place: null, gear: new Set(), custom: [], kg: {}, parts: new Set(), none: false, note: "",
+    cond: new Set(), condNone: false, sym: new Set(), symNone: false };
   const msg = h("p", { class: "error ob-msg", role: "status" });
   let i = 0, moving = 0;
   const go = (to) => { msg.textContent = ""; i = to; draw(); };
@@ -6997,8 +7450,9 @@ async function welcomePage(view) {
       if (!v) return;
       if (/没有|无|不/.test(v)) { msg.textContent = "写有的器材就行，没有的不用写"; return; }
       if (st.custom.length >= 8) { msg.textContent = "最多加 8 样"; return; }
-      const same = GEAR.find(([k, w]) => k === v || w === v);
-      if (same) st.gear.add(same[0]); else if (!st.custom.includes(v)) st.custom.push(v);
+      const same = GEAR.find(([k, w]) => k === v || w === v), withKg = gearWithKg(v);
+      if (same) st.gear.add(same[0]); else if (withKg) { st.gear.add(withKg.kind); st.kg[withKg.kind] = withKg.kg; }
+      else if (!st.custom.includes(v)) st.custom.push(v);
       draw();
     };
     input.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); add(); } });
@@ -7026,7 +7480,7 @@ async function welcomePage(view) {
       st.place && st.place !== "gym" ? h("div", { class: "ob-stack" }, h("span", { class: "label" }, "家里有什么（可多选）"),
         h("div", { class: "ob-grid three" }, [...GEAR.map(([k, v]) => obCard(icon(OB_GEAR_ICONS[k]), v, st.gear.has(k), () => { if (!st.gear.delete(k)) st.gear.add(k); draw(); })),
           obCard(icon("body"), "只有自重", !st.gear.size && !st.custom.length, () => { st.gear.clear(); st.custom = []; draw(); })]),
-        customAdd()) : null) },
+        gearKgRow(st), customAdd()) : null) },
     { q: "有没有伤病？", why: "排计划时会避开", multi: true, ok: () => st.none || st.parts.size > 0, clear: () => { st.parts.clear(); st.none = false; st.note = ""; }, body: () => {
       const note = h("input", { class: "ob-note", type: "text", maxlength: "30", value: st.note, placeholder: "补一句（可不填），如 左膝半月板旧伤", "aria-label": "伤病补一句" });
       note.addEventListener("input", () => { st.note = note.value; });
@@ -7035,6 +7489,10 @@ async function welcomePage(view) {
           obCard(icon("check"), "都没有", st.none, () => { st.none = !st.none; if (st.none) { st.parts.clear(); st.note = ""; } draw(); })]),
         st.parts.size ? note : null);
     } },
+    ...[["有没有这些情况？", "cond", "condNone", OB_CONDITIONS], ["运动或平时有过这些吗？", "sym", "symNone", OB_SYMPTOMS]].map(([q, set, none, opts]) => ({
+      q, why: "关系到从多大强度开始", multi: true, ok: () => st[none] || st[set].size > 0, clear: () => { st[set].clear(); st[none] = false; },
+      body: () => h("div", { class: "ob-grid three" }, [...opts.map(([k, v, ic]) => obCard(icon(ic), v, st[set].has(k), () => { if (!st[set].delete(k)) st[set].add(k); st[none] = false; draw(); })),
+        obCard(icon("check"), "都没有", st[none], () => { st[none] = !st[none]; if (st[none]) st[set].clear(); draw(); })]) })),
   ];
   const forward = () => {
     const step = STEPS[i];
@@ -7051,17 +7509,21 @@ async function welcomePage(view) {
     if (st.per_week) intake.per_week = st.per_week;
     if (st.minutes) intake.minutes = st.minutes;
     if (st.parts.size) { intake.injuries = [...st.parts]; if (st.note.trim()) intake.note = st.note.trim().slice(0, 30); }
+    const answered = [st.condNone || st.cond.size ? "conditions" : "", st.symNone || st.sym.size ? "symptoms" : ""].filter(Boolean);
+    if (answered.length) Object.assign(intake, { answered, conditions: [...st.cond], symptoms: [...st.sym] });
     try {
       await api("/iron/api/profile", { method: "PUT", body: JSON.stringify(body) });
       await api("/iron/api/readings", { method: "POST", body: JSON.stringify({ kind: "weight", value: st.weight }) });
-      if (st.place) await api("/iron/api/gear", { method: "PUT", body: JSON.stringify({ place: st.place, gear: st.place === "gym" ? [] : [...st.gear], custom: st.place === "gym" ? [] : st.custom }) });
+      if (st.place) await api("/iron/api/gear", { method: "PUT", body: JSON.stringify({ place: st.place, gear: st.place === "gym" ? [] : [...st.gear], custom: st.place === "gym" ? [] : st.custom, max_kg: st.place === "gym" ? {} : gearKgBody(st) }) });
       if (Object.keys(intake).length) await api("/iron/api/intake", { method: "PUT", body: JSON.stringify(intake) });
       cache.metrics = null;
     } catch (err) { msg.className = "error ob-msg"; msg.textContent = err.message; return; }
+    const doctor = st.sym.size ? "这些情况先请医生看过再开始运动。" : st.cond.size ? "开始练之前先问一下医生。" : "";  // §324 护栏
     box.replaceChildren(h("div", { class: "card login-form" },
       h("p", {}, h("b", {}, "资料存好了。")),
+      doctor ? h("p", { class: "ob-doctor", role: "note" }, icon("alert", "xs"), " ", doctor) : null,
       h("p", { class: "muted" }, "再填一个自己的模型（DeepSeek、通义千问、智谱等都可以）就能问 IronM、拍照估热量；记训练、看计划不填也能用。"),
-      h("button", { class: "btn block", type: "button", onclick: () => modelSheet() }, "去填模型"),
+      h("button", { class: "btn block", type: "button", onclick: () => modelSheet(() => { location.hash = "#home"; }) }, "去填模型"),
       h("button", { class: "link", type: "button", onclick: () => { location.hash = "#home"; } }, "以后再说，先进首页")));
   };
   const skip = () => {  // 跳过：这一屏不答（之前选过的也不存）
@@ -7141,12 +7603,22 @@ function clock(sec) {
   const s = Math.max(0, Math.round(sec)), hh = Math.floor(s / 3600), mm = Math.floor((s % 3600) / 60);
   return hh ? `${hh}:${pad2(mm)}:${pad2(s % 60)}` : `${mm}:${pad2(s % 60)}`;
 }
-function beep() {
+// 提示音共用一个声音对象，在开始计时、打勾这些点按里先准备好（§343 需求 2）：iPhone 只在点按时放行声音，
+// 原来到点才新建，组间休息结束那一声在 iPhone 上可能不响
+let liveAudio = null;
+function readyAudio() {
   try {
-    const ctx = new (window.AudioContext || window.webkitAudioContext)();
-    const o = ctx.createOscillator(), g = ctx.createGain();
-    o.frequency.value = 880; g.gain.value = 0.15; o.connect(g); g.connect(ctx.destination);
-    o.start(); o.stop(ctx.currentTime + 0.3); setTimeout(() => ctx.close(), 500);
+    liveAudio ||= new (window.AudioContext || window.webkitAudioContext)();
+    if (liveAudio.state === "suspended") liveAudio.resume();
+  } catch { /* 没有声音也不影响 */ }
+}
+function beep(ms = 300, hz = 880) {
+  try {
+    readyAudio();
+    if (!liveAudio) return;
+    const o = liveAudio.createOscillator(), g = liveAudio.createGain();
+    o.frequency.value = hz; g.gain.value = 0.15; o.connect(g); g.connect(liveAudio.destination);
+    o.start(); o.stop(liveAudio.currentTime + ms / 1000);
   } catch { /* 没有声音也不影响 */ }
 }
 
@@ -7245,6 +7717,7 @@ async function livePage(view) {
   };
   const bump = (i, j, key, d) => setVal(i, j, key, Math.max(0, Math.round(((L.items[i].sets[j][key] || 0) + d) * 100) / 100));
   const markDone = (i, j) => {
+    readyAudio();
     const it = L.items[i], s = it.sets[j];
     if (s.done) { s.done = false; s.at = null; save(true); draw(); return; }
     const timingThis = timing && timing.i === i && timing.j === j;
@@ -7256,14 +7729,19 @@ async function livePage(view) {
     if (timing && timing.i === i && timing.j === j) { s.seconds = Math.max(1, Math.round((Date.now() - timing.from) / 1000)); timing = null; }
     s.done = true; s.at = new Date().toISOString();
     rest = { i, end: Date.now() + it.rest * 1000 };
-    // 破纪录：超过以前最好的一组，也超过这次已经做完的（同一次只提示新高的那一下，§92）
-    const e = e1rm(s.weight_kg, s.reps);
-    const bar = Math.max(it.best || 0, ...it.sets.filter((x, k) => x.done && k !== j).map((x) => e1rm(x.weight_kg, x.reps) || 0));
-    if (it.best && e && e > bar + 0.05) {
+    // 破纪录：比以前最好的一组更重（一样重看次数），也超过这次已经做完的（同一次只提示新高的那一下，§92；比法同分享卡，§328）
+    const was = liveBest(it);
+    const bar = it.sets.filter((x, k) => x.done && k !== j && x.weight_kg && x.reps).reduce((a, x) => (!a || better(x, a) ? x : a), was);
+    if (was && s.weight_kg && s.reps && better(s, bar)) {
       buzz([30, 60, 30]);
       flash(h("span", {}, icon("trophy", "sm"), h("b", {}, "新纪录 "),
-        `${it.exercise} ${s.weight_kg}×${s.reps}，估算最大重量 ${Math.round(e)} 公斤（以前 ${Math.round(it.best)}）`));
+        `${it.exercise} ${s.weight_kg}×${s.reps}（以前 ${it.best_kg}×${it.best_reps}）`));
     } else buzz(15);
+    // 后面还空着的组照这组填上（§343 需求 1）：第一次做的动作没有目标、没有上次，不用每组再填一遍；填了的、打了勾的不动
+    for (const x of it.sets.slice(j + 1)) {
+      if (x.done) continue;
+      for (const key of it.timed ? ["seconds"] : ["weight_kg", "reps"]) if (x[key] == null && s[key] != null) x[key] = s[key];
+    }
     // 下一组的建议：这组次数没做够，下一组降一档（还是原来的重量时才改，他自己改过的不动）
     const next = it.sets[j + 1];
     if (!it.timed && next && !next.done && s.weight_kg && next.weight_kg === s.weight_kg && next.reps && s.reps < next.reps) {
@@ -7275,6 +7753,7 @@ async function livePage(view) {
     justDone = null;
   };
   const toggleTiming = (i, j) => {
+    readyAudio();
     timing = timing && timing.i === i && timing.j === j ? null : { i, j, from: Date.now() };
     draw();
   };
@@ -7299,7 +7778,7 @@ async function livePage(view) {
       : [field(s, "weight_kg", { inputmode: "decimal", min: "0", max: "500", step: "0.5", placeholder: "公斤", "aria-label": `第 ${j + 1} 组重量` }, i, j), h("span", { class: "unit" }, "×"),
         field(s, "reps", { inputmode: "numeric", min: "0", max: "100", placeholder: "次", "aria-label": `第 ${j + 1} 组次数` }, i, j)];
     const pop = justDone && justDone.i === i && justDone.j === j;
-    const pr = s.done && it.best && (e1rm(s.weight_kg, s.reps) || 0) > it.best;
+    const pr = s.done && liveBest(it) && better(s, liveBest(it));
     const here = curPos();
     return h("div", { class: `set-row${s.done ? " done" : ""}${pop ? " pop" : ""}${here && here.i === i && here.j === j ? " cur" : ""}` },
       h("span", { class: "set-n" }, String(j + 1)), ...inputs, it.timed ? null : tbtn,
@@ -7451,6 +7930,16 @@ async function livePage(view) {
     if (cam) cam.restEl.textContent = rest ? `组间休息 ${clock((rest.end - Date.now()) / 1000)}` : "";
     const run = list.querySelector('[data-run="1"]');
     if (run && timing) run.textContent = clock((Date.now() - timing.from) / 1000);
+    // 按秒做的有目标秒数：到点前 3 秒每秒短响，到点长响并振动（§343 需求 2），每一秒只响一次
+    const goal = timing && L.items[timing.i]?.timed && !L.items[timing.i]?.cardio ? L.items[timing.i].goal_s : null;
+    if (goal) {
+      const left = goal - Math.floor((Date.now() - timing.from) / 1000);
+      if (left >= 0 && left <= 3 && left !== timing.cue) {
+        timing.cue = left;
+        if (liveSound.on) { if (left === 0) beep(700, 1046); else beep(120); }
+        if (left === 0) navigator.vibrate?.([200, 100, 200]);
+      }
+    }
     if (rest) {
       const left = (rest.end - Date.now()) / 1000;
       if (left <= 0) {
@@ -7477,7 +7966,7 @@ async function livePage(view) {
     const box = h("div", { class: "rows" });
     const show = () => {
       const k = q.value.trim();
-      box.replaceChildren(...all.filter((x) => !k || `${x.name}${x.part}${x.muscles}`.includes(k)).slice(0, 30).map((x) => pressable(h("div", { class: "row-item" },
+      box.replaceChildren(...all.filter((x) => !k || avMatch(x, k)).slice(0, 30).map((x) => pressable(h("div", { class: "row-item" },
         h("div", { class: "row-main" }, h("span", { class: "row-title" }, x.name, x.mine ? h("em", { class: "mine-tag" }, "我的") : null), h("span", { class: "row-sub" }, `${x.part} · ${x.equipment.slice(0, 2).join("、")}`))), async () => {
         await save(true);
         try { const r = await api("/iron/api/live/items", { method: "POST", body: JSON.stringify({ exercise: x.name }) }); L.items = r.live.items; closeSheet(); draw(); }
@@ -7526,7 +8015,7 @@ async function livePage(view) {
               h("p", { class: "muted" }, line)),
             h("div", { class: "live-sum done-sum" }, ...cells.map((x) => x.el)),
             prs.length ? h("div", { class: "pr-list" }, ...prs.map((p) => h("div", { class: "pr-item" }, icon("trophy", "sm"),
-              h("div", {}, h("b", {}, `${p.exercise} ${p.weight_kg}×${p.reps}`), h("small", { class: "muted" }, `估算最大重量 ${Math.round(p.e1rm)} 公斤，以前 ${Math.round(p.before)}`))))) : null,
+              h("div", {}, h("b", {}, `${p.exercise} ${p.weight_kg}×${p.reps}`), h("small", { class: "muted" }, `以前 ${p.before_kg}×${p.before_reps}`))))) : null,
             rg ? h("div", { class: "done-week" }, rg, h("p", {}, won ? "这一练让本周目标刚好达成！" : wk.done >= wk.planned ? "本周目标已经达成，这一练是额外加分。" : `本周第 ${wk.done} 练，还差 ${wk.planned - wk.done} 练。`)) : null,
             r.workout?.id ? h("button", { class: "btn block", type: "button", onclick: () => shareSheet(r.workout.id) }, "晒一下") : null,  // §147
             h("a", { class: "btn ghost block", href: "#home", onclick: closeSheet }, "回首页"));

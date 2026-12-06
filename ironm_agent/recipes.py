@@ -73,7 +73,7 @@ class Recipe(BaseModel):
 
     def meal(self, kind: MealKind, servings: float) -> Meal:
         name = self.name if servings == 1 else f"{self.name}（{servings:g} 份）"
-        return meal_from(kind, name, self.lines(servings), estimated=False, note="按食谱和食物库算",
+        return meal_from(kind, name, self.lines(servings), estimated=False, note="按食谱和食物库算", via="食谱",
                          image_key="" if self.mine else f"recipe:{self.id}")  # fmt: skip
 
     def image(self) -> dict[str, Any] | None:

@@ -17,6 +17,7 @@ from pydantic import BaseModel, Field
 
 from ironm_agent.casefile import said
 from ironm_agent.ddl import run_ddl
+from ironm_agent.insights import SLEEP_ENOUGH
 from ironm_agent.training import PlanEdit
 
 _log = logging.getLogger("ironm_agent.day_state")
@@ -69,12 +70,17 @@ class Entry(BaseModel):
     hours: float | None = None  # 睡了几小时（sleep）
     minutes: int | None = None  # 今天能练多少分钟（minutes）
 
+    def slept_enough(self) -> bool:
+        """说了睡几小时、而且睡够了（§332 需求 2）：照实记，不算没睡好。管家读出来的小时数什么都可能有（"睡了 8 小时"）。"""
+        return self.kind == "sleep" and self.hours is not None and self.hours >= SLEEP_ENOUGH
+
     def text(self) -> str:
         when = self.at.astimezone().strftime("%H:%M")
         who = "首页点了" if self.source == "home" else "你说"
         what = {
             "tired": "今天有点累",
-            "sleep": f"昨晚只睡了 {self.hours:g} 小时" if self.hours else "昨晚没睡好",
+            "sleep": (f"昨晚睡了 {self.hours:g} 小时" if self.slept_enough()
+                      else f"昨晚只睡了 {self.hours:g} 小时" if self.hours else "昨晚没睡好"),
             "minutes": f"今天只有 {self.minutes} 分钟",
             "good": "今天状态不错",
         }[self.kind]
@@ -90,9 +96,10 @@ class DayState(BaseModel):
         return next((e for e in reversed(self.entries) if e.kind == kind), None)
 
     def tired(self) -> Entry | None:
-        """今天说过累或没睡好、之后没说状态好的那一条（只是他说的事实，怎么练由管家定，§182）。"""
+        """今天说过累或没睡好、之后没说状态好的那一条（只是他说的事实，怎么练由管家定，§182）。
+        说睡了几小时又睡够了的不算（§332 需求 2）。"""
         bad = max(
-            (e for e in (self.latest("tired"), self.latest("sleep")) if e is not None),
+            (e for e in (self.latest("tired"), self.latest("sleep")) if e is not None and not e.slept_enough()),
             key=lambda e: e.at,
             default=None,
         )

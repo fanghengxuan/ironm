@@ -78,6 +78,39 @@ def lookup(term: str) -> tuple[chains.Item, int] | None:
     return near[0]
 
 
+# 一句话按"加、和、配、顿号、逗号"拆成几样（§291）；每样去掉"一共约 680 千卡"这类说数的部分，再按菜单的叫法认
+_JOIN = re.compile(r"加上?|和|跟|配上?|以及|还有|再来|[、，,+＋/]")
+_TAIL = re.compile(r"(?:一共|总共|合计|加起来|约|大约|大概|差不多|热量|是|有|共|\d).*$")
+_HEAD = re.compile(r"^(?:你|我|他)?(?:吃了?|点了?|要了?|来了?|喝了?|选了?)")
+
+
+def mentioned(text: str) -> list[tuple[chains.Item, int, int]]:
+    """一句话里说到了菜单库里的哪几样（§291），认法和 pick 一样（lookup）；"两个板烧"算 2 份。认不出的不算。"""
+    from ironm_agent.checks import ANY_REF
+
+    out: list[tuple[chains.Item, int, int]] = []
+    for chunk in _JOIN.split(ANY_REF.sub("", text)):
+        c = _HEAD.sub("", chunk.strip())
+        c = _TAIL.sub("", c.lstrip("0123456789一二两三四五六 个份杯块包只根") if not _COUNT.match(c) else c)
+        name, count = _split(c) if _COUNT.match(c) else (c, 1)
+        name = _TAIL.sub("", name).strip("。！？；：:的 ")
+        if len(_key(name)) < 2:
+            continue
+        got = exact(name) or lookup(name)
+        if got is not None and all((got[0], got[1]) != (it, i) for it, i, _ in out):
+            out.append((*got, count))
+    return out
+
+
+def total_kcal(picked: Sequence[tuple[chains.Item, int, int]]) -> int:
+    """几样的官方热量合计（和 pick 的合计同一种算法：每样取整再相加）。"""
+    return sum(round(it.sizes[i].kcal) * n for it, i, n in picked)
+
+
+def names_of(picked: Sequence[tuple[chains.Item, int, int]]) -> str:
+    return " + ".join(chains.food_name(it, i) + (f" × {n}" if n > 1 else "") for it, i, n in picked)
+
+
 def _source(item: chains.Item) -> str:
     b = chains.menus()[0].get(item.brand, {})
     return f"{chains.brand_name(item.brand)}官网营养计算器（官网 {b.get('official_updated', '')}更新）"

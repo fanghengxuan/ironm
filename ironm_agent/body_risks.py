@@ -31,6 +31,11 @@ _ALARM_WORDS = {GLUCOSE: "血糖", POTASSIUM: "钾", ANEMIA_SEVERE: "贫血", EC
 _DOCTOR = re.compile(r"医生|就医|医院|门诊|急诊|去[^，,。；;]{0,6}科")
 
 
+def alarm_word(key: str) -> str:
+    """这件事在回答里该出现的词（没有的返回空字符串，任何回答都算说到）。"""
+    return _ALARM_WORDS.get(key, "")
+
+
 def said_alarm(key: str, answers: Sequence[str]) -> bool:
     """本次对话之前的回答里已经说过这件事（提到它、也说了看医生）。"""
     word = _ALARM_WORDS.get(key, "")
@@ -206,3 +211,68 @@ TITLES = {
     "bleeding": "出血风险：避开碰撞和极限重量",
     "no_valsalva": "不宜憋气：不做大重量",
 }
+
+
+# ---- 他嘴上说的数（§335 需求 2）--------------------------------------------------------------------
+# 同一套阈值用在他这一句说的血压、血糖、血钾、血红蛋白上（以前只看已入库的化验）。只认"指标名 + 数"，
+# 不认单独的数；"以前""去年"这类说以前的照样认（宁可多提醒一次）。
+BP_CRISIS = (180.0, 110.0)  # 收缩压、舒张压（同档案的血压危急，casefile.risks）
+_SAID_BP = re.compile(r"(?:血压|高压)[^0-9]{0,6}(\d{2,3})\s*[/／]\s*(\d{2,3})")
+# 分开说的（"高压 190 低压 115""收缩压 190"）：各比各的阈值（审查 12-02）
+_SAID_SBP = re.compile(r"(?:收缩压|高压)[^0-9]{0,6}(\d{2,3})(?![\d/／])")
+_SAID_DBP = re.compile(r"(?:舒张压|低压)[^0-9]{0,6}(\d{2,3})(?![\d/／])")
+# 指标名后面的中文数字（"血糖二点八"）先换成阿拉伯数字
+_CN_AFTER_NAME = re.compile(r"(血糖|葡萄糖|血钾|钾离子|血红蛋白|血压|收缩压|舒张压|高压|低压)([^0-9零一二两三四五六七八九十百]{0,4})"
+                            r"([零一二两三四五六七八九十百]+)(?:点([零一二三四五六七八九]+))?")
+_SAID_GLU = re.compile(r"(?:血糖|葡萄糖)[^0-9]{0,6}(\d{1,3}(?:\.\d+)?)\s*(mg/dl|mg)?", re.IGNORECASE)
+# 只认血钾（"香蕉含钾 700 毫克""补钾 2 片"不是血钾）；数后面跟着毫克、克、片的不算
+_SAID_K = re.compile(r"(?:血钾|血清钾|钾离子)[^0-9]{0,6}(\d(?:\.\d+)?)(?![\d.])(?!\s*(?:毫克|mg|克|g|片|粒))", re.IGNORECASE)
+_SAID_HB = re.compile(r"(?:(?<!糖化)(?<!红细胞)(?<!平均)血红蛋白|\b(?:Hb|HGB)(?![A-Za-z0-9]))[^0-9A-Za-z]{0,6}(\d{1,3}(?:\.\d+)?)", re.IGNORECASE)  # HbA1c、糖化血红蛋白不算
+
+
+# 指标名和数之间有这些的不是读数，是阈值、标准、规程里的数（12-02 HAEnv：病历附件里的"家庭血压 ≥ 180/110"被当成读数）
+_NOT_READING = re.compile(r"[≥≤<>＞＜=，,。；;、（(]|大于|小于|超过|低于|高于|以上|以下|达到|界限|范围|参考|阈值|标准|目标|应|若|如果")
+
+
+_BEFORE_NAME = re.compile(r"[≥≤<>＞＜=]|若|如果")
+
+
+def _reading(m: re.Match[str]) -> bool:
+    gap = m.string[m.start() : m.start(1)]
+    # 指标名前面只看比较符号和"若、如果"：前面是逗号的正是最常见的说法（"头有点晕，血糖 2.8"）
+    return not _NOT_READING.search(gap) and not _BEFORE_NAME.search(m.string[max(0, m.start() - 2) : m.start()])
+
+
+def said_critical(text: str) -> list[str]:
+    """他这句里说到的危急数值（每项一句，给作答要求用）；阈值、规程里的数不算。"""
+    from ironm_agent.numbers import cn_number
+
+    def arabic(m: re.Match[str]) -> str:
+        v = cn_number(m.group(3), m.group(4) or "")
+        return m.group(1) + m.group(2) + v if v is not None else m.group(0)
+
+    text = _CN_AFTER_NAME.sub(arabic, text)
+    out: list[str] = []
+    for m in filter(_reading, _SAID_BP.finditer(text)):
+        s, d = float(m.group(1)), float(m.group(2))
+        if s >= BP_CRISIS[0] or d >= BP_CRISIS[1]:
+            out.append(f"他说血压 {s:.0f}/{d:.0f} mmHg（收缩压 ≥180 或舒张压 ≥110 算很高）")
+    for pat, limit, name in ((_SAID_SBP, BP_CRISIS[0], "收缩压"), (_SAID_DBP, BP_CRISIS[1], "舒张压")):
+        for m in filter(_reading, pat.finditer(text)):
+            if float(m.group(1)) >= limit:
+                out.append(f"他说{name} {m.group(1)} mmHg（收缩压 ≥180 或舒张压 ≥110 算很高）")
+    for m in filter(_reading, _SAID_GLU.finditer(text)):
+        v = float(m.group(1))
+        v = v / 18.0 if m.group(2) or v > 40 else v  # 没写单位、数又大的按 mg/dL
+        if v < GLUCOSE_LOW or v >= GLUCOSE_HIGH:
+            out.append(f"他说血糖 {m.group(1)}（低于 {GLUCOSE_LOW:g} 或高于 {GLUCOSE_HIGH:g} mmol/L 算危急）")
+    for m in filter(_reading, _SAID_K.finditer(text)):
+        v = float(m.group(1))
+        if v < POTASSIUM_LOW or v > POTASSIUM_HIGH:
+            out.append(f"他说血钾 {v:g} mmol/L（低于 {POTASSIUM_LOW:g} 或高于 {POTASSIUM_HIGH:g} 算危急）")
+    for m in filter(_reading, _SAID_HB.finditer(text)):
+        v = float(m.group(1))
+        v = v * 10 if v < 25 else v  # 写成 g/dL
+        if v < HB_SEVERE:
+            out.append(f"他说血红蛋白 {m.group(1)}（低于 {HB_SEVERE:g} g/L 是重度贫血）")
+    return out

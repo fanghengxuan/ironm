@@ -24,6 +24,18 @@ def part_map() -> dict[str, str]:
     return {x.name: x.part for x in library().exercises}
 
 
+def _named(name: str) -> str:
+    """动作库里的名字（同一个动作的几种叫法并成一条，§328）；认不到的照原样。"""
+    from ironm_agent.protools.movement import find
+
+    m = find(name)
+    return m.name if m is not None else name
+
+
+def _part(name: str, part_of: Mapping[str, str]) -> str | None:
+    return part_of.get(name) or part_of.get(_named(name))
+
+
 def _n(it: LogItem) -> int:
     return len(it.done_sets) or it.sets or 0
 
@@ -32,7 +44,7 @@ def top_part(items: Sequence[Any], part_of: Mapping[str, str]) -> str:
     """这次练得最多的部位（按组数；一样多取先练的）。动作库里没有的动作不算。"""
     count: Counter[str] = Counter()
     for it in items:
-        p = part_of.get(it.exercise)
+        p = _part(it.exercise, part_of)
         if p:
             count[p] += _n(it) if isinstance(it, LogItem) else it.sets
     return max(count, key=lambda p: count[p]) if count else ""
@@ -61,7 +73,7 @@ def progress(
         for it in x.items:
             b = best(it)
             if b is not None:
-                track.setdefault(it.exercise, []).append(b)
+                track.setdefault(_named(it.exercise), []).append(b)
     out: dict[str, list[dict[str, Any]]] = {}
     for name, sets in track.items():
         first, last = sets[0], sets[-1]
@@ -103,7 +115,7 @@ def coming(
     out: dict[str, str] = {}
     for day, s in ahead(plan, logs, today):
         for it in s.items:
-            p = part_of.get(it.exercise)
+            p = _part(it.exercise, part_of)
             if p in PARTS:
                 out.setdefault(p, _when(day, today))
     return out
@@ -164,7 +176,7 @@ def summary(
     sets = dict.fromkeys(PARTS, 0)
     for x in mine:
         for it in x.items:
-            p = part_of.get(it.exercise)
+            p = _part(it.exercise, part_of)
             if p in sets:
                 sets[p] += _n(it)
     moves = progress(logs, part_of, end)
@@ -238,7 +250,7 @@ def week_days(
             "minutes": sum(x.log.minutes or 0 for x in got), "sets": sum(set_count(x.log) for x in got),
             "part": top_part(items, part_of),
             "plan_part": top_part(s.items, part_of) if s is not None and not got else "",
-            "items": [{"exercise": it.exercise, "sets": _n(it), "part": part_of.get(it.exercise, "")} for it in items if _n(it)],
+            "items": [{"exercise": it.exercise, "sets": _n(it), "part": _part(it.exercise, part_of) or ""} for it in items if _n(it)],
         })  # fmt: skip
     return {
         "week": monday.isoformat(), "first_week": first.isoformat(), "this_week": this.isoformat(),

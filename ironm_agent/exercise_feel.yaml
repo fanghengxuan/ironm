@@ -1103,3 +1103,8 @@ feel:
       replaces: "固定肩部，下肢带动脊柱旋转"
     - cue: "每呼一口气，就让膝盖再往地上沉一点"
       replaces: "呼气时加深拉伸"
+  prone-towel-pulldown:
+    - cue: "像要把毛巾从两头扯断，一边扯一边往后脑勺下面拉"
+      replaces: "保持毛巾张力，肩胛下沉后缩"
+    - cue: "手肘往裤兜的方向塞"
+      replaces: "背阔肌主导肘关节下拉"

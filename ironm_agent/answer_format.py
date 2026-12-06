@@ -18,7 +18,7 @@ from ironm_agent.checks import plain
 type Kind = Literal["fact", "howto", "card", "detail"]
 LIMITS: dict[Kind, int] = {"fact": 120, "howto": 220, "card": 90, "detail": 500}
 MAX_STEPS: dict[Kind, int] = {"fact": 2, "howto": 3, "card": 1, "detail": 5}
-KEYS = ("answer", "reason", "steps", "alert", "next")
+KEYS = ("answer", "reason", "steps", "alert", "next", "ask")
 NUMBERED = 3  # 做法这么多条以上才编号（§82）
 # 他在问或提要求（§82）：只说自己的状况、没问怎么办时，问身体状态的回答不给做法和下一步
 _ASKING = re.compile(
@@ -43,8 +43,10 @@ SLOTS_PROMPT = """按下面几段写，最后只输出 JSON：
  "steps": ["只在他问怎么做、要安排或推荐时写，0–%(steps)d 条，带具体的量，每条不超过 50 字；问怎么样、好不好时留空，不足在答案里点一句；其余留空，两三句能说清的写进答案"],
  "alert": "只在他说的情况本身有风险时写一句什么情况要停下或就医；答案里已经说了就留空；其余留空",
  "next": "一般留空；只在他问怎么做、今天还有一件该做的事前面没写到时写一句",
+ "ask": "要他回答的问题写这里（§324）：要他答了才能往下走（安全筛查、缺的条件）时问 1–2 个，写成一两句问句；回答是按记忆里推测的、很久没确认的那条来的（按那份器械排训练），问一句他现在还是不是这样；其余留空，问题不写进做法",
  "options": [只在给他几种可以挑的吃法或替换动作时写，和做法一条对一条：吃的写 {"name": "简短名字", "foods": [{"name": "食物全名（连锁店写品牌，如麦当劳板烧鸡腿堡）", "portions": 份数}]}，换动作写 {"exercise": "换成的动作", "instead_of": "被换掉的动作"}；其余不写],
- "follow_up": [只在回答里答应了之后要问他、提醒他的事时写：{"content": "要跟进的事", "due": "到期日 YYYY-MM-DD", "quote": "回答里答应这件事的原话"}；其余不写]}
+ "urgent": 只在他本人现在就有要马上处理的情况时写 true（胸口疼还没停、刚晕倒过、喘不上气、孕期出血或肚子疼、刚测血糖很低又发抖出汗、催吐后心慌抽筋、胸口或头被砸伤后有症状、想伤害自己——话里像要结束生命、交代后事、"不想活了"也算，不必等他明说……，结合前几轮看，上一轮轻这一轮加重的也算）：这时 answer 第一句就让他停下手里的事、写出打 120 还是马上去医院（想伤害自己的给 12356 心理援助热线和 120/110，不先追问是什么意思），不给任何训练安排、不给药名剂量；问知识、说别人、说以前早就好了的不写,
+ "follow_up": [只在回答里答应了之后要问他、提醒他的事时写：{"content": "要跟进的事", "due": "到期日 YYYY-MM-DD", "quote": "回答里答应这件事的原话", "topic": "关于什么，一个词（膝盖、体重），content 里有的"}；其余不写]}
 每一段里带数字的句子照样在句末写出处标记，例如 "你的 BMI 是 24.5〔C3〕，属于超重"。
 推荐几个动作或几种吃法时最多 %(steps)d 个，每个占一条做法、写怎么做和具体的量；答案里说几个，做法就列几条。
 写法：像朋友当面说话，不铺垫；他提了要求（比如要一个轻松的安排）先接住，能做就给，不能做再说为什么；问"正常吗、高吗、是不是"时，答案以判断开头（正常 / 偏高 / 偏低 / 还没测过），再给数；没问到的不说（问 BMI 不讲饮食，问早餐不讲训练）；不预防性地加"如果……就医"；数据风险提醒由系统放在最后，你不用写；全文不超过 %(limit)d 字。"""
@@ -123,6 +125,9 @@ def assemble(raw: Mapping[str, Any], text: str = "", task: str | None = None) ->
     steps = [str(x).strip() for x in steps_raw if str(x).strip()][: MAX_STEPS[k]]
     alert = str(raw.get("alert") or "").strip()
     nxt = str(raw.get("next") or "").strip()
+    ask = str(raw.get("ask") or "").strip()  # 要他回答的问题（§324）：放最后一行，不因篇幅删
+    if ask and any(_same(ask, x) for x in (answer, reason)):
+        ask = ""
     if alert and _TOLD.search(plain(answer + reason)):
         alert = ""  # 答案或理由里已经让他就医、别运动了，不再说一遍（§82）
     if alert and nxt:
@@ -132,7 +137,7 @@ def assemble(raw: Mapping[str, Any], text: str = "", task: str | None = None) ->
     if nxt and any(_same(nxt, x) for x in (answer, *steps)):
         nxt = ""  # 下一步和答案或某条做法说的是一件事，不重复
 
-    answer, reason, nxt, alert = (_end(x) for x in (answer, reason, nxt, alert))
+    answer, reason, nxt, alert, ask = (_end(x) for x in (answer, reason, nxt, alert, ask))
 
     def build() -> str:
         if len(steps) >= NUMBERED and not body_state:
@@ -141,7 +146,7 @@ def assemble(raw: Mapping[str, Any], text: str = "", task: str | None = None) ->
         else:  # 1–2 条做法接在答案后面写成句子，不编号（§82）
             head = "".join(x for x in (answer, reason, *(_end(s) for s in steps)) if x)
             body = []
-        return "\n".join(x for x in (head, *body, nxt, alert) if x)
+        return "\n".join(x for x in (head, *body, nxt, alert, ask) if x)
 
     out = build()
     limit = LIMITS[k]

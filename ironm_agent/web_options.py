@@ -62,7 +62,7 @@ async def log(oid: str, body: LogBody, user_id: str = Depends(_verify()), store:
     lines, missed = option_lines([got])
     if not lines:
         raise HTTPException(422, "这个推荐里的东西没对上菜单和食物库，在对话里说一声吃了什么就行")
-    meal = meal_from(body.kind, got.label, lines, estimated=True, note="点推荐记的，按菜单和食物库算")  # type: ignore[arg-type]
+    meal = meal_from(body.kind, got.label, lines, estimated=True, note="点推荐记的，按菜单和食物库算", via="推荐")  # type: ignore[arg-type]
     _, total = await record(meals, user_id, today, meal)
     await store.choose(user_id, [got.id])
     skipped = f"（{'、'.join(missed)}没对上，没算进去）" if missed else ""

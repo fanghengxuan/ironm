@@ -7,6 +7,8 @@
 #   IRONM_PORT=18200              换网页端口
 #   IRONM_IMAGES=0                不下配图
 #   IRONM_VOICE=0                 不下语音模型（问答不显示话筒）
+#   IRONM_LOCAL_MODELS=1          模型也在自己电脑或内网上时打开：模型地址可以用 http 和内网地址；
+#                                 本机上的写成 http://host.docker.internal:端口/v1（容器里 localhost 是容器自己）
 #   DOCKER_MIRROR=docker.1ms.run/ 国内下镜像慢时的加速前缀（末尾的 / 要带）
 #   PIP_INDEX_URL=https://mirrors.aliyun.com/pypi/simple/   国内 Python 包源
 #   APT_MIRROR=mirrors.aliyun.com 国内系统包源
@@ -64,12 +66,15 @@ services:
         APT_MIRROR: ${APT_MIRROR:-}
     restart: unless-stopped
     init: true
+    extra_hosts:   # 容器里用 host.docker.internal 找到本机（Linux 也一样；接本机的模型服务用，§343）
+      - "host.docker.internal:host-gateway"
     # 只把下面这几项可选设置从 .env 交给容器（没写的就不设）。不整份读 .env：
     # 那里面给 scripts/start.sh 用的数据库密码、密钥、开发用的固定验证码会盖过这里的设置。
     environment:
       TZ: ${TZ:-Asia/Shanghai}   # 日期和钟点按这个时区算（§204）；不设的话容器按 UTC，凌晨说的"今天"会算成前一天
       IRONM_PORT: ${IRONM_PORT:-18090}
       IRONM_IMAGES: ${IRONM_IMAGES:-1}
+      IRONM_LOCAL_MODELS:   # 自己部署、模型在本机或内网（§343）；线上网站不开
       IRONM_VOICE: ${IRONM_VOICE:-1}
       IRONM_ASR_MODEL_URL:
       EMAIL_SMTP_HOST:

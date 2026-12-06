@@ -14,7 +14,7 @@ from typing import Any, Protocol
 
 from ironm_agent.ddl import run_ddl
 from ironm_agent.llm import LLM, ModelUnavailable, parse_json
-from ironm_agent.memory_extract import MAX_CONTENT, norm, until_of
+from ironm_agent.memory_extract import MAX_CONTENT, norm, topic_of, until_of
 from ironm_agent.memory_store import Change, Item, new_id, now
 
 _log = logging.getLogger("ironm_agent.session_summary")
@@ -152,7 +152,8 @@ def promises(raw: Any, lines: Sequence[str], today: date, existing: Sequence[Ite
     if not isinstance(raw, list):
         return []
     said = norm("\n".join(lines))
-    have = {norm(x.content) for x in existing if x.category == "followup" and x.status == "active"}
+    live = [x for x in existing if x.category == "followup" and x.status == "active"]
+    have = {norm(x.content) for x in live} | {x.key for x in live if x.key}
     out: list[Change] = []
     for p in raw[:3]:
         if not isinstance(p, dict):
@@ -162,12 +163,14 @@ def promises(raw: Any, lines: Sequence[str], today: date, existing: Sequence[Ite
         day = until_of(p.get("due"), today)
         if not content or len(content) > MAX_CONTENT or day is None:
             continue
-        if len(norm(quote)) < 2 or norm(quote) not in said or norm(content) in have:
+        topic = topic_of(p, content, quote)  # 关于什么（§323）：和记忆里同主题的回访是同一件
+        key = f"followup:{norm(topic)}" if topic else ""
+        if len(norm(quote)) < 2 or norm(quote) not in said or norm(content) in have or (key and key in have):
             continue
         at = now()
-        out.append(Change("insert", item=Item(new_id(), "followup", content, quote, "said", "active",
-                                              at, at, None, day)))  # fmt: skip
-        have.add(norm(content))
+        out.append(Change("insert", item=Item(new_id(), "followup", content, quote, "said", "active", at, at, None,
+                                              day, data={"topic": topic} if topic else {}, key=key)))  # fmt: skip
+        have |= {norm(content), key} - {""}
     return out
 
 

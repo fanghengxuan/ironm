@@ -262,6 +262,8 @@ make run                               # http://127.0.0.1:18090
 
 欢迎提 [Issue](https://github.com/thetahealth/ironm/issues) 说说你用起来哪里顺手、哪里别扭，或者想要什么功能；也欢迎直接提 PR。改动大的话，先开个 Issue 聊一下方向。
 
+动手之前先看[贡献说明](CONTRIBUTING.md)（英文）：怎么跑起来、提 PR 前查什么、数据文件怎么改。安全问题看 [SECURITY.md](SECURITY.md)，不要开公开 Issue。
+
 ## ⭐ Star 历史
 
 [![Star History Chart](https://api.star-history.com/svg?repos=thetahealth/ironm&type=Date)](https://star-history.com/#thetahealth/ironm&Date)

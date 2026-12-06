@@ -101,6 +101,7 @@ class MyPlan(BaseModel):
 
     id: str = ""
     plan: Plan
+    source: str = ""  # 从哪来的："video" 是视频出的方案（卡片来源统计用）
 
     def shown(self) -> dict[str, Any]:
         return {"id": self.id, "mine": True, **self.plan.model_dump(mode="json")}

@@ -1,0 +1,66 @@
+# Working on IronM with a coding agent
+
+Read this before touching the tree. It is the short version of [CONTRIBUTING.md](CONTRIBUTING.md) plus the things an agent gets wrong first.
+
+## What this is
+
+An AI fitness coach in Python 3.13 (FastAPI, PostgreSQL + pgvector) that runs on mirobody:
+
+| Part | Where |
+|---|---|
+| The agent: answering, memory, plans, training log, diet, HTTP routes (`web_*.py`) | `ironm_agent/` |
+| Guides the model loads per kind of question | `ironm_agent/skills/`, `ironm_agent/page_skills/` |
+| Calculation tools (plan building, substitutes, strength, nutrition, trends) | `ironm_agent/protools/` |
+| Data: exercise library, tags, feel cues, body codes, plan library, foods, evidence base | `ironm_agent/*.yaml` |
+| The web app: plain JS in one file, no build | `ironm_agent/web/app.js`, `style.css` |
+| mirobody 1.5.8, unmodified | `vendor/mirobody/` |
+
+There is one agent. It replaces mirobody's through the `mirobody.agents` entry point and adds tools through `mirobody.tools` (`pyproject.toml`). Do not add a second agent, role or router.
+
+## Setup that actually works from a source clone
+
+```bash
+git lfs install && git lfs pull     # vendor/mirobody holds git-lfs files
+scripts/start.sh                    # Python env, local PostgreSQL, .env, images; then starts on :18090
+```
+
+The backend does not hot-reload: restart it after Python changes. Static web files are read on every request.
+
+## The gates — run all three before you say "done"
+
+```bash
+uv run ruff check ironm_agent          # must be 0: CI runs it on every PR and push to main
+uv run mypy                            # 47 errors on main: don't add any
+node --check ironm_agent/web/app.js    # must pass
+```
+
+The regression suite (about 2,000 tests) and the evaluation sets are gitignored. A clone can't run them, so say in the PR what you ran, clicked or asked, and what came back.
+
+## Rules that are not the defaults you would assume
+
+- **Judgement goes to the model; numbers and safety limits go to code.** Do not add keyword or regex rules that decide for the user (whether to change a plan, how hard to train, what a pain report means). Code calculates numbers and guards emergencies, critical values, special groups, injuries and the calorie floor; everything else is the model's call.
+- **Each model call in a turn costs 3–5 seconds.** Speed is the number of calls, not prompt length. Don't add a call without saying so in the PR.
+- **One place for each vocabulary, one reader for each fact.** Equipment words live in `ironm_agent/gear_words.py`, and what a person owns is read by `facts.equipment`. When suggested weights read only the ticked boxes and plan building also read the typed-in extras, the two disagreed about whether someone owned dumbbells.
+- **`app.js` has no modules.** A later top-level `function` or `const` with the same name silently replaces the earlier one, and `node --check` passes. A new `eatCard` once replaced the home page's and the home page stopped loading. Search before you add a name; when you replace a block, check what else it defines, then open the home, diet, plan, library and "me" pages, not just yours.
+- **CSS uses only the variables in `:root`.** Global `label` is a column flexbox and global `.num` is 24 px; don't inherit them by accident.
+- **Exercise data comes in threes.** `exercises.yaml`, `exercise_tags.yaml` and `exercise_feel.yaml` must list the same ids or loading raises. Append at the end: reference numbers (K9xx) are positional. Never reorder, delete or rename an `id`; codes in `body_codes.yaml` are permanent too.
+- **The latest statement wins.** When memory holds two versions of the same fact, the newer one replaces the older.
+- **Logs carry ids, counts, durations and type names. Never a value**: no questions, food names, weights or readings.
+- **Comments say why, with evidence; never what.** Chinese or English. A stale comment is a bug and part of your change.
+- **Verify, don't reason.** Before deleting "unused" code, check its callers transitively. Before repeating a claim from a README, run the command.
+- **Docs are code.** The README ships in Chinese and English; change both, or say which one you left.
+
+## Never commit
+
+- `.env` and anything holding a key.
+- Real health data used for local testing. Use made-up data.
+- The gitignored maintainers' directories (`spec/`, `evals/`, `tests/`, `app/`).
+
+## Where things are decided
+
+- `README.md` / `README.zh-CN.md` → what users are told IronM does, how to run it, and what data leaves the machine.
+- `deploy/self-host.md` → running your own copy.
+- `vendor/mirobody/IRON-M.md` → how the vendored mirobody may be changed.
+- `ironm_agent/skills/` → how the model handles each kind of question.
+- `ironm_agent/*_images.yaml` → where every image comes from and its licence.
+- GitHub issues → the public record of bugs and decisions. Requirements are tracked by the maintainers outside the repo.

@@ -6,10 +6,12 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import re
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
+from datetime import date, datetime, timedelta
 from typing import Any
 
 _log = logging.getLogger("ironm_agent.memory")
@@ -208,7 +210,7 @@ def fit(
     for i in range(len(chosen) - 1, 0, -1):  # 摘要放不下：先去最早几轮查到的（最近一轮不动）
         if len(summary) <= left:
             break
-        t, note, mode = chosen[i]
+        t, note, _mode = chosen[i]
         if note:
             chosen[i] = (t, "", "dropped")
             left += len(note)
@@ -375,18 +377,31 @@ LINE_CHARS = 1500  # 一句最多多少字（关键词在后半段时取它前�
 CHAT_TURNS = 3  # 不写关键词时给最近几轮
 NOT_FOUND = "这次聊天里没有查到。"
 UNREADABLE = "这次聊天的记录现在读不到。"
+EARLIER = "earlier"  # 查他以前的聊天（§287）
+EARLIER_DAYS, EARLIER_MAX_DAYS = 60, 180  # 默认往前翻几天、最多几天
+EARLIER_SESSIONS = 30  # 最多翻最近几次聊天
+EARLIER_NOT_FOUND = "以前的聊天里没有查到（翻了最近 {n} 次）。"
+EARLIER_NEEDS_WORDS = "查以前的聊天要写关键词（如 拉伸、髋），可以写几个，用空格分开。"
+LAST_TURNS = 6  # 关键词写空或对不上时，给上一次聊天的最后几句（§299）
 READ_CHAT_SCHEMA: dict[str, Any] = {
     "type": "function",
     "function": {
         "name": READ_CHAT,
-        "description": "查这次聊天里前面说过的原文。上面带了最近几轮的原文和更早部分的摘要；"
-        "他提到的内容在摘要里看不全、或原文太长被截掉了（末尾写着没带）时用。只查这一次聊天，更早的事用 recall_memory。",
+        "description": "查聊天原文。默认查这次聊天前面说过的：上面带了最近几轮的原文和更早部分的摘要，"
+        "他提到的内容在摘要里看不全、或原文太长被截掉了（末尾写着没带）时用。"
+        "他说的是以前别的聊天里的事（\"上次你说的那个拉伸\"\"前几天你推荐的那几样\"），而上面的摘要里没有原话时，"
+        "scope 写 earlier 查他以前的聊天原文：写关键词找带这些词的话；他说「上次」但不确定关键词时 query 写空，"
+        "看上一次聊天的最后几句（关键词对不上时也会附上）。他的情况（伤病、器械、喜好）用 recall_memory。",
         "parameters": {
             "type": "object",
             "additionalProperties": False,
             "properties": {
-                "query": {"type": "string", "description": "关键词，如 化验单、深蹲；空字符串看最近几轮"},
+                "query": {"type": "string", "description": "关键词，如 化验单、深蹲；几个词用空格分开，对上任何一个就算；"
+                                                         "查这次聊天时空字符串看最近几轮"},
                 "turns": {"type": "integer", "description": "不写关键词时看最近几轮，默认 3"},
+                "scope": {"type": "string", "enum": ["this", EARLIER],
+                          "description": "this（默认）查这次聊天；earlier 查他以前的聊天"},
+                "days": {"type": "integer", "description": f"scope 是 earlier 时往前翻几天，默认 {EARLIER_DAYS}，最多 {EARLIER_MAX_DAYS}"},
             },
             "required": ["query"],
         },
@@ -400,6 +415,73 @@ def _window(text: str, at: int) -> str:
         return text
     start = max(0, min(at - LINE_CHARS // 3, len(text) - LINE_CHARS))
     return ("…" if start else "") + text[start : start + LINE_CHARS] + ("…" if start + LINE_CHARS < len(text) else "")
+
+
+def _words(query: str) -> list[str]:
+    from ironm_agent.memory_extract import norm
+
+    return [w for w in (norm(x) for x in re.split(r"[\s,，、；;/]+", query)) if w]
+
+
+def _said(rows: Sequence[Mapping[str, Any]]) -> list[tuple[str, str]]:
+    out: list[tuple[str, str]] = []
+    for r in rows:
+        content = r.get("content")
+        who = USER if r.get("role") == "user" else "教练：" if r.get("role") == "assistant" else ""
+        if who and isinstance(content, str) and content.strip():
+            out.append((who, " ".join(content.split())))
+    return out
+
+
+def _hit_at(text: str, words: Sequence[str]) -> int:
+    """关键词在这句话里大概的位置（取窗口用）；对不上返回 -1。"""
+    from ironm_agent.memory_extract import norm
+
+    if not any(w in norm(text) for w in words):
+        return -1
+    low = text.lower()
+    found = [i for w in words if (i := low.find(w)) >= 0]
+    return min(found) if found else 0
+
+
+def last_chat(sessions: Sequence[tuple[date, Sequence[Mapping[str, Any]]]]) -> str:
+    """上一次聊天的最后几句（§299）：不靠关键词，由模型看是不是他说的那次。sessions 新的在前。"""
+    for day, rows in sessions:
+        said = _said(rows)[-LAST_TURNS:]
+        if said:
+            text = f"上一次聊天（{day.month}月{day.day}日）最后几句：\n" + "\n".join(who + _window(t, 0) for who, t in said)
+            return text[:CHAT_CHARS] + ("…" if len(text) > CHAT_CHARS else "")
+    return ""
+
+
+def earlier_search(sessions: Sequence[tuple[date, Sequence[Mapping[str, Any]]]], query: str) -> str:
+    """他以前几次聊天的原文（§287）：找带关键词的话（他说的、你答的都算），连同前后各一句，标上是哪天的聊天；
+    新的聊天在前，总共不超过 CHAT_CHARS 字。"""
+    words = _words(query)
+    if not words:
+        return EARLIER_NEEDS_WORDS
+    blocks: list[str] = []
+    left = CHAT_CHARS
+    for day, rows in sessions:  # 新的在前（调用方按开始时间排好，§299）
+        said = _said(rows)
+        keep: list[int] = []
+        for i, (_, text) in enumerate(said):
+            if _hit_at(text, words) >= 0:
+                keep += [j for j in (i - 1, i, i + 1) if 0 <= j < len(said) and j not in keep]
+        if not keep:
+            continue
+        lines = [f"{day.month}月{day.day}日的聊天："]
+        for j in sorted(keep):
+            who, text = said[j]
+            lines.append(who + _window(text, max(0, _hit_at(text, words))))
+        block = "\n".join(lines)
+        if len(block) > left:
+            block = block[:left] + "…"
+        blocks.append(block)
+        left -= len(block)
+        if left <= 0:
+            break
+    return "\n\n".join(blocks)
 
 
 def chat_search(rows: Sequence[Mapping[str, Any]], query: str, turns: int, current: str) -> str:
@@ -434,17 +516,66 @@ def chat_search(rows: Sequence[Mapping[str, Any]], query: str, turns: int, curre
     return "\n".join(reversed(out)) or NOT_FOUND
 
 
+async def _history(owner: str, session: str) -> Sequence[Mapping[str, Any]]:
+    from mirobody.agent.chat.message import get_chat_history
+
+    return list(await get_chat_history(owner, session))
+
+
+async def _own_sessions(owner: str) -> list[Mapping[str, Any]]:
+    from mirobody.agent.chat.session import get_session_summaries
+
+    return list(await get_session_summaries(owner))
+
+
 def chat_tool(
     session_id: str,
     current: str,
     load: Callable[[str, str], Awaitable[Sequence[Mapping[str, Any]]]] | None = None,
+    sessions: Callable[[str], Awaitable[Sequence[Mapping[str, Any]]]] | None = None,
 ) -> Any:
-    """查本会话原文的工具：只读这个人、这一次聊天（会话编号里带着是谁的）；读不到时说读不到。"""
+    """查聊天原文的工具：只读这个人自己的聊天（会话编号里带着是谁的）；读不到时说读不到。
+    默认查这一次聊天；scope=earlier 查他以前几次聊天（§287），不含替别人问的那些。"""
+
+    async def earlier(owner: str, session: str, args: Mapping[str, Any]) -> str:
+        query = str(args.get("query") or "")
+        try:
+            days = max(1, min(int(args.get("days") or EARLIER_DAYS), EARLIER_MAX_DAYS))
+        except (TypeError, ValueError):
+            days = EARLIER_DAYS
+        cut = date.today() - timedelta(days=days)
+        try:
+            listed = await (sessions or _own_sessions)(owner)
+        except Exception as e:
+            _log.warning("sessions unavailable: error_type=%s", type(e).__name__)
+            return "以前的聊天记录现在读不到。"
+        picked: list[tuple[float, date, str]] = []
+        for s in listed:
+            sid, who = str(s.get("session_id") or ""), str(s.get("query_user_id") or "")
+            try:
+                at = datetime.fromisoformat(str(s.get("timestamp") or ""))
+            except ValueError:
+                continue
+            if sid and sid != session and (not who or who == owner) and at.date() >= cut:  # 替别人问的不翻
+                picked.append((at.timestamp(), at.date(), sid))
+        picked = sorted(picked, reverse=True)[:EARLIER_SESSIONS]  # 按开始时间，同一天也分先后（§299）
+        reader = load or _history
+        got = await asyncio.gather(*(reader(owner, sid) for _, _, sid in picked), return_exceptions=True)
+        loaded = [(day, rows) for (_, day, _), rows in zip(picked, got, strict=True) if not isinstance(rows, BaseException)]
+        last = last_chat(loaded)
+        if not _words(query):  # 没写关键词：看上一次聊天（§299）
+            return last or EARLIER_NOT_FOUND.format(n=len(loaded))
+        found = earlier_search(loaded, query)
+        if found:
+            return found
+        return "\n\n".join(x for x in (EARLIER_NOT_FOUND.format(n=len(loaded)), last) if x)
 
     async def run(box: Any, args: Mapping[str, Any]) -> str:
         owner, session = split_thread(session_id)
         if not owner or not session:
             return UNREADABLE
+        if str(args.get("scope") or "") == EARLIER:
+            return await earlier(owner, session, args)
         try:
             if load is None:
                 from mirobody.agent.chat.message import get_chat_history

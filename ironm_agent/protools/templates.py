@@ -22,11 +22,14 @@ from ironm_agent.exercises import Equipment
 from ironm_agent.kb import default_kb
 from ironm_agent.protools.movement import (
     JOINT_NAMES,
+    TIMED_REPS,
     Move,
     equipment_ok,
+    fit_reps,
     moves,
     ranked,
     stressed,
+    timed_as_count,
 )
 from ironm_agent.protools.plan_check import SLACK, back_to_back, check_plan, estimate_minutes
 from ironm_agent.protools.result import Finding, Result
@@ -66,6 +69,7 @@ class Slot(ContractModel):
     free: str = ""
     sets: int = Field(ge=1, le=10)
     reps: str = Field(min_length=1, max_length=20)
+    reps_for: dict[str, str] = Field(default_factory=dict)  # 写法和 reps 不一样的可选动作各写各的（§316）
     load: str = Field(default="", max_length=40)
     note: str = Field(default="", max_length=80)
 
@@ -73,7 +77,13 @@ class Slot(ContractModel):
     def _some(self) -> Slot:
         if not self.pick and not self.free:
             raise ValueError("动作位要写 pick 或 free")
+        if bad := [n for n in self.reps_for if n not in self.pick]:
+            raise ValueError(f"reps_for 里的动作不在 pick 里：{bad}")
         return self
+
+    def reps_of(self, name: str) -> str:
+        """挑中的动作用哪种次数写法：单独写了的用它的，换成同类替代的按动作去掉多余的"每侧"。"""
+        return fit_reps(name, self.reps_for.get(name, self.reps))
 
 
 class Source(ContractModel):
@@ -147,6 +157,10 @@ def _by_name() -> dict[str, Move]:
     return {m.name: m for m in moves()}
 
 
+def _reps_wrong(move: Move, reps: str) -> bool:
+    return ("每侧" in reps and not move.exercise.sides) or timed_as_count(move.name, reps)
+
+
 @cache
 def templates(path: Path = LIBRARY_PATH) -> tuple[Template, ...]:
     """读方案库；编号重复、动作库里没有的动作名、依据库里没有的编号都报错。"""
@@ -159,6 +173,9 @@ def templates(path: Path = LIBRARY_PATH) -> tuple[Template, ...]:
         for slot in (s for slots in t.sessions.values() for s in slots):
             if bad := [n for n in slot.pick if n not in names]:
                 raise ValueError(f"{t.id}：动作库里没有 {bad}")
+            # 每个可选动作的次数写法要对得上（§316）："每侧"只给每侧做的动作，按秒做的写秒
+            if bad := [n for n in slot.pick if _reps_wrong(names[n], slot.reps_for.get(n, slot.reps))]:
+                raise ValueError(f"{t.id}：次数写法和动作对不上 {bad}")
         if bad := [r for r in t.refs if kb.get(r) is None]:
             raise ValueError(f"{t.id}：依据库里没有 {bad}")
     return plans
@@ -303,13 +320,17 @@ def _session(
         move, why = _pick(slot, equipment, injured, used)
         if cap is not None:
             slot = slot.model_copy(update={"sets": min(slot.sets, cap), "reps": _tame(slot.reps),
+                                           "reps_for": {k: _tame(v) for k, v in slot.reps_for.items()},
                                            "note": _tame(slot.note)})  # fmt: skip
         if move is not None:
             used.append(move.name)
             note = slot.note
             if equipment is not None and set(move.exercise.equipment) & equipment == {"弹力带"}:
                 note = "；".join(x for x in ("用弹力带做", note) if x)  # 名字是器械版，他只有弹力带
-            items.append(PlanItem(exercise=move.name, sets=slot.sets, reps=slot.reps,
+            reps = slot.reps_of(move.name)  # 换成同类替代的：按换后的动作写（§316）
+            if timed_as_count(move.name, reps):
+                reps = TIMED_REPS
+            items.append(PlanItem(exercise=move.name, sets=slot.sets, reps=reps,
                                   load=slot.load, note=note))  # fmt: skip
             if why:
                 notes.append(why)

@@ -125,6 +125,19 @@ def candidates(catalog: list[str], known: tuple[str, ...]) -> tuple[str, ...]:
     return tuple(dict.fromkeys([*known, *found]))
 
 
+def latest_source(named: list[tuple[str, tuple[Point, ...]]]) -> str:
+    """几个来源合并后，最近一天的数取自哪个来源（和 merge 同一个取法），说成给人看的一句。
+    同一天手动记的和设备的都有时，实际用的是手动记的（read_all），来源也写手动记的（12-02 审查）。"""
+    ranked = sorted((x for x in named if x[1]), key=lambda x: (x[1][-1][0], x[0] == "manual", len(x[1])), reverse=True)
+    if not ranked:
+        return ""
+    day = max(d for _, s in ranked for d, _ in s)
+    name = next(n for n, s in ranked if any(d == day for d, _ in s))
+    others = [n for n, _ in ranked if n != name]
+    where = "手动记的" if name == "manual" else name
+    return f"{day.month}月{day.day}日的数来自 {where}" + (f"（另有 {'、'.join(others)}）" if others else "")
+
+
 def merge(series: list[tuple[Point, ...]]) -> tuple[Point, ...]:
     """几个来源按日期合并；同一天有好几个来源时，取最后一条记录最新的那个来源（再看记录多少）。"""
     ranked = sorted((s for s in series if s), key=lambda s: (s[-1][0], len(s)), reverse=True)
@@ -221,16 +234,20 @@ async def read_all(
         *(_series(svc, who, n, start, today) for _, n in keys), return_exceptions=True
     )
     found: dict[str, list[tuple[Point, ...]]] = {k: [] for k in names}
+    named: dict[str, list[tuple[str, tuple[Point, ...]]]] = {k: [] for k in names}  # 来源名，留底用（§336 需求 8）
     failures: dict[str, int] = {}
-    for (key, _), result in zip(keys, results, strict=True):
+    for (key, name), result in zip(keys, results, strict=True):
         if isinstance(result, BaseException):
             _log.warning("series unavailable: key=%s error_type=%s", key, type(result).__name__)
             failures[key] = failures.get(key, 0) + 1
         else:
             found[key].append(result)
+            named[key].append((name, result))
     for key, indicator in RAW_DAILY.items():
         try:
-            found[key].append(await raw(user_id, indicator, start, today))
+            pts = await raw(user_id, indicator, start, today)
+            found[key].append(pts)
+            named[key].append((f"{indicator}（原始读数）", pts))  # 也记来源（12-02 审查）
         except Exception as e:
             _log.warning("raw series unavailable: key=%s error_type=%s", key, type(e).__name__)
     try:  # 刚手动记的体重：不等后台按天汇总（§186）
@@ -246,12 +263,15 @@ async def read_all(
     got = {k: merge(v) for k, v in found.items()}
     if mine:  # 同一天以手动记的为准
         got["weight"] = tuple(sorted({**dict(got["weight"]), **dict(mine)}.items()))
+        named["weight"].append(("manual", tuple(mine)))
     sleep_names = candidates(catalog, SLEEP)
     sleep_parts = await asyncio.gather(
         *(_sleep_series(svc, who, n, start, today) for n in sleep_names),
         return_exceptions=True,
     )
     sleep = merge([x for x in sleep_parts if not isinstance(x, BaseException)])
+    named["sleep"] = [(n, x) for n, x in zip(sleep_names, sleep_parts, strict=True) if not isinstance(x, BaseException)]
+    sources = tuple((k, line) for k, v in named.items() if (line := latest_source(v)))
     waist_parts = await asyncio.gather(
         *(_series(svc, who, n, start, today, _TO_CM) for n in candidates(catalog, WAIST)),
         return_exceptions=True,
@@ -271,7 +291,7 @@ async def read_all(
         _log.warning("height unavailable: error_type=%s", type(e).__name__)
         height = None
     return Readings(sleep_hours=sleep, height_cm=height, waist=waist, body_fat=body_fat,
-                    errors=tuple(errors), **got)  # fmt: skip
+                    errors=tuple(errors), sources=sources, **got)  # fmt: skip
 
 
 # ---- 化验（spec [2026-10-23] §255 需求 1）---------------------------------------------------------
@@ -347,14 +367,19 @@ async def latest_labs(user_id: str) -> list[Lab]:
     return [x for x in out if x.name and x.value]
 
 
+LAB_OLD_DAYS = 90  # 超过这么多天的化验写明几个月前（经验，§332 需求 3）
+
+
 def labs_line(labs: Sequence[Lab], today: date) -> str:
-    """档案里的一行：偏高偏低的在前；一年以前的写"很久以前"。"""
+    """档案里的一行：偏高偏低的在前；三个月以前的写约几个月前，一年以前的写"一年多以前"。"""
     order = {"偏高": 0, "偏低": 0, "": 1, "正常": 2}
     parts = []
     for x in sorted(labs, key=lambda x: (order.get(x.verdict, 1), x.name)):
         when = x.day.isoformat() if x.day else "日期不明"
         if x.day and (today - x.day).days > 365:
             when += "，一年多以前"
+        elif x.day and (today - x.day).days > LAB_OLD_DAYS:  # 一年以内也分新旧（§332 需求 3）
+            when += f"，约 {round((today - x.day).days / 30.4)} 个月前"
         judged = f"{x.verdict}，" if x.verdict else ""
         ref = f"参考 {x.ref}" if x.ref else "化验单没印参考范围：不说偏高偏低、缺乏不足和正不正常（资料、指南的通用标准也不用）"
         parts.append(f"{x.name} {x.value}{(' ' + x.unit) if x.unit else ''}（{judged}{ref}；{when}）")

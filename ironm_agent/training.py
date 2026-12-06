@@ -13,6 +13,7 @@ import json
 import logging
 import re
 import uuid
+from collections import Counter, defaultdict
 from collections.abc import Collection, Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, timedelta
@@ -38,10 +39,22 @@ DRAFT_HOURS = 24
 MERGE_MINUTES = 30  # 这么久之内没确认的计划预览，再改一下时在它上面接着改（§45）
 WEEKDAYS = "一二三四五六日"
 type Kind = Literal[
-    "plan", "log", "goal", "temp", "diet"
+    "plan", "log", "goal", "temp", "diet", "kcal", "gear"
 ]  # goal：改目标的预览（§151），确认后由网页那层写档案和目标表；temp：临时调整（§163），确认了才算数；
-# diet：换饮食方案（§190），确认后由网页那层换饮食计划
+# diet：换饮食方案（§190），确认后由网页那层换饮食计划；kcal：调每日热量目标（§333 需求 7），确认后由网页那层写饮食调整；
+# gear：对话里说到的器材加减（§344），确认后由网页那层写器材记忆
 type DraftState = Literal["pending", "confirmed", "cancelled", "undone"]
+# 卡片从哪来、怎么结束的（§333 需求 1）：算确认率、撤销率要分清。过期不是状态，按创建时间算（Draft.expired）
+type DraftSource = Literal["chat", "checkup", "page", "video"]
+type EndReason = Literal["confirmed", "user", "replaced", "unsent", "failed", "undone"]
+
+
+class StaleDraft(Exception):
+    """确认一张计划预览时，计划在出卡之后又被改过（§333 需求 3）：不悄悄整份覆盖，交给页面问他。"""
+
+    def __init__(self, changed: datetime) -> None:
+        super().__init__("plan changed after the preview")
+        self.changed = changed
 
 
 def now() -> datetime:
@@ -179,6 +192,9 @@ class LogItem(_Model):
     done_sets: list[SetDone] = Field(
         default_factory=list, max_length=20
     )  # 每组的重量和次数（可不填）
+    # 有氧（§290）：跑步、骑车、游泳、走路这类记距离和时长，跑量才算得出来；他没说就不填
+    distance_km: float | None = Field(default=None, gt=0, le=300)
+    minutes: int | None = Field(default=None, ge=1, le=600)
 
     @field_validator("reps", mode="before")
     @classmethod
@@ -219,7 +235,19 @@ class LogItem(_Model):
             parts.append(f"{self.reps} 次")
         if self.weight_kg is not None:
             parts.append(f"{self.weight_kg:g} 公斤")
+        if self.distance_km is not None:
+            parts.append(f"{self.distance_km:g} 公里")
+        if self.minutes is not None:
+            parts.append(f"{self.minutes} 分钟")
+        if self.distance_km and self.minutes:  # 配速：每公里几分几秒
+            pace = self.minutes * 60 / self.distance_km
+            parts.append(f"配速 {int(pace // 60)}:{round(pace % 60):02d}/公里")
         return " ".join(parts)
+
+
+def distance_km(logs: Sequence[WorkoutLog], start: date, end: date) -> float:
+    """这段时间（含两头）记下的有氧距离一共多少公里（§290）：跑量、骑行量按这个算。"""
+    return round(sum(x.distance_km or 0 for log in logs if start <= log.day <= end for x in log.items), 1)
 
 
 def rpe_word(rpe: int) -> str:
@@ -464,6 +492,11 @@ class Draft:
     created: datetime
     applied: str | None = None  # 确认后写入的计划或记录
     previous: str | None = None  # 确认时被替换的旧计划（撤销时恢复）
+    source: str = "chat"  # DraftSource
+    ended: str = ""  # EndReason；还没结束的为空
+    base: str | None = None  # 出卡时的当前计划（计划预览才有，§333 需求 3）
+    decided: datetime | None = None  # 确认或取消的时间
+    undone_at: datetime | None = None
 
     def expired(self, at: datetime | None = None) -> bool:
         if self.kind == "temp":  # 临时调整：过了开始日期还没确认就作废（§163）
@@ -500,18 +533,54 @@ class TrainingStore(Protocol):
     async def plan(self, user_id: str) -> StoredPlan | None: ...
     async def plans(self, user_id: str) -> list[StoredPlan]: ...
     async def workouts(self, user_id: str, since: date) -> list[StoredLog]: ...
-    async def add_draft(self, user_id: str, kind: Kind, content: dict[str, Any]) -> Draft: ...
+    async def add_draft(
+        self, user_id: str, kind: Kind, content: dict[str, Any], *, source: str = "chat"
+    ) -> Draft: ...
     async def draft(self, user_id: str, draft_id: str) -> Draft | None: ...
     async def pending_plan(
         self, user_id: str, minutes: int = MERGE_MINUTES, *, skip_source: str = "", kind: Kind = "plan"
     ) -> Draft | None: ...  # 最近一份没处理的预览（默认计划；kind="goal" 取改目标的，§151）
-    async def confirm(self, user_id: str, draft_id: str) -> Draft | None: ...
-    async def cancel(self, user_id: str, draft_id: str) -> Draft | None: ...
-    async def undo(self, user_id: str, draft_id: str) -> Draft | None: ...
+    async def pending(self, user_id: str, kind: Kind) -> list[Draft]: ...  # 同一类还没处理的（§333 需求 5）
+    # force：计划在出卡之后改过也照样覆盖（他看过提示后选的，§333 需求 3）；不 force 时改过就抛 StaleDraft
+    async def confirm(self, user_id: str, draft_id: str, *, force: bool = False) -> Draft | None: ...
+    async def cancel(self, user_id: str, draft_id: str, *, reason: str = "user") -> Draft | None: ...
+    async def undo(self, user_id: str, draft_id: str, *, reason: str = "undone") -> Draft | None: ...
     async def amend(self, user_id: str, draft_id: str, content: dict[str, Any]) -> None: ...
     async def temps(self, user_id: str) -> list[Draft]: ...  # 确认过、还没撤销的临时调整（§163）
     async def log(self, user_id: str, log: WorkoutLog) -> StoredLog: ...
     async def delete_workout(self, user_id: str, workout_id: str) -> bool: ...
+
+
+def card_summary(drafts: Sequence[Draft], at: datetime | None = None) -> dict[str, Any]:
+    """卡片去向汇总（§333 需求 1，只有计数）：按类和来源，确认、他取消、被换掉、没发出去、写失败、
+    过期没理、还在等、确认后撤销各几张，确认率按发到他眼前的算（不含被换掉、没发出去的）。"""
+    at = at or now()
+    groups: dict[tuple[str, str], Counter[str]] = defaultdict(Counter)
+    waits: dict[tuple[str, str], list[float]] = defaultdict(list)
+    for d in drafts:
+        c = groups[(d.kind, d.source)]
+        c["total"] += 1
+        if d.state == "pending":
+            c["expired" if d.expired(at) else "waiting"] += 1
+        elif d.state == "undone":
+            c["confirmed"] += 1
+            c["undone"] += d.ended != "failed"
+            c["failed"] += d.ended == "failed"
+        else:
+            c[d.ended or ("confirmed" if d.state == "confirmed" else "user")] += 1
+        if d.decided is not None and d.ended in ("confirmed", "user"):
+            waits[(d.kind, d.source)].append((d.decided - d.created).total_seconds() / 60)
+    out = {}
+    for (kind, source), c in sorted(groups.items()):
+        shown = c["total"] - c["replaced"] - c["unsent"] - c["waiting"]
+        mins = sorted(waits[(kind, source)])
+        out[f"{kind}/{source}"] = {
+            **{k: c[k] for k in ("total", "confirmed", "user", "replaced", "unsent", "failed", "expired", "waiting", "undone")},
+            "confirm_rate": round(c["confirmed"] / shown, 3) if shown else None,
+            "undo_rate": round(c["undone"] / c["confirmed"], 3) if c["confirmed"] else None,
+            "minutes_to_decide_p50": round(mins[len(mins) // 2], 1) if mins else None,
+        }  # fmt: skip
+    return out
 
 
 def _plan_of(content: dict[str, Any]) -> Plan:
@@ -546,10 +615,21 @@ class TrainingBook:
         rows = [x for x in self._logs.get(user_id, []) if x.log.day >= since]
         return sorted(rows, key=lambda x: (x.log.day, x.created))
 
-    async def add_draft(self, user_id: str, kind: Kind, content: dict[str, Any]) -> Draft:
-        d = Draft(new_id(), kind, content, "pending", now())
+    async def add_draft(
+        self, user_id: str, kind: Kind, content: dict[str, Any], *, source: str = "chat"
+    ) -> Draft:
+        current = next((p.id for p, active in self._plans.get(user_id, []) if active), None)
+        d = Draft(new_id(), kind, content, "pending", now(), source=source,
+                  base=current if kind == "plan" else None)  # fmt: skip
         self._drafts.setdefault(user_id, {})[d.id] = d
         return d
+
+    async def pending(self, user_id: str, kind: Kind) -> list[Draft]:
+        rows = [d for d in self._drafts.get(user_id, {}).values() if d.kind == kind and d.state == "pending"]
+        return sorted(rows, key=lambda d: d.created)
+
+    async def all_drafts(self, since: datetime) -> list[Draft]:
+        return [d for book in self._drafts.values() for d in book.values() if d.created >= since]
 
     async def draft(self, user_id: str, draft_id: str) -> Draft | None:
         return self._drafts.get(user_id, {}).get(draft_id)
@@ -567,30 +647,32 @@ class TrainingBook:
         self._drafts[user_id][d.id] = d
         return d
 
-    async def confirm(self, user_id: str, draft_id: str) -> Draft | None:
+    async def confirm(self, user_id: str, draft_id: str, *, force: bool = False) -> Draft | None:
         d = await self.draft(user_id, draft_id)
         if d is None or d.state != "pending" or d.expired():
             return None
+        at = now()
         if d.kind == "plan":
             plans = self._plans.setdefault(user_id, [])
             previous = next((p.id for p, active in plans if active), None)
+            if d.base is not None and previous != d.base and not force:
+                raise StaleDraft(next((p.created for p, active in plans if active), at))
             self._plans[user_id] = [(p, False) for p, _ in plans]
-            new = StoredPlan(new_id(), _plan_of(d.content), now(), edit=_is_edit(d.content))
+            new = StoredPlan(new_id(), _plan_of(d.content), at, edit=_is_edit(d.content))
             self._plans[user_id].append((new, True))
-            return self._put(
-                user_id, replace(d, state="confirmed", applied=new.id, previous=previous)
-            )
-        if d.kind in ("goal", "temp", "diet"):
-            return self._put(user_id, replace(d, state="confirmed"))
-        row = StoredLog(new_id(), _log_of(d.content), now())
+            return self._put(user_id, replace(d, state="confirmed", ended="confirmed", decided=at, applied=new.id,
+                                              previous=previous))  # fmt: skip
+        if d.kind in ("goal", "temp", "diet", "kcal", "gear"):
+            return self._put(user_id, replace(d, state="confirmed", ended="confirmed", decided=at))
+        row = StoredLog(new_id(), _log_of(d.content), at)
         self._logs.setdefault(user_id, []).append(row)
-        return self._put(user_id, replace(d, state="confirmed", applied=row.id))
+        return self._put(user_id, replace(d, state="confirmed", ended="confirmed", decided=at, applied=row.id))
 
-    async def cancel(self, user_id: str, draft_id: str) -> Draft | None:
+    async def cancel(self, user_id: str, draft_id: str, *, reason: str = "user") -> Draft | None:
         d = await self.draft(user_id, draft_id)
         if d is None or d.state != "pending":
             return None
-        return self._put(user_id, replace(d, state="cancelled"))
+        return self._put(user_id, replace(d, state="cancelled", ended=reason, decided=now()))
 
     async def amend(self, user_id: str, draft_id: str, content: dict[str, Any]) -> None:
         """改一份预览的内容（改目标确认时记下确认前的目标，§151）。"""
@@ -602,7 +684,7 @@ class TrainingBook:
         rows = [d for d in self._drafts.get(user_id, {}).values() if d.kind == "temp" and d.state == "confirmed"]
         return sorted(rows, key=lambda d: d.created)
 
-    async def undo(self, user_id: str, draft_id: str) -> Draft | None:
+    async def undo(self, user_id: str, draft_id: str, *, reason: str = "undone") -> Draft | None:
         d = await self.draft(user_id, draft_id)
         if d is None or d.state != "confirmed":
             return None
@@ -613,7 +695,7 @@ class TrainingBook:
             self._plans[user_id] = [(p, p.id == d.previous) for p, _ in plans if p.id != d.applied]
         elif d.kind == "log":
             self._logs[user_id] = [x for x in self._logs.get(user_id, []) if x.id != d.applied]
-        return self._put(user_id, replace(d, state="undone"))
+        return self._put(user_id, replace(d, state="undone", ended=reason, undone_at=now()))
 
     async def log(self, user_id: str, log: WorkoutLog) -> StoredLog:
         row = StoredLog(new_id(), log, now())
@@ -665,14 +747,21 @@ CREATE TABLE IF NOT EXISTS ironm_draft (
     updated_at timestamptz NOT NULL DEFAULT now()
 )
 """,
+    # 卡片从哪来、怎么结束、什么时候决定的、基于哪版计划（§333 需求 1、3）；以前的行这几列为空
+    "ALTER TABLE ironm_draft ADD COLUMN IF NOT EXISTS source text",
+    "ALTER TABLE ironm_draft ADD COLUMN IF NOT EXISTS ended text",
+    "ALTER TABLE ironm_draft ADD COLUMN IF NOT EXISTS base text",
+    "ALTER TABLE ironm_draft ADD COLUMN IF NOT EXISTS decided_at timestamptz",
+    "ALTER TABLE ironm_draft ADD COLUMN IF NOT EXISTS undone_at timestamptz",
 )
 _FRESH = f"created_at > now() - interval '{DRAFT_HOURS} hours'"
 # 同一个人的确认、撤销一个接一个地做（事务结束时自动放开）
 _LOCK = "SELECT pg_advisory_xact_lock(hashtext('ironm_training:' || :uid))"
-_DRAFT = (
-    "SELECT id, kind, decrypt_content(content) AS content, state, applied, previous, created_at"
-    " FROM ironm_draft WHERE user_id = :uid AND id = :id"
+_COLS = (
+    "SELECT id, kind, decrypt_content(content) AS content, state, applied, previous, created_at,"
+    " source, ended, base, decided_at, undone_at"
 )
+_DRAFT = _COLS + " FROM ironm_draft WHERE user_id = :uid AND id = :id"
 
 
 def _draft_row(r: dict[str, Any]) -> Draft:
@@ -684,6 +773,11 @@ def _draft_row(r: dict[str, Any]) -> Draft:
         created=r["created_at"],
         applied=r.get("applied"),
         previous=r.get("previous"),
+        source=str(r.get("source") or "chat"),
+        ended=str(r.get("ended") or ""),
+        base=r.get("base"),
+        decided=r.get("decided_at"),
+        undone_at=r.get("undone_at"),
     )
 
 
@@ -749,14 +843,42 @@ class PgTraining:
             for r in rows
         ]
 
-    async def add_draft(self, user_id: str, kind: Kind, content: dict[str, Any]) -> Draft:
-        d = Draft(new_id(), kind, content, "pending", now())
+    async def add_draft(
+        self, user_id: str, kind: Kind, content: dict[str, Any], *, source: str = "chat"
+    ) -> Draft:
+        base = None
+        if kind == "plan":  # 记下出卡时的当前计划：确认时它已被换掉就先问（§333 需求 3）
+            rows = await self._q(
+                "SELECT id FROM ironm_plan WHERE user_id = :uid AND active ORDER BY created_at DESC LIMIT 1",
+                {"uid": user_id},
+            )
+            base = str(rows[0]["id"]) if rows else None
+        d = Draft(new_id(), kind, content, "pending", now(), source=source, base=base)
         await self._q(
-            "INSERT INTO ironm_draft (id, user_id, kind, content, state, created_at)"
-            " VALUES (:id, :uid, :kind, encrypt_content(:content), 'pending', :created)",
-            {"id": d.id, "uid": user_id, "kind": kind, "content": _dumps(content), "created": d.created},
+            "INSERT INTO ironm_draft (id, user_id, kind, content, state, created_at, source, base)"
+            " VALUES (:id, :uid, :kind, encrypt_content(:content), 'pending', :created, :source, :base)",
+            {"id": d.id, "uid": user_id, "kind": kind, "content": _dumps(content), "created": d.created,
+             "source": source, "base": base},
         )  # fmt: skip
         return d
+
+    async def all_drafts(self, since: datetime) -> list[Draft]:
+        """所有人的卡片（管理员看汇总用，§333 需求 1）：不解密内容，只取状态和时间。"""
+        rows = await self._q(
+            # 只有临时调整要看开始日期算过没过期，其余不解密
+            "SELECT id, kind, CASE WHEN kind = 'temp' THEN decrypt_content(content) ELSE '{}' END AS content, state,"
+            " applied, previous, created_at, source, ended, base, decided_at, undone_at"
+            " FROM ironm_draft WHERE created_at >= :since",
+            {"since": since},
+        )
+        return [_draft_row(r) for r in rows]
+
+    async def pending(self, user_id: str, kind: Kind) -> list[Draft]:
+        rows = await self._q(
+            _COLS + " FROM ironm_draft WHERE user_id = :uid AND kind = :kind AND state = 'pending' ORDER BY created_at",
+            {"uid": user_id, "kind": kind},
+        )
+        return [_draft_row(r) for r in rows]
 
     async def draft(self, user_id: str, draft_id: str) -> Draft | None:
         rows = await self._q(_DRAFT, {"uid": user_id, "id": draft_id})
@@ -767,8 +889,7 @@ class PgTraining:
     ) -> Draft | None:
         # 内容是加密的，来源只能取出来再看：取最近几份，跳过 skip_source 那种（每日复查存的预览，§129）
         rows = await self._q(
-            "SELECT id, kind, decrypt_content(content) AS content, state, applied, previous, created_at"
-            " FROM ironm_draft WHERE user_id = :uid AND kind = :kind AND state = 'pending'"
+            _COLS + " FROM ironm_draft WHERE user_id = :uid AND kind = :kind AND state = 'pending'"
             f" AND created_at > now() - interval '{int(minutes)} minutes'"
             " ORDER BY created_at DESC LIMIT 5",
             {"uid": user_id, "kind": kind},
@@ -778,7 +899,7 @@ class PgTraining:
             (d for d in found if not (skip_source and d.content.get("source") == skip_source)), None
         )
 
-    async def confirm(self, user_id: str, draft_id: str) -> Draft | None:
+    async def confirm(self, user_id: str, draft_id: str, *, force: bool = False) -> Draft | None:
         """确认一份预览：在一个事务里先按人加锁，再改预览状态、换下旧计划、写入新计划（或记录）。
 
         锁让同一个人的两份预览同时确认时一个接一个地做：后一个能看到前一个刚写入的计划，并把它换下，
@@ -794,8 +915,22 @@ class PgTraining:
         async with transaction() as tx:
             await tx.execute(_LOCK, {"uid": user_id})
             if d.kind == "plan":
+                # 锁里再看一次状态：同一张卡点两次时，第二次在这里就停，不会把第一次写的计划当成"后来改过"
+                st = await tx.execute("SELECT state FROM ironm_draft WHERE id = :id AND user_id = :uid",
+                                      {"id": draft_id, "uid": user_id})  # fmt: skip
+                if not st or st[0]["state"] != "pending":
+                    return None
+                if d.base is not None and not force:  # 出卡之后计划被换过（他在计划页改了）：先问，不悄悄覆盖（§333 需求 3）
+                    cur = await tx.execute(
+                        "SELECT id, created_at FROM ironm_plan WHERE user_id = :uid AND active"
+                        " ORDER BY created_at DESC LIMIT 1",
+                        {"uid": user_id},
+                    )
+                    if cur and str(cur[0]["id"]) != d.base:
+                        raise StaleDraft(cur[0]["created_at"])
                 rows = await tx.execute(
                     "UPDATE ironm_draft SET state = 'confirmed', applied = :target, updated_at = now(),"
+                    " ended = 'confirmed', decided_at = now(),"
                     " previous = (SELECT id FROM ironm_plan WHERE user_id = :uid AND active"
                     " ORDER BY created_at DESC LIMIT 1)"
                     f" WHERE id = :id AND user_id = :uid AND kind = 'plan' AND state = 'pending' AND {_FRESH}"
@@ -814,9 +949,9 @@ class PgTraining:
                     {"target": target, "uid": user_id, "content": rows[0]["content"],
                      "previous": rows[0]["previous"]},
                 )  # fmt: skip
-            elif d.kind in ("goal", "diet"):  # 改目标、换饮食方案：这里只改状态，写档案、换计划在网页那层（§151、§190）
+            elif d.kind in ("goal", "diet", "kcal", "gear"):  # 改目标、换饮食方案、调热量、改器材：这里只改状态，写档案、换计划、写器材在网页那层（§151、§190、§344）
                 rows = await tx.execute(
-                    "UPDATE ironm_draft SET state = 'confirmed', updated_at = now()"
+                    "UPDATE ironm_draft SET state = 'confirmed', updated_at = now(), ended = 'confirmed', decided_at = now()"
                     f" WHERE id = :id AND user_id = :uid AND kind = :kind AND state = 'pending' AND {_FRESH}"
                     " RETURNING id",
                     {"id": draft_id, "uid": user_id, "kind": d.kind},
@@ -825,7 +960,7 @@ class PgTraining:
                     return None
             elif d.kind == "temp":  # 临时调整：只改状态；过没过开始日期上面已经看过（§163）
                 rows = await tx.execute(
-                    "UPDATE ironm_draft SET state = 'confirmed', updated_at = now()"
+                    "UPDATE ironm_draft SET state = 'confirmed', updated_at = now(), ended = 'confirmed', decided_at = now()"
                     " WHERE id = :id AND user_id = :uid AND kind = 'temp' AND state = 'pending' RETURNING id",
                     {"id": draft_id, "uid": user_id},
                 )
@@ -833,7 +968,8 @@ class PgTraining:
                     return None
             else:
                 rows = await tx.execute(
-                    "UPDATE ironm_draft SET state = 'confirmed', applied = :target, updated_at = now()"
+                    "UPDATE ironm_draft SET state = 'confirmed', applied = :target, updated_at = now(),"
+                    " ended = 'confirmed', decided_at = now()"
                     f" WHERE id = :id AND user_id = :uid AND kind = 'log' AND state = 'pending' AND {_FRESH}"
                     " RETURNING content",
                     {"id": draft_id, "uid": user_id, "target": target},
@@ -849,8 +985,7 @@ class PgTraining:
 
     async def temps(self, user_id: str) -> list[Draft]:
         rows = await self._q(
-            "SELECT id, kind, decrypt_content(content) AS content, state, applied, previous, created_at"
-            " FROM ironm_draft WHERE user_id = :uid AND kind = 'temp' AND state = 'confirmed'"
+            _COLS + " FROM ironm_draft WHERE user_id = :uid AND kind = 'temp' AND state = 'confirmed'"
             " ORDER BY created_at",
             {"uid": user_id},
         )
@@ -864,15 +999,15 @@ class PgTraining:
             {"id": draft_id, "uid": user_id, "content": _dumps(content)},
         )
 
-    async def cancel(self, user_id: str, draft_id: str) -> Draft | None:
+    async def cancel(self, user_id: str, draft_id: str, *, reason: str = "user") -> Draft | None:
         rows = await self._q(
-            "UPDATE ironm_draft SET state = 'cancelled', updated_at = now()"
+            "UPDATE ironm_draft SET state = 'cancelled', updated_at = now(), ended = :reason, decided_at = now()"
             " WHERE id = :id AND user_id = :uid AND state = 'pending' RETURNING id",
-            {"id": draft_id, "uid": user_id},
+            {"id": draft_id, "uid": user_id, "reason": reason},
         )
         return await self.draft(user_id, draft_id) if rows else None
 
-    async def undo(self, user_id: str, draft_id: str) -> Draft | None:
+    async def undo(self, user_id: str, draft_id: str, *, reason: str = "undone") -> Draft | None:
         """撤销一次确认：计划回到上一版（之后又换过计划时不能撤销），记录删掉。同样在一个加锁的事务里。"""
         from mirobody.utils.db import transaction
 
@@ -880,11 +1015,11 @@ class PgTraining:
         async with transaction() as tx:
             await tx.execute(_LOCK, {"uid": user_id})
             rows = await tx.execute(
-                "UPDATE ironm_draft SET state = 'undone', updated_at = now()"
-                " WHERE id = :id AND user_id = :uid AND state = 'confirmed' AND (kind IN ('log', 'goal', 'temp', 'diet') OR EXISTS ("
+                "UPDATE ironm_draft SET state = 'undone', updated_at = now(), ended = :reason, undone_at = now()"
+                " WHERE id = :id AND user_id = :uid AND state = 'confirmed' AND (kind IN ('log', 'goal', 'temp', 'diet', 'kcal', 'gear') OR EXISTS ("
                 " SELECT 1 FROM ironm_plan p WHERE p.id = ironm_draft.applied AND p.user_id = :uid AND p.active))"
                 " RETURNING kind, applied, previous",
-                {"id": draft_id, "uid": user_id},
+                {"id": draft_id, "uid": user_id, "reason": reason},
             )
             if not rows:
                 return None
@@ -1032,6 +1167,13 @@ def case_lines(
     done_today = today_done(logs, today)
     if done_today is not None:
         out.append(done_today)
+    if plan is not None:
+        # 昨天是周几、按计划练什么、练没练：代码确定知道，免得模型自己推星期几推错（§310，12-01"昨天本来是休息日"）
+        y = today - timedelta(days=1)
+        ys = plan.session_on(y)
+        trained = any(x.day == y and x.done is not False and not x.rest for x in logs)
+        plan_y = f"按计划：{ys.name}" if ys else "按计划：休息"
+        out.append(f"昨天（{weekday_name(y.isoweekday())}）{plan_y}，" + ("有训练记录" if trained else "没有训练记录"))
     recent = [x for x in logs if (today - x.day).days < 7]
     if recent:
         out.append("最近 7 天的训练记录：" + "；".join(x.line() for x in recent))

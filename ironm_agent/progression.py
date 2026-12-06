@@ -15,7 +15,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-from ironm_agent.protools.movement import find
+from ironm_agent.protools.movement import same
 from ironm_agent.training import Plan, PlanItem, SetDone, WorkoutLog
 
 type Action = Literal["up", "more", "hold", "down"]
@@ -59,10 +59,7 @@ def rep_range(reps: str) -> tuple[int, int] | None:
 
 
 def _same(a: str, b: str) -> bool:
-    if a == b:
-        return True
-    ma, mb = find(a), find(b)
-    return ma is not None and mb is not None and ma.exercise.id == mb.exercise.id
+    return a == b or same(a, b)  # §328 需求 5
 
 
 def history(exercise: str, logs: Sequence[WorkoutLog]) -> list[tuple[date, list[SetDone]]]:
@@ -175,8 +172,13 @@ def latest(exercise: str, logs: Sequence[WorkoutLog]) -> tuple[date, float | Non
     return day, (max(weights) if weights else None)
 
 
-def check_decided(item: PlanItem, d: Decided, last: float | None) -> str:
-    """管家定的下次目标过不过得了代码这一关（§132）；过了返回空字符串，否则返回退回的原因。"""
+SETS_STEP = 1  # 一次最多加几组（§334 需求 7，经验）
+
+
+def check_decided(item: PlanItem, d: Decided, last: float | None, *, full: bool | None = None,
+                  despite: bool = False) -> str:  # fmt: skip
+    """管家定的下次目标过不过得了代码这一关（§132）；过了返回空字符串，否则返回退回的原因。
+    full：最近两次每组是否都做满（None 是看不出）；没都做满却加重，要写明为什么（despite，§334 需求 7）。"""
     if not _same(item.exercise, d.exercise):
         return f"{d.exercise} 不在当前计划里"
     if not d.why.strip():
@@ -196,6 +198,10 @@ def check_decided(item: PlanItem, d: Decided, last: float | None) -> str:
         return f"一次减重不超过上次重量（{_fmt(last)} 公斤）的三成；不舒服到要减更多就先停这个动作、问他"
     if d.weight_kg and not last:
         return "上次没用重量，这里不新加重量（要加先改计划）"
+    if d.sets > item.sets + SETS_STEP:
+        return f"计划 {item.sets} 组，一次最多加 {SETS_STEP} 组"
+    if d.weight_kg and last and d.weight_kg > last + 1e-9 and full is False and not despite:
+        return "最近两次没都做满计划的次数，先别加重；确实要加，在 despite 里写为什么"
     return ""
 
 

@@ -402,12 +402,19 @@ class Toolbox:
 
     def _citable(self, name: str, result: str) -> str:
         """查到的数没有编号的（天气这类）登记成计算结果，回答里能引用，代码也认得出（§256）。
-        动作工具、翻聊天、装规程这类不登记；已经带编号的（资料、数据行、计算）不重复登记。"""
-        if (name in NOT_CITABLE or name in ACTION_TOOLS or not re.search(r"\d", result)
-                or re.search(r"\[(?:C|K|r)\d+\]|〔(?:C|K)\d+〕|\[r\d+", result)):  # fmt: skip
+        动作工具、翻聊天、装规程这类不登记；已经带编号的（资料、数据行、计算）不重复登记——
+        一部分带编号、另一部分的数没编号时，没编号的那几行也登记，行尾标上编号（§291 需求 2）。"""
+        if name in NOT_CITABLE or name in ACTION_TOOLS or not re.search(r"\d", result):
             return result
-        cid = self.add_calc(f"{_step_name(name)}：{result[:6000]}")  # 模型看的是全文，核对也要看全（§267），只防异常
-        return f"{result}\n（以上可引用〔{cid}〕）"
+        tagged = re.compile(r"\[(?:C|K|r)\d+\]|〔(?:C|K)\d+〕|\[r\d+")
+        if not tagged.search(result):
+            cid = self.add_calc(f"{_step_name(name)}：{result[:6000]}")  # 模型看的是全文，核对也要看全（§267），只防异常
+            return f"{result}\n（以上可引用〔{cid}〕）"
+        bare = [line for line in result.split("\n") if re.search(r"\d", line) and not tagged.search(line)]
+        if not bare:
+            return result
+        cid = self.add_calc(f"{_step_name(name)}：" + "\n".join(bare)[:6000])
+        return "\n".join(f"{line}〔{cid}〕" if line in bare else line for line in result.split("\n"))
 
     def add_calc(self, detail: str) -> str:
         """系统算出来的一段数（动作工具的结果）登记成计算结果，返回新的编号 C…（复核 11-05）。"""

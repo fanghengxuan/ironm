@@ -264,6 +264,8 @@ The health data foundation comes from [mirobody](https://github.com/thetahealth/
 
 [Issues](https://github.com/thetahealth/ironm/issues) are welcome: tell us what works well, what feels awkward, or what you'd like to see. Pull requests are welcome too. For bigger changes, please open an issue first to discuss the direction.
 
+Before you start, read [CONTRIBUTING.md](CONTRIBUTING.md): how to run it, what to check before a pull request, and how to change the data files. Security problems go to [SECURITY.md](SECURITY.md), not a public issue.
+
 ## ⭐ Star history
 
 [![Star History Chart](https://api.star-history.com/svg?repos=thetahealth/ironm&type=Date)](https://star-history.com/#thetahealth/ironm&Date)

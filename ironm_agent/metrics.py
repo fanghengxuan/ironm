@@ -549,6 +549,8 @@ class Readings:
     exercise_min: tuple[Point, ...] = ()  # 每天的运动时长（分钟）
     vo2max: tuple[Point, ...] = ()  # 毫升/公斤/分钟
     errors: tuple[str, ...] = field(default=())  # 哪些数据没读到
+    # 每项最近一天的数来自哪个来源（§336 需求 8，内部留底：他问"这数哪来的"时答得上，不每轮展示）
+    sources: tuple[tuple[str, str], ...] = field(default=())
     # 化验、用药、后台读报告认出的情况（§265）：认危险情况用（body_risks.py）
     labs: tuple[Any, ...] = ()  # healthdata.Lab，每项最近一次
     meds: str = ""  # 正在用的药（mirobody 用药记录的表格文字）
@@ -612,27 +614,32 @@ def waist(points: Sequence[Point], p: Profile) -> Metric:
     )  # fmt: skip
 
 
-def active_kcal(points: Sequence[Point]) -> Metric:
+def active_kcal(points: Sequence[Point], today: date) -> Metric:
     key, name, unit = "active_kcal", "活动消耗", "千卡/天"
-    end = max(d for d, _ in points)
-    week = _window(points, 7, end)
+    week = _window(points, 7, today)  # 从今天往前数（§332 需求 5，同 §102）：停戴手表后旧数不当现状
+    if not week:
+        return stale(key, name, unit, points)
     avg = statistics.fmean(v for _, v in week)
+    said = (f"最近 7 天平均每天活动消耗约 {round(avg)} 千卡" if len(week) >= 7
+            else f"最近 7 天有 {len(week)} 天记录，平均每天活动消耗约 {round(avg)} 千卡")
     return Metric(
-        key, name, round(avg), unit, f"最近 7 天平均每天活动消耗约 {round(avg)} 千卡",
-        how="最近 7 天（以最后一条记录为准）每天的活动消耗取平均", data=_span(week),
+        key, name, round(avg), unit, said,
+        how="最近 7 天（从今天往前数）有记录的每天的活动消耗取平均", data=_span(week),
         source="手表或手机按心率和动作估算，只算活动的部分（不含基础代谢）", series=tuple(sorted(points))[-60:],
     )  # fmt: skip
 
 
-def exercise_min(points: Sequence[Point]) -> Metric:
+def exercise_min(points: Sequence[Point], today: date) -> Metric:
     key, name, unit = "exercise_min", "运动时长", "分钟/周"
-    end = max(d for d, _ in points)
-    week = _window(points, 7, end)
+    week = _window(points, 7, today)  # 从今天往前数（§332 需求 5）
+    if not week:
+        return stale(key, name, unit, points)
     total = sum(v for _, v in week)
     ok = total >= 150
+    head = "最近 7 天" if len(week) >= 7 else f"最近 7 天有 {len(week)} 天记录，"
     return Metric(
-        key, name, round(total), unit, f"最近 7 天共运动约 {round(total)} 分钟；建议每周至少 150 分钟中等强度",
-        how="最近 7 天（以最后一条记录为准）每天的运动分钟数相加", data=_span(week),
+        key, name, round(total), unit, f"{head}共运动约 {round(total)} 分钟；建议每周至少 150 分钟中等强度",
+        how="最近 7 天（从今天往前数）有记录的每天的运动分钟数相加", data=_span(week),
         source="成年人每周 150–300 分钟中等强度有氧活动（世界卫生组织 2020）", ref="K01",
         tone="good" if ok else "attention", series=tuple(sorted(points))[-60:], brief="达标" if ok else "偏少",
     )  # fmt: skip
@@ -679,8 +686,9 @@ def compute_all(
         )
     # 身体成分与活动：放在最后、有数据才算，已有指标的编号不变（spec [2026-10-23] §26）
     extra = [
-        (r.body_fat, body_fat), (r.waist, lambda pts: waist(pts, profile)), (r.active_kcal, active_kcal),
-        (r.exercise_min, exercise_min), (r.lean_mass, lean_mass), (r.vo2max, vo2max),
+        (r.body_fat, body_fat), (r.waist, lambda pts: waist(pts, profile)),
+        (r.active_kcal, lambda pts: active_kcal(pts, today)), (r.exercise_min, lambda pts: exercise_min(pts, today)),
+        (r.lean_mass, lean_mass), (r.vo2max, vo2max),
     ]  # fmt: skip
     out += [f(pts) for pts, f in extra if pts]
     return out

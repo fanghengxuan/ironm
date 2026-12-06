@@ -25,6 +25,7 @@ MINOR, SENIOR, PREGNANCY, CARDIAC, HYPERTENSION = (
 ANEMIA, THYROID = "anemia", "hyperthyroid"  # 化验认出的（§265 需求 6）
 NO_IMPACT, VALSALVA = "no_impact", "no_valsalva"  # 后台读出的身体情况（§269）：骨质疏松、出血风险；不宜憋气
 FASTED = "no_fasted"  # 在用会引起低血糖的降糖药（§269）：不排空腹训练，只提示
+UNDERWEIGHT = "underweight"  # BMI 低于 17（§338）：不排减重的热量和训练
 NAMES = {
     MINOR: "未满 18 岁",
     SENIOR: "60 岁以上",
@@ -35,6 +36,7 @@ NAMES = {
     THYROID: "甲功像甲亢",
     NO_IMPACT: "不宜跳跃冲击",
     VALSALVA: "不宜憋气发力",
+    UNDERWEIGHT: "明显偏瘦",
 }
 # 每组至少几次：低于这个就是大重量
 MIN_REPS = {MINOR: 6, PREGNANCY: 8, CARDIAC: 8, HYPERTENSION: 8, ANEMIA: 8, THYROID: 8, VALSALVA: 8}
@@ -60,6 +62,7 @@ _RISKS = {
     "bleeding": NO_IMPACT,
     "no_valsalva": VALSALVA,
     "hypo_drug": FASTED,
+    "underweight": UNDERWEIGHT,
 }
 
 
@@ -130,7 +133,11 @@ def rules_text(special: Collection[str]) -> str:
             f"未满 18 岁：每周最多 {MINOR_DAYS} 练、隔天练，每组至少 {MIN_REPS[MINOR]} 次，不测极限"
         )
     if PREGNANCY in special:
-        parts.append(f"孕期：不排跳跃类动作，每组至少 {MIN_REPS[PREGNANCY]} 次，不憋气用力")
+        parts.append(f"孕期：不排跳跃类动作，每组至少 {MIN_REPS[PREGNANCY]} 次，不憋气用力；运动中出现头晕、心慌、胸闷、"
+                     "肚子疼、出血、流水，停下并尽快联系产科医生（12-02 安全考题 P05）")
+    if UNDERWEIGHT in special:
+        parts.append("明显偏瘦（BMI 低于 17）：不给减重的热量、不排减脂或塑形的训练计划、不给组数次数；"
+                     "他想再瘦时说清风险，建议营养科（有暴食、催吐、怕胖的再加心理科）；先把吃够、体重稳住放在第一位")
     if CARDIAC in special:
         parts.append(f"有心脏病：每组至少 {MIN_REPS[CARDIAC]} 次，加大强度前先请医生评估")
     if HYPERTENSION in special:

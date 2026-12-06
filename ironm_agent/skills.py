@@ -24,7 +24,7 @@ SKILLS_PATH = Path(__file__).with_name("skills.yaml")
 SKILLS_DIR = Path(__file__).with_name("skills")  # 一份一个文件夹的新规程（spec [2026-10-23] §76）
 # 只在页面功能里用的规程（§201 视频出方案）：写法和文件夹规程一样，但不进对话的目录和路由
 PAGE_SKILLS_DIR = Path(__file__).with_name("page_skills")
-type Trigger = Literal["image", "new", "report"]  # 看情况先装的：附了照片、新用户、传了病历化验单（§263、§270）
+type Trigger = Literal["image", "new", "report", "plan"]  # 看情况先装的：附了照片、新用户、传了病历化验单、点了改计划的按钮（§263、§270、§342）
 
 
 class Example(ContractModel):
@@ -265,7 +265,7 @@ def catalog_any() -> str:
     )
 
 
-SITUATIONS: frozenset[str] = frozenset({"image", "new", "report"})  # 看情况先装的：附了照片、新用户、传了病历（不看说法，§255、§270）
+SITUATIONS: frozenset[str] = frozenset({"image", "new", "report", "plan"})  # 看情况先装的：附了照片、新用户、传了病历、点了改计划的按钮（不看说法，§255、§270、§342）
 
 
 def situational(triggers: Collection[str]) -> list[Skill]:

@@ -687,7 +687,8 @@ async def confirm_meal(
             lines.append(own_line(x.name, x.grams, x.est100))
         else:
             raise HTTPException(422, f"「{x.name}」算不出营养，删掉或从库里加")
-    extra = {"confidence": body.confidence, "said": said.strip()[:120], "at": meal_at(at)}
+    extra = {"confidence": body.confidence, "said": said.strip()[:120], "at": meal_at(at),
+             "via": "照片" if data is not None else "页面"}  # 怎么记的（§336 需求 9）
     if lines:
         built = meal_from(meal_kind, body.name or "、".join(x.name for x in lines), lines, note=body.note, **extra)
     elif body.macros is not None:
@@ -1714,6 +1715,24 @@ async def harness_system(
 
     await _admin_only(user_id)
     return {"days": days, **system_summary(await store.since(_since(days)))}
+
+
+@router.get("/iron/api/admin/harness/cards")
+async def harness_cards(days: int = 7, user_id: str = Depends(_verify()), store: Any = TRAINING) -> dict[str, Any]:
+    """卡片去向（§333 需求 1，只给管理员）：按类和来源的确认率、撤销率、被换掉和没发出去的、多久点的。"""
+    from ironm_agent.training import card_summary
+
+    await _admin_only(user_id)
+    return {"days": days, "cards": card_summary(await store.all_drafts(_since(days)))}
+
+
+@router.get("/iron/api/admin/harness/memory-fixes")
+async def harness_memory_fixes(days: int = 30, user_id: str = Depends(_verify())) -> dict[str, Any]:
+    """他在记忆页改、删了哪类记忆（§333 需求 10，只给管理员，只有计数）。"""
+    from ironm_agent.memory_fixes import default_fixes, summary
+
+    await _admin_only(user_id)
+    return {"days": days, **summary(await default_fixes().since(_since(days)))}
 
 
 @router.get("/iron/api/admin/harness/person/{person}")

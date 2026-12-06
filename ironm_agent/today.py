@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 
 from ironm_agent.protools.movement import find
@@ -42,6 +43,28 @@ class _Draft:
     reasons: list[str] = field(default_factory=list)
 
 
+def scale_sets(sets: Sequence[int], ratio: float, keep: Sequence[bool] = ()) -> list[int]:
+    """整次训练按几成练（§332 需求 7）：按总组数算要留几组，各动作按比例分（向下取整、至少 1 组），
+    取整省下的组数补给零头最大的，零头一样时补给排在前面的（前面的多是主项）。keep 里为真的动作不动（他明说了组数的）。
+    以前每个动作各自四舍五入：3 组的动作五成到八成都是 2 组、九成还是 3 组。"""
+    fixed = [bool(keep[i]) if i < len(keep) else False for i in range(len(sets))]
+    free = [i for i in range(len(sets)) if not fixed[i]]
+    want = max(len(free), int(sum(sets[i] for i in free) * ratio + 0.5))  # 每个动作至少留 1 组
+    out = list(sets)
+    for i in free:
+        out[i] = max(1, int(sets[i] * ratio))
+    left = want - sum(out[i] for i in free)
+    order = sorted((i for i in free if sets[i] * ratio > out[i]), key=lambda i: (-(sets[i] * ratio - out[i]), i))
+    for i in order[:max(0, left)]:
+        out[i] += 1
+    # 只有 1 组的动作也留 1 组，会比按比例多出来：从多出最多的动作上扣回（一样多时扣排在后面的），总数对上（12-02 审查）
+    while left < 0 and (more := [i for i in free if out[i] > 1]):
+        i = max(more, key=lambda i: (out[i] - sets[i] * ratio, i))
+        out[i] -= 1
+        left += 1
+    return out
+
+
 def _note(item: PlanItem, extra: str) -> str:
     return "；".join(x for x in (item.note, extra) if x)[:80]
 
@@ -58,9 +81,12 @@ def build(
     """indoor：天气不宜户外；minutes：今天只有多少分钟；scale：管家定的今天按原量的几成练（scale_why 是它写的原因）。"""
     d = _Draft(list(session.items))
     if scale is not None and scale < 1:
-        d.items = [x.model_copy(update={"sets": max(1, round(x.sets * scale))}) for x in d.items]
-        d.changes.append(f"每个动作的组数按原来的约 {round(scale * 10)} 成")
-        d.reasons.append(scale_why)
+        before = [x.sets for x in d.items]
+        after = scale_sets(before, scale)
+        if sum(after) < sum(before):  # 一组都没减就不说按几成（§332 需求 7）
+            d.items = [x.model_copy(update={"sets": n}) for x, n in zip(d.items, after, strict=True)]
+            d.changes.append(f"按原来的约 {round(scale * 10)} 成练：重量不变，共 {sum(before)} 组减到 {sum(after)} 组")
+            d.reasons.append(scale_why)
     if indoor:
         swapped = []
         for i, x in enumerate(d.items):

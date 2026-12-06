@@ -50,7 +50,10 @@ _REVISE = """你是"AI 健身管家"。下面这条回答有不符合这个人�
 1. 按"要改的地方"修正：优先写明怎么做才安全（控制深度或幅度、轻重量、换成哪个具体的替代动作），确实不适合才说先别做；不要把用户想练的东西一概禁掉，不新增别的内容，改完前后说法要一致。
 2. 出处标记照规则保留：形如 ⟦D1⟧ 的占位符原样放回；句末的〔K03〕〔C2〕〔经验〕跟着所属的句子保留；不新增数字。
 3. 原回答里讲动作用的类比和体感描述（如"想象腋下夹着一张纸"）原样保留，不改回解剖术语。
-4. 只输出改好的回答全文。"""
+4. 只输出改好的回答正文：不要写"用户的问题""回答："这类标题，也不要把 <问题> <回答> 标签抄进来。"""
+# §303：模型偶尔把发给它的标题抄进开头（12-01 A06："用户的问题：……回答："），去掉这段
+_ECHO = re.compile(r"^\s*(?:<问题>.*?</问题>|用户的问题[：:][^\n]*)\s*(?:<回答>|回答[：:])?\s*", re.S)
+_TAGS = re.compile(r"</?回答>")
 
 
 _STATEMENT = re.compile(r"<statement>.*?</statement>", re.S)
@@ -179,7 +182,7 @@ async def revise(
         {"role": "system", "content": _REVISE},
         {
             "role": "user",
-            "content": f"用户的问题：{text}\n\n回答：\n{shield.hide(composed.text)}\n\n要改的地方："
+            "content": f"<问题>{text}</问题>\n\n<回答>\n{shield.hide(composed.text)}\n</回答>\n\n要改的地方："
             + "；".join(v.detail for v in found),
         },
     ]
@@ -187,7 +190,7 @@ async def revise(
         reply = await llm.chat("compose", messages)
     except ModelUnavailable:
         return _settle(composed, constraints, found, annotate)
-    answer, problems = shield.restore(reply.content.strip())
+    answer, problems = shield.restore(_TAGS.sub("", _ECHO.sub("", reply.content.strip())).strip())
     problems += review(answer, support=ev.support, entries=ev.entries, question=question,
                        calcs=ev.calcs, experience=said)  # fmt: skip
     if problems:

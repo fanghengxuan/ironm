@@ -86,6 +86,14 @@ def absolute(text: str, day: date) -> str:
     return _RELATIVE.sub(one, text)
 
 
+def happened(item: Item) -> date | None:
+    """这件事是哪天发生、哪天开始的（§286）：他补说以前的事（"上周三扭了脚"）时记在 data 的 since；没说就是 None。"""
+    try:
+        return date.fromisoformat(str(item.data.get("since") or "")[:10])
+    except ValueError:
+        return None
+
+
 def now() -> datetime:
     return datetime.now(UTC)
 

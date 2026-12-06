@@ -271,7 +271,7 @@ async def use_plan(
     _, injured, _ = await _limits(user_id, memory, pain)
     plan = annotate_plan(found.plan, Context(injuries=tuple(injured)))
     draft = await training.add_draft(
-        user_id, "plan", plan_content(plan, f"换成我的方案「{plan.title}」")
+        user_id, "plan", plan_content(plan, f"换成我的方案「{plan.title}」"), source=found.source or "page"
     )
     done = await _draft_action(training, user_id, draft.id, "confirm")
     plan_change_later(user_id, done.get("draft") or {})

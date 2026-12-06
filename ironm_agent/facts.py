@@ -14,6 +14,8 @@ import re
 from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING, Any, cast
 
+from ironm_agent import gear_words
+
 if TYPE_CHECKING:
     from ironm_agent.exercises import Equipment
 
@@ -279,13 +281,8 @@ _AT_HOME = re.compile(
 _BOTH_PLACES = re.compile(
     r"(?:健身房|健身中心).{0,8}家.{0,4}都练|家.{0,8}健身房.{0,4}都练|两边都练"
 )
-# 和 protools.movement.equipment_of 认器械的说法一致
-GEAR_WORDS: dict[str, re.Pattern[str]] = {
-    "哑铃": re.compile(r"哑铃"), "壶铃": re.compile(r"壶铃"),
-    "弹力带": re.compile(r"弹力带|拉力带|阻力带"), "杠铃": re.compile(r"杠铃"),
-    "单杠": re.compile(r"单杠|引体|门框杆"),
-    "器械": re.compile(r"器械|动感单车|单车|跑步机|划船机|椭圆机|龙门架|史密斯"),
-}  # fmt: skip
+# 认器械的说法只有一份（§327），和 protools.movement.equipment_of 共用
+GEAR_WORDS: dict[str, re.Pattern[str]] = dict(gear_words.WORDS)
 _CN_NUM = {"一": 1, "二": 2, "两": 2, "三": 3, "四": 4, "五": 5, "六": 6, "七": 7}
 _N = "1-7一二两三四五六七"
 # 每周几次："3-4 次""三到四次"按少的算；"每周三练"是周三，不是 3 次（复核 11-03）
@@ -442,3 +439,19 @@ def equipment(items: Sequence[Any]) -> frozenset[Equipment] | None:
         found |= {cast("Equipment", g) for g in data.get("gear") or [] if g in GEAR_WORDS}
         found |= set(equipment_of(data.get("custom") or []) or ())  # 划船机算健身器械，同原来
     return frozenset(found)
+
+
+def gear_kg(items: Sequence[Any]) -> dict[str, float]:
+    """他有的哑铃、壶铃、杠铃最重几公斤（§327）：表单填的、自己加的（"1kg哑铃"）、对话里说的。
+    去健身房练的（只去或两边都去）不算：器械都有，不按家里的限；没说过返回空。后记的盖先记的。"""
+    from ironm_agent.exercises import EQUIPMENT as ALL
+    from ironm_agent.latest import current
+
+    if equipment(items) == frozenset(ALL):
+        return {}
+    rows = current([x for x in items if x.category == EQUIPMENT and x.status == "active"])
+    out: dict[str, float] = {}
+    for x in rows:
+        data = getattr(x, "data", None) or {}
+        out = gear_words.merge(out, gear_words.weights_in(x.content), data.get("max_kg") or {})
+    return out

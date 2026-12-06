@@ -20,7 +20,7 @@ from typing import Any, Literal, Protocol
 from ironm_agent.body import joint_code
 from ironm_agent.casefile import PARTS, _hurts
 from ironm_agent.ddl import run_ddl
-from ironm_agent.protools.movement import JOINT_NAMES, find
+from ironm_agent.protools.movement import JOINT_NAMES, find, same
 from ironm_agent.protools.strength import epley
 from ironm_agent.training import Plan, WorkoutLog
 
@@ -162,10 +162,7 @@ def best_e1rm(logs: Sequence[WorkoutLog], exercise: str, start: date, end: date)
         if not (start <= log.day <= end) or not log.done:
             continue
         for it in log.items:
-            m, n = find(it.exercise), find(exercise)
-            if it.exercise != exercise and (
-                m is None or n is None or m.exercise.id != n.exercise.id
-            ):
+            if it.exercise != exercise and not same(it.exercise, exercise):
                 continue
             for s in it.performed():
                 if s.weight_kg and 1 <= s.reps <= 12:
@@ -194,7 +191,7 @@ def plateau_triggers(
                 1
                 for x in logs
                 if x.done and recent_start <= x.day <= today
-                and any(i.exercise == it.exercise and i.performed() for i in x.items)
+                and any(same(i.exercise, it.exercise) and i.performed() for i in x.items)
             )  # fmt: skip
             before = best_e1rm(logs, it.exercise, earlier_start, recent_start - timedelta(days=1))
             now_ = best_e1rm(logs, it.exercise, recent_start, today)

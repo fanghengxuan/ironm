@@ -18,6 +18,7 @@ from collections.abc import Sequence
 from datetime import date
 from typing import Any
 
+from ironm_agent.adjust_ref import full_twice, full_word
 from ironm_agent.coach_state import Deps, Inputs, State, _gather, evaluate, loop_lock, state_lock
 from ironm_agent.llm import LLM
 from ironm_agent.progression import (
@@ -49,6 +50,8 @@ SCHEMA: dict[str, Any] = {"type": "function", "function": {
         "reps": {"type": "string", "description": '每组次数，写成 "8–12" 或 "10"'},
         "sets": {"type": "integer", "description": "组数 1–10"},
         "why": {"type": "string", "description": "一句话原因，像当面对他说"},
+        "despite": {"type": "string",
+                    "description": "事实里写着最近两次没都做满、你仍要加重时，写为什么（如这次是器械换了才没做满）；其余不写"},
     }, "required": ["exercise", "reps", "sets", "why"]}}}  # fmt: skip
 
 _PROMPT = """你是健身 App 里的「AI 健身管家」。现在不是他在问你：他刚记下一次训练，系统叫醒你定这次练到的动作下次怎么练。下面是系统算好的事实，数照用，不要自己编。
@@ -105,8 +108,9 @@ def facts(inp: Inputs, log: WorkoutLog, todo: Sequence[PlanItem], today: date) -
     for item in todo:
         hist = history(item.exercise, inp.logs)[:2]
         done = "；".join(f"{_short(d)} {_sets(sets)}" for d, sets in hist)
+        full = full_word(item, inp.logs)  # §334 需求 7：加不加重的依据
         rows.append(f"{item.exercise}：计划 {item.sets} 组 × {item.reps} 次"
-                    f"{('，' + item.load) if item.load else ''}；最近两次 {done}")  # fmt: skip
+                    f"{('，' + item.load) if item.load else ''}；最近两次 {done}" + (f"（{full}）" if full else ""))  # fmt: skip
     state = [
         f"今天{e.text()}"
         for e in (inp.day.entries if inp.day is not None and log.day == today else [])
@@ -197,7 +201,8 @@ def _check(name: str, args: dict[str, Any], by_name: dict[str, PlanItem],
     except (ValueError, TypeError):
         return "没存下：组数要 1–10，次数写成 8–12 或 10，重量不为负。改了再调。"
     seen = latest(hit, inp.logs)
-    if problem := check_decided(item, d, seen[1] if seen else None):
+    despite = str(args.get("despite") or "").strip()
+    if problem := check_decided(item, d, seen[1] if seen else None, full=full_twice(item, inp.logs), despite=bool(despite)):
         return f"没存下：{problem}。改了再调，或者不调（照上次）。"
     got[hit] = d
     return f"已存下：{hit} 下次 {d.weight_kg:g} 公斤 × {d.reps} 次 × {d.sets} 组" if d.weight_kg else \

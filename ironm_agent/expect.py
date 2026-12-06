@@ -17,6 +17,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, Field, ValidationError
 
 from ironm_agent.metrics import Readings
+from ironm_agent.protools.movement import same
 from ironm_agent.protools.strength import epley
 from ironm_agent.training import Plan, WorkoutLog
 
@@ -94,7 +95,7 @@ def _best_e1rm(logs: Sequence[WorkoutLog], exercise: str, start: date, end: date
         if not (start <= log.day <= end):
             continue
         for item in log.items:
-            if item.exercise != exercise:
+            if item.exercise != exercise and not same(item.exercise, exercise):  # §328
                 continue
             sets = [(s.weight_kg, s.reps) for s in item.done_sets if s.weight_kg and s.reps]
             if not sets and item.weight_kg and re.fullmatch(r"\d+", item.reps or ""):

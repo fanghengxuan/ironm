@@ -250,6 +250,17 @@ def _since(item: Item) -> date:
         return item.created.date()
 
 
+THIN_BMI = 17.0  # BMI 低于这个算明显偏瘦（WHO 中度消瘦线）：不排减重（§338）
+
+
+def _thin(snapshot: Snapshot) -> tuple[Risk, ...]:
+    """明显偏瘦（§338）：BMI 用档案里算好的那一项。"""
+    m = next((x for x in snapshot.metrics if x.key == "bmi" and x.ok and x.value), None)
+    if m is None or float(m.value) >= THIN_BMI:  # type: ignore[arg-type]
+        return ()
+    return (Risk("underweight", f"你的 BMI 是 {float(m.value):g}，属于明显偏瘦：先别再减重，想调整体型先去营养科看看。"),)  # type: ignore[arg-type]
+
+
 def risks(r: Readings, memory: Sequence[Item], today: date) -> tuple[Risk, ...]:
     out: list[Risk] = []
     crisis = _bp_worst(r, today, 14, 180, 110)
@@ -419,7 +430,9 @@ class CaseFile:
                 + self.labs
             )
         if self.body:  # §265：后台读好的，用来拿主意；他没问到、和这次不相关的不说
-            when = f"，{self.body_day.month} 月 {self.body_day.day} 日读的" if self.body_day else ""
+            # 这是整理的日子，不是检查日期（§332 需求 4）
+            when = (f"，{self.body_day.month} 月 {self.body_day.day} 日整理的，不是检查日期，检查日期以化验、报告上的为准"
+                    if self.body_day else "")
             lines.append(
                 f"- 身体情况（从化验、体检报告、用药看出来的{when}；拿主意时用 load_skill 取 train-core / food-core / rest-core 的「身体情况」段，"
                 f"不复述指标，他问到才细说，细节和出处在这个编号里）〔{self.body_id}〕：{self.body}"
@@ -500,6 +513,10 @@ def build(
         state = Readiness(("这次没读到你的健康数据", *state.facts[1:]), state.sick)
     rid = f"C{len(metrics) + 1}"
     calcs[rid] = state.line()
+    if snapshot.readings.sources:  # 数据来自哪个来源（§336 需求 8）：只在追问依据时看得到，不进档案正文
+        names = {"resting_hr": "静息心率", "hrv_sdnn": "心率变异性", "hrv_rmssd": "心率变异性", "steps": "步数",
+                 "weight": "体重", "systolic": "收缩压", "diastolic": "舒张压", "sleep": "睡眠"}  # fmt: skip
+        calcs[rid] += "。数据来源：" + "；".join(f"{names.get(k, k)} {v}" for k, v in snapshot.readings.sources)
     limits = tuple(
         f"{x.content}"
         + (
@@ -541,7 +558,7 @@ def build(
         basics=basics,
         limits=limits,
         readiness=state,
-        risks=risks(snapshot.readings, recall.items, today),
+        risks=risks(snapshot.readings, recall.items, today) + _thin(snapshot),
         calcs=calcs,
         calc_lines=tuple(lines),
         injuries=injured_parts(recall.items, text),

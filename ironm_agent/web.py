@@ -23,6 +23,7 @@ from ironm_agent import profile as profiles
 from ironm_agent.brief import cheer, hero_line, today_brief, weekly_review
 from ironm_agent.casefile import Snapshot, risks
 from ironm_agent.exercise_images import gif_for, images_for
+from ironm_agent.exercise_names import english, says
 from ironm_agent.exercises import EQUIPMENT, NOTE, PARTS, library
 from ironm_agent.healthdata import read_all
 from ironm_agent.illness import active as illness_active
@@ -39,6 +40,7 @@ from ironm_agent.training import (
     Feeling,
     LogItem,
     RestWhy,
+    StaleDraft,
     TrainingStore,
     WorkoutLog,
     default_training,
@@ -215,6 +217,8 @@ async def get_exercises(user_id: str = Depends(_verify())) -> dict[str, Any]:
                 "images": images_for(x.id),
                 "gif": gif_for(x.id),
                 "hits": hits.get(x.id, {"main": [], "assist": []}),
+                "says": list(says(x.id)),  # 常见说法、英文名（§328 需求 7：图鉴显示、搜索）
+                "en": english(x.id),
             }
             for x in lib.exercises
         ],
@@ -316,19 +320,42 @@ async def get_memory(
     }
 
 
+def memory_fix_store() -> Any:
+    from ironm_agent.memory_fixes import default_fixes
+
+    return default_fixes()
+
+
+FIXES = Depends(memory_fix_store)  # 他改删记忆的计数（§333 需求 10）；测试时换成内存版
+
+
+async def _before(store: MemoryStore, user_id: str, item_id: str) -> Any:
+    try:
+        return next((x for x in await store.items(user_id, current_only=False) if x.id == item_id), None)
+    except Exception as e:
+        _log.warning("memory lookup failed: error_type=%s", type(e).__name__)
+        return None
+
+
 @router.put("/iron/api/memory/{item_id}")
 async def edit_memory(
     item_id: str,
     body: MemoryEdit,
     user_id: str = Depends(_verify()),
     store: MemoryStore = STORE,
+    fixes: Any = FIXES,
 ) -> dict[str, Any]:
+    from ironm_agent.memory_fixes import note
+
     content = body.content.strip()
     if not content:
         raise HTTPException(422, "内容不能为空")
+    was = await _before(store, user_id, item_id)
     item = await store.edit(user_id, item_id, content)
     if item is None:
         raise HTTPException(404, "这条记忆不存在")
+    if was is not None and was.content != content:  # 他改了记忆：记一笔算记错率（只记类别和来源）
+        await note(fixes, user_id, was, "edit")
     return item_json(item)
 
 
@@ -344,10 +371,15 @@ async def confirm_memory(
 
 @router.delete("/iron/api/memory/{item_id}")
 async def delete_memory(
-    item_id: str, user_id: str = Depends(_verify()), store: MemoryStore = STORE
+    item_id: str, user_id: str = Depends(_verify()), store: MemoryStore = STORE, fixes: Any = FIXES
 ) -> dict[str, Any]:
+    from ironm_agent.memory_fixes import note
+
+    was = await _before(store, user_id, item_id)
     if not await store.delete(user_id, item_id):
         raise HTTPException(404, "这条记忆不存在")
+    if was is not None:
+        await note(fixes, user_id, was, "delete")
     return {"deleted": item_id}
 
 
@@ -362,6 +394,15 @@ async def memory_settings(
 
 
 # ---- 训练计划、训练记录与预览（spec [2026-10-23] §9）；今日简报与每周复盘（§10）----------------------
+
+
+def diet_adjust_store() -> Any:
+    from ironm_agent.diet_adjust import default_diet
+
+    return default_diet()
+
+
+DIET_ADJ = Depends(diet_adjust_store)  # 调热量卡片确认、撤销时写饮食调整（§333 需求 7）；测试时换成内存版
 
 
 def training_store() -> TrainingStore:
@@ -381,8 +422,19 @@ async def get_draft(
     return {"draft": d.json()}
 
 
+def _stale(e: StaleDraft) -> HTTPException:
+    """出卡之后计划又改过（§333 需求 3）：说清什么时候改的，页面给"仍然覆盖"（带 force 再确认一次）。"""
+    at = e.changed.astimezone()
+    return HTTPException(
+        409,
+        f"计划在 {at.month} 月 {at.day} 日 {at:%H:%M} 又改过，这张预览是按改之前的计划做的；"
+        "仍然要用它就点「仍然覆盖」，不然跟 IronM 说，让它按现在的计划重新改。",
+        headers={"X-Iron-Stale": "1"},
+    )
+
+
 async def _draft_action(
-    store: TrainingStore, user_id: str, draft_id: str, action: str
+    store: TrainingStore, user_id: str, draft_id: str, action: str, *, force: bool = False
 ) -> dict[str, Any]:
     d = await store.draft(user_id, draft_id)
     if d is None:
@@ -390,7 +442,10 @@ async def _draft_action(
     if action == "confirm":
         if d.state == "pending" and d.expired():
             raise HTTPException(410, "预览已经过期（超过 24 小时），请让教练重新生成")
-        done = await store.confirm(user_id, draft_id)
+        try:
+            done = await store.confirm(user_id, draft_id, force=force)
+        except StaleDraft as e:
+            raise _stale(e) from None
     elif action == "cancel":
         done = await store.cancel(user_id, draft_id)
     else:
@@ -439,16 +494,22 @@ def _targets_later(user_id: str, log: WorkoutLog) -> None:
 @router.post("/iron/api/drafts/{draft_id}/confirm")
 async def confirm_draft(
     draft_id: str,
+    force: bool = False,  # 计划在出卡后改过、他看了提示仍要覆盖（§333 需求 3）
     user_id: str = Depends(_verify()),
     store: TrainingStore = TRAINING,
     memory: MemoryStore = STORE,
     illness: Any = ILLNESS,
     goals: Any = GOAL,
     kitchen: Any = KITCHEN,
+    diet: Any = DIET_ADJ,
 ) -> dict[str, Any]:
     was = await store.draft(user_id, draft_id)
     if was is not None and was.kind == "diet" and not (was.state == "pending" and was.expired()):
         return await _confirm_diet(user_id, draft_id, store, kitchen)
+    if was is not None and was.kind == "kcal" and not (was.state == "pending" and was.expired()):
+        return await _confirm_kcal(user_id, draft_id, store, diet)
+    if was is not None and was.kind == "gear" and not (was.state == "pending" and was.expired()):
+        return await _confirm_gear(user_id, draft_id, store, memory)
     if was is not None and was.kind == "goal" and not (was.state == "pending" and was.expired()):
         # 改目标：确认了才写档案和目标表（§151）。这一次真把它从待确认改成已确认的才写，
         # 点两次、两个请求同时到都只写一次；写失败时已写的恢复、卡片作废，不留半截（复核 11-03）
@@ -461,11 +522,11 @@ async def confirm_draft(
             await web_more.apply_goal(user_id, done.json(), goals, store, memory)
         except Exception as e:
             _log.warning("goal apply failed: error_type=%s", type(e).__name__)
-            await store.undo(user_id, draft_id)
+            await store.undo(user_id, draft_id, reason="failed")
             raise HTTPException(503, "这次没改成，目标还是原来的；请让教练重新出一张卡片") from e
         fresh = await store.draft(user_id, draft_id)
         return {"draft": (fresh or done).json()}
-    out = await _draft_action(store, user_id, draft_id, "confirm")
+    out = await _draft_action(store, user_id, draft_id, "confirm", force=force)
     if out.get("draft", {}).get("kind") == "log":  # 记下了一次训练：后台更新训练记录得出的偏好
         refresh_later(user_id, memory, store)
         log = out["draft"].get("log") or {}
@@ -476,6 +537,65 @@ async def confirm_draft(
     plan_change_later(user_id, out.get("draft") or {})  # 按操作改的计划：记进调整经历（§45）
     coach_later(user_id, "确认方案")  # 计划或记录变了：管家重新评估（spec [2026-10-23] §23）
     return out
+
+
+async def _confirm_gear(user_id: str, draft_id: str, store: TrainingStore, memory: MemoryStore) -> dict[str, Any]:
+    """改器材的卡片（§344）：真把它从待确认改成已确认的这一次才写器材。按卡上的加减在现在的器材上重算，
+    出卡后器材页又改过也不会被盖掉；写不成时卡片退回。回给页面计划里缺器械的动作，好接着问要不要调计划。"""
+    from ironm_agent.facts import equipment, gear_kg
+    from ironm_agent.gear import changed, missing, read, record
+    from ironm_agent.latest import current as latest
+
+    done = await store.confirm(user_id, draft_id)
+    if done is None:
+        return await _draft_action(store, user_id, draft_id, "confirm")
+    g = done.content.get("gear") or {}
+    try:
+        items = await memory.items(user_id)
+        live = [x for x in latest(items) if x.status == "active"]
+        had = read(live)
+        gear, custom, kg = changed(had["gear"], had["custom"], gear_kg(live), g.get("add") or [], g.get("remove") or [])
+        old = [x for x in items if x.category == "equipment" and x.status in ("active", "pending")]
+        item, changes = record(old, g.get("place") or had["place"] or "home", gear, custom, kg,
+                               evidence=f"对话里确认的：{done.content.get('headline', '')}", origin="said")  # fmt: skip
+        await memory.apply(user_id, changes)
+        await store.amend(user_id, draft_id, {**done.content, "applied": item.id})  # 撤销时恢复用
+    except Exception as e:
+        _log.warning("gear apply failed: error_type=%s", type(e).__name__)
+        await store.undo(user_id, draft_id, reason="failed")
+        raise HTTPException(503, "这次没改成，器材还是原来的；请让 IronM 重新出一张卡片") from e
+    stored = await store.plan(user_id)
+    fresh = await store.draft(user_id, draft_id)
+    return {"draft": (fresh or done).json(), "lacking": missing(stored.plan if stored else None, equipment([item])),
+            "added": bool(g.get("add"))}  # fmt: skip
+
+
+async def _confirm_kcal(user_id: str, draft_id: str, store: TrainingStore, diet: Any) -> dict[str, Any]:
+    """调热量的卡片（§333 需求 7）：真把它从待确认改成已确认的这一次才写饮食调整；写不成时卡片退回。"""
+    from datetime import date
+
+    from ironm_agent.metrics import KcalAdjust
+
+    d = await store.draft(user_id, draft_id)
+    was = ((d.content.get("kcal") or {}).get("was") if d is not None and d.state == "pending" else None)
+    if was is not None:
+        now_ = await diet.current(user_id)
+        if (now_.kcal if now_ is not None else 0) != int(was):  # 出卡之后热量又调过：卡上的总量已经不对了
+            await store.cancel(user_id, draft_id, reason="failed")
+            raise HTTPException(409, "出这张卡之后热量目标又调过，这张作废了；请让 IronM 按现在的目标重新出")
+    done = await store.confirm(user_id, draft_id)
+    if done is None:
+        return await _draft_action(store, user_id, draft_id, "confirm")
+    k = done.content.get("kcal") or {}
+    try:
+        await diet.apply(user_id, KcalAdjust(int(k["total"]), date.today(), str(k.get("reason") or "")))
+    except Exception as e:
+        _log.warning("kcal apply failed: error_type=%s", type(e).__name__)
+        await store.undo(user_id, draft_id, reason="failed")
+        raise HTTPException(503, "这次没调成，热量目标还是原来的；请让 IronM 重新出一张卡片") from e
+    coach_later(user_id, "调热量")
+    fresh = await store.draft(user_id, draft_id)
+    return {"draft": (fresh or done).json()}
 
 
 async def _confirm_diet(user_id: str, draft_id: str, store: TrainingStore, kitchen: Any) -> dict[str, Any]:
@@ -502,7 +622,7 @@ async def _confirm_diet(user_id: str, draft_id: str, store: TrainingStore, kitch
             await apply_plan(user_id, p, kitchen, target.kcal if target else None, draft=draft_id)
     except Exception as e:
         _log.warning("diet apply failed: error_type=%s", type(e).__name__)
-        await store.undo(user_id, draft_id)
+        await store.undo(user_id, draft_id, reason="failed")
         raise HTTPException(503, "这次没换成，饮食计划还是原来的；请让 IronM 重新出一张卡片") from e
     fresh = await store.draft(user_id, draft_id)
     return {"draft": (fresh or done).json()}
@@ -527,8 +647,35 @@ async def undo_draft(
     memory: MemoryStore = STORE,
     goals: Any = GOAL,
     kitchen: Any = KITCHEN,
+    diet: Any = DIET_ADJ,
 ) -> dict[str, Any]:
     d = await store.draft(user_id, draft_id)
+    if d is not None and d.kind == "kcal" and d.state == "confirmed":  # 调热量：只撤得了还是这一次的（§333 需求 7）
+        k = d.content.get("kcal") or {}
+        now = await diet.current(user_id)
+        # 现在生效的那条要正是这张卡写的：数、原因、日期都对上（只比数时，后来又调回同一个数会撤错，12-02 审查）
+        mine = (now is not None and now.kcal == int(k.get("total") or 0) and now.reason == str(k.get("reason") or "")
+                and d.decided is not None and now.since == d.decided.astimezone().date())  # fmt: skip
+        if not mine:
+            raise HTTPException(409, "之后又调过热量，不能撤销这一次")
+        # 先改卡片（加锁，只有一个请求能改成），改成了的那个再撤调整：同时点两次不会多撤一层
+        if await store.undo(user_id, draft_id) is None:
+            return await _draft_action(store, user_id, draft_id, "undo")  # 已经撤过：照旧回状态，不再撤调整
+        await diet.undo(user_id)
+        coach_later(user_id, "撤销调热量")
+        fresh = await store.draft(user_id, draft_id)
+        return {"draft": (fresh or d).json()}
+    if d is not None and d.kind == "gear" and d.state == "confirmed":  # 改器材：恢复成改之前那份（§344）
+        from ironm_agent.gear import undo_changes
+
+        back = undo_changes(await memory.items(user_id, current_only=False), str(d.content.get("applied") or ""))
+        if back is None:
+            raise HTTPException(409, "之后又改过器材，不能撤销这一次")
+        if await store.undo(user_id, draft_id) is None:  # 先改卡片（加锁），改成了的那个再恢复器材：点两次不会多撤
+            return await _draft_action(store, user_id, draft_id, "undo")
+        await memory.apply(user_id, back)
+        fresh = await store.draft(user_id, draft_id)
+        return {"draft": (fresh or d).json()}
     if d is not None and d.kind == "diet" and d.state == "confirmed":  # 换饮食方案：放回换之前的计划（§190）
         from ironm_agent.web_diet_library import restore_plan
 
@@ -546,6 +693,8 @@ async def undo_draft(
         return out
     out = await _draft_action(store, user_id, draft_id, "undo")
     plan_change_later(user_id, out.get("draft") or {}, undone=True)
+    if out.get("draft", {}).get("kind") == "log":  # 撤销了一次训练：训练记录得出的偏好跟着重算（§333 需求 9）
+        refresh_later(user_id, memory, store)
     coach_later(user_id, "撤销方案")
     return out
 
@@ -630,9 +779,11 @@ async def delete_workout(
     user_id: str = Depends(_verify()),
     store: TrainingStore = TRAINING,
     photos: Any = PHOTOS,
+    memory: MemoryStore = STORE,
 ) -> dict[str, Any]:
     if not await store.delete_workout(user_id, workout_id):
         raise HTTPException(404, "这条记录不存在")
+    refresh_later(user_id, memory, store)  # 删了一次训练：训练记录得出的偏好跟着重算（§333 需求 9）
     try:  # 打卡照片跟着记录一起删（§117）
         await photos.drop(user_id, workout_id)
     except Exception as e:

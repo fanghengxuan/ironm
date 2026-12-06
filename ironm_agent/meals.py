@@ -137,6 +137,7 @@ class Meal(BaseModel):
     note: str = Field(default="", max_length=120)
     said: str = Field(default="", max_length=120)  # 用户的描述
     at: str = Field(default="", pattern=r"^$|^([01]\d|2[0-3]):[0-5]\d$")  # 几点吃的（§247），以前的记录没有
+    via: str = Field(default="", max_length=8)  # 怎么记的：照片、页面、对话、推荐、食谱（§336 需求 9），以前的记录没有
 
 
 def meal_image(meal: Meal) -> dict[str, Any] | None:
@@ -473,10 +474,19 @@ def totals(meals: Sequence[StoredMeal]) -> Macros:
     )
 
 
-def day_bill(meals: Sequence[StoredMeal], kcal: float | None, protein: float | None) -> str:
-    """今天的饮食账单一行（§187，和首页饮食账单同一份）：各餐、合计、目标、还能吃多少。"""
+# 过了这个钟点还没记的正餐写明没记（§332 需求 6，经验）：没记不等于没吃，这时不算还能吃多少
+MEAL_LATE = {"早餐": 10, "午餐": 14, "晚餐": 21}
+
+
+def day_bill(
+    meals: Sequence[StoredMeal], kcal: float | None, protein: float | None, now: datetime | None = None
+) -> str:
+    """今天的饮食账单一行（§187，和首页饮食账单同一份）：各餐、合计、目标、还能吃多少。
+    now：现在几点（今天的账单才给）；过了饭点没记的正餐写明没记，不再按已记的算还能吃多少、还差多少。"""
     order = {k: i for i, k in enumerate(MEAL_KINDS)}
     got = totals(meals)
+    kinds = {m.meal.kind for m in meals}
+    late = [k for k, hour in MEAL_LATE.items() if now is not None and now.hour >= hour and k not in kinds]
     if meals:
         each = "、".join(f"{m.meal.kind}{m.meal.name}约 {round(m.meal.macros.kcal)} 千卡"
                          for m in sorted(meals, key=lambda m: (order.get(m.meal.kind, 99), m.created)))  # fmt: skip
@@ -484,12 +494,14 @@ def day_bill(meals: Sequence[StoredMeal], kcal: float | None, protein: float | N
                  f"合计约 {round(got.kcal)} 千卡、蛋白质 {round(got.protein_g)} 克"]  # fmt: skip
     else:
         parts = ["今天还没记饮食"]
+    if late:
+        parts.append(f"{'、'.join(late)}还没记（没记不等于没吃）")
     if kcal:
         left = max(0, round(kcal - got.kcal))
-        parts.append(f"热量目标约 {round(kcal)} 千卡，还能吃约 {left} 千卡")
+        parts.append(f"热量目标约 {round(kcal)} 千卡" + ("" if late else f"，还能吃约 {left} 千卡"))
     if protein:
         short = max(0, round(protein - got.protein_g))
-        parts.append(f"蛋白质目标约 {round(protein)} 克，还差约 {short} 克")
+        parts.append(f"蛋白质目标约 {round(protein)} 克" + ("" if late else f"，还差约 {short} 克"))
     return "；".join(parts)
 
 
@@ -683,7 +695,9 @@ def default_meals() -> MealStore:
 def history_lines(meals: Sequence[StoredMeal], today: date, days: int, kcal: float | None = None,
                   protein: float | None = None) -> str:
     """查往日饮食（§261）：最近 days 天（不含今天，今天的在档案里）每天记了哪几顿、各是什么、合计和目标比；
-    没记的那天写没记，不当成没吃。"""
+    没记的那天写没记，不当成没吃；记了不到 MIN_MEALS 餐的标记录不全、不和目标比（§332 需求 6）。"""
+    from ironm_agent.diet_adjust import MIN_MEALS
+
     order = {k: i for i, k in enumerate(MEAL_KINDS)}
     by: dict[date, list[StoredMeal]] = {}
     for m in meals:
@@ -699,8 +713,10 @@ def history_lines(meals: Sequence[StoredMeal], today: date, days: int, kcal: flo
             lines.append(f"{d.month}月{d.day}日：没记")
             continue
         t = totals(got)
-        each = "；".join(f"{m.meal.kind}{m.meal.name}约 {round(m.meal.macros.kcal)} 千卡" for m in got)
-        vs = f"，目标约 {round(kcal)}" if kcal else ""
+        each = "；".join(f"{m.meal.kind}{m.meal.name}约 {round(m.meal.macros.kcal)} 千卡" + ("（照片估的）" if m.meal.via == "照片" else "")
+                         for m in got)  # 怎么记的（§336 需求 9）：照片估的误差大  # fmt: skip
+        part = len(got) < MIN_MEALS  # 和按记录估消耗数法一样：记了几条（diet_adjust.by_day）
+        vs = "；只记了一部分，记录不全，不和目标比" if part else f"，目标约 {round(kcal)}" if kcal else ""
         lines.append(f"{d.month}月{d.day}日：{each}；合计约 {round(t.kcal)} 千卡、蛋白质 {round(t.protein_g)} 克{vs}")
     return "\n".join(lines) + ("" if protein is None else f"\n（蛋白质目标约 {round(protein)} 克）")
 

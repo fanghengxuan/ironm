@@ -22,7 +22,7 @@ from datetime import date, datetime, timedelta
 from typing import Any
 
 from ironm_agent.memory_extract import norm
-from ironm_agent.memory_store import CATEGORIES, Item, absolute
+from ironm_agent.memory_store import CATEGORIES, Item, absolute, happened
 from ironm_agent.memory_view import ADVICE_KEEP, EVENT_DAYS, fading, in_effect, trim
 
 PROFILE: tuple[str, ...] = (
@@ -68,6 +68,12 @@ def said(x: Item) -> str:
     return absolute(x.content, _day(x))
 
 
+def since_text(x: Item) -> str:
+    """补说的以前的事是哪天发生、开始的（§286），写在括号里给模型看；没记就是空的。"""
+    d = happened(x)
+    return f"{_md(d)}起，" if d is not None else ""
+
+
 def event_end(x: Item) -> date:
     """近况到哪天为止：写了就照写，没写按说的那天起 7 天。"""
     return x.until or _day(x) + timedelta(days=EVENT_DAYS)  # 和 memory_view.expired 一致
@@ -95,14 +101,16 @@ class Layers:
         ]
         if self.asks:
             parts.append(
-                "该问的、到期的跟进（由你决定这一轮提不提：一次最多提一件；他在问急事、说身体不适时不提；"
+                "该问的、到期的跟进（一次最多提一件；他在问急事、说身体不适时不提。到期的跟进是答应过他的事（他要的提醒、你说过要问的），"
+                "其余时候都要提，打招呼时也用一句话带上（\"上周说好问问你，膝盖还疼吗\"）；"
                 "这一轮回答要用到其中说的推测的、很久没确认的那条（比如按那份器械排训练），就照它答完在最后加一句问还是不是这样；"
                 "提了或他答了，用编号标为已解决）：\n" + "\n".join(self.asks)
             )
         if self.stale:
             parts.append(
-                "很久没确认的记忆（括号里是上次确认的日期；问不问、什么时候问由你定，"
-                "他说还是这样就 confirm、变了就 update、好了就 resolve）：\n" + "\n".join(self.stale)
+                "很久没确认的记忆（括号里是上次确认的日期。这一轮回答要按其中某条来——按那份器械排训练、按那个时间排、"
+                "按那个水平定重量——就照它答完在最后顺带问一句现在还是不是这样，一次只问一件；用不到、他在问急事或说身体不适时不问。"
+                "他说还是这样就 confirm、变了就 update、好了就 resolve；§319）：\n" + "\n".join(self.stale)
             )
         if summaries:
             parts.append(
@@ -159,7 +167,7 @@ def layers(items: Sequence[Item], today: date) -> Layers:
             else ""
         )  # §157
         out.profile.append(f"{h}｜{CATEGORIES[x.category]}{state}：{said(x)}{mark}"
-                           f"（{_md(x.updated.astimezone().date())}，{src}{stale}）")  # fmt: skip
+                           f"（{since_text(x)}{_md(x.updated.astimezone().date())}，{src}{stale}）")  # fmt: skip
         if x.status == "pending":
             guesses.append(f"{h}｜推测他「{said(x)}」，还没确认：合适时问一句对不对（对就 confirm {h}，不对就 resolve {h}）")
 
@@ -167,7 +175,7 @@ def layers(items: Sequence[Item], today: date) -> Layers:
         end = event_end(x)
         if end >= today:
             until = f"，到{_md(end)}" if x.until else ""
-            out.episodes.append(f"{handle(x)}｜{said(x)}（{_md(_day(x))}说的{until}）")
+            out.episodes.append(f"{handle(x)}｜{said(x)}（{since_text(x)}{_md(_day(x))}说的{until}）")
         elif (today - end).days <= ASK_GRACE:
             out.asks.append(
                 f"{handle(x)}｜「{said(x)}」说到{_md(end)}为止，没听他说结束：可以问一句是不是结束了"
@@ -249,6 +257,7 @@ def search(
         "superseded": "（已被更新）",
     }
     return "\n".join(f"{_md(_day(x))}｜{CATEGORIES[x.category]}：{said(x)}{until(x)}{state.get(x.status, '')}"
+                     + (f"（{since_text(x).rstrip('，')}）" if happened(x) else "")
                      for x in hits[:limit])  # fmt: skip
 
 

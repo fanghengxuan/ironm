@@ -41,6 +41,8 @@ type Kind = Literal[
     "illness",
     "event",
     "thin",
+    "sleep_streak",
+    "intake",
 ]
 
 WEEK = 7
@@ -230,6 +232,22 @@ def _change(points: Sequence[Point], today: date, unit: str, places: int, *, pct
     return out + f"，{usual_name or f'之前 {len(before)} 天'}平均 {_f(was, places)}{unit}，{word}"
 
 
+SHORT_NIGHT = 6.0  # 一晚不到这么多小时算短睡（经验；成年人建议 7 小时以上〔K07〕）
+SHORT_STREAK = 3  # 连着几晚才说
+
+
+def _short_nights(points: Sequence[Point], today: date) -> int:
+    """到昨晚（或今天记的那晚）为止，连着几晚不到 SHORT_NIGHT 小时；中间缺记录就断开。"""
+    by = dict(points)
+    n, d = 0, today
+    if d not in by:
+        d -= timedelta(days=1)
+    while d in by and by[d] < SHORT_NIGHT:
+        n += 1
+        d -= timedelta(days=1)
+    return n
+
+
 def observations(
     readings: Readings,
     profile: Profile,
@@ -260,6 +278,9 @@ def observations(
     )
     if seen:
         out.append(Observation("steps", "步数", seen, ("K21",), "最近 4 周的步数记录"))
+    if (streak := _short_nights(readings.sleep_hours, today)) >= SHORT_STREAK:  # 连着几晚短睡（§336 需求 11）
+        out.append(Observation("sleep_streak", "睡眠", f"最近连着 {streak} 晚不到 {_f(SHORT_NIGHT)} 小时", ("K07",),
+                               "最近几晚的睡眠记录"))  # fmt: skip
     trend = weight_trend(readings.weight, today)
     if trend.ok and trend.value is not None and readings.weight:
         rate = _rate(trend, max(readings.weight)[1], profile.goal)

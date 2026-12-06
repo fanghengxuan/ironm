@@ -8,7 +8,7 @@ from datetime import date, timedelta
 from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from ironm_agent.exercises import Equipment
 from ironm_agent.memory_store import MemoryStore
@@ -135,8 +135,8 @@ async def edit_plan(
 
     new = annotate_plan(got.plan, Context(injuries=tuple(injured)))
     draft = await store.add_draft(
-        user_id, "plan", plan_content(new, "；".join([*got.lines, *got.notes]))
-    )
+        user_id, "plan", plan_content(new, "；".join([*got.lines, *got.notes])), source="page"
+    )  # 页面上自己改的：建卡即确认，来源记成 page，不算进对话卡片的确认率（§333 需求 1）
     done = await _draft_action(store, user_id, draft.id, "confirm")
     if body.day == today.isoweekday() and (old := await today_edits(days, user_id, today)):
         s = new.session_on(
@@ -161,12 +161,35 @@ async def reset_today(user_id: str = Depends(_verify()), days: Any = DAY) -> dic
 # ---- 场所与器材（spec [2026-10-23] §107）-------------------------------------------------------
 
 
+class IntentIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    kind: Literal["plan"]
+
+
+@router.post("/iron/api/chat/intent")
+async def chat_intent(body: IntentIn, user_id: str = Depends(_verify())) -> dict[str, Any]:
+    """点了要改、排计划的按钮（§342）：紧接着的那一轮先装排计划规程，没出卡片提醒一次。"""
+    from ironm_agent.chat_intent import put
+
+    put(user_id, body.kind)
+    return {"ok": True}
+
+
 class GearIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     place: Literal["gym", "home", "both"]
     gear: list[Equipment] = Field(default_factory=list, max_length=8)  # 家里有的；空 = 只有自重
     custom: list[str] = Field(default_factory=list, max_length=8)  # 自己加的器材（§107 补充）
+    max_kg: dict[Literal["哑铃", "壶铃", "杠铃"], float] = Field(default_factory=dict)  # 最重几公斤，选填（§327）
+
+    @field_validator("max_kg")
+    @classmethod
+    def _kg(cls, v: dict[str, float]) -> dict[str, float]:
+        if any(not 0.5 <= x <= 300 for x in v.values()):
+            raise ValueError("最重几公斤写 0.5 到 300")
+        return v
 
 
 @router.get("/iron/api/gear")
@@ -187,22 +210,14 @@ async def put_gear(
 ) -> dict[str, Any]:
     """存成一条"器械与场地"记忆，之前的标成被取代（对话里记的也一样）；回给他计划里要用没有的器械的动作。"""
     from ironm_agent.facts import equipment
-    from ironm_agent.gear import FORM, clean_custom, custom_ok, missing, read, sentence
-    from ironm_agent.memory_store import Change, Item, new_id, now
+    from ironm_agent.gear import custom_ok, missing, read, record
 
     if why := next((w for w in map(custom_ok, body.custom) if w), ""):
         raise HTTPException(422, why)
     old = [x for x in await memory.items(user_id) if x.category == "equipment"
            and x.status in ("active", "pending")]  # 取代所有还生效的器械记录（补充的那几句也算，§150）  # fmt: skip
-    custom = clean_custom(body.custom) if body.place != "gym" else []
-    text = sentence(body.place, body.gear, custom)
-    data = {"place": body.place, "gear": [g for g in body.gear if g != "自重"], "custom": custom}  # §150
-    t = now()
-    item = Item(id=new_id(), category="equipment", content=text, evidence=FORM,
-                origin="edited", status="active", created=t, updated=t,
-                supersedes=old[-1].id if old else None, data=data, key="equipment")  # fmt: skip
-    await memory.apply(user_id, [*(Change(kind="status", id=x.id, status="superseded") for x in old),
-                                 Change(kind="insert", item=item)])  # fmt: skip
+    item, changes = record(old, body.place, body.gear, body.custom, {str(k): v for k, v in body.max_kg.items()})
+    await memory.apply(user_id, changes)
     stored = await store.plan(user_id)
     lacking = missing(stored.plan if stored else None, equipment([item]))
     _log.info("gear saved: place=%s gear=%d lacking=%d", body.place, len(body.gear), len(lacking))
@@ -218,6 +233,28 @@ INTAKE_PARTS: dict[str, str] = {  # 建档的七个部位 → 关节编码；名
 }  # fmt: skip
 
 
+# 建档的两屏安全题（§324）：前五样按代码存成特殊情况（和对话里说的是同一份）；全部写进"安全问题"那一条
+CONDITIONS: dict[str, str] = {
+    "cardiac": "心脏病", "hypertension": "高血压", "diabetes": "糖尿病", "kidney": "肾病", "medication": "在吃药",
+    "pregnancy": "怀孕或产后一年内", "surgery": "近期做过手术",
+}  # fmt: skip
+SPECIAL_TEXT = {"cardiac": "有心脏病", "hypertension": "有高血压", "diabetes": "有糖尿病",
+                "pregnancy": "怀孕或产后一年内", "surgery": "近期做过手术"}  # fmt: skip
+SYMPTOMS: dict[str, str] = {
+    "chest": "胸口发紧或疼", "breath": "稍微动一下就喘", "dizzy": "头晕或晕倒过", "palpitation": "心慌",
+    "doctor": "医生说过不宜运动",
+}  # fmt: skip
+
+
+def screening_text(answered: list[str], conditions: list[str], symptoms: list[str]) -> str:
+    """安全问题那一条的说法：答了什么就写什么，都没有也写；跳过的那屏写明没答（管家按轮次补问）。"""
+    a = ("、".join(CONDITIONS[c] for c in conditions) or "没有心脏病、高血压、糖尿病、肾病，不在吃药，没有孕产和近期手术"
+         if "conditions" in answered else "病和用药没答")  # fmt: skip
+    b = ("、".join(SYMPTOMS[c] for c in symptoms) or "没有胸口发紧、气喘、头晕晕倒、心慌，医生没说过不宜运动"
+         if "symptoms" in answered else "症状没答")  # fmt: skip
+    return f"安全问题（建档时答的）：{a}；{b}"
+
+
 class IntakeIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -226,6 +263,11 @@ class IntakeIn(BaseModel):
     minutes: Literal[30, 45, 60, 90] | None = None
     injuries: list[str] = Field(default_factory=list, max_length=7)
     note: str = Field(default="", max_length=30)
+    answered: list[Literal["conditions", "symptoms"]] = Field(default_factory=list, max_length=2)  # 答了哪屏安全题（§324）
+    conditions: list[Literal["cardiac", "hypertension", "diabetes", "kidney", "medication", "pregnancy",
+                             "surgery"]] = Field(default_factory=list, max_length=7)  # fmt: skip
+    symptoms: list[Literal["chest", "breath", "dizzy", "palpitation", "doctor"]] = Field(default_factory=list,
+                                                                                        max_length=5)  # fmt: skip
 
 
 @router.put("/iron/api/intake")
@@ -234,7 +276,7 @@ async def put_intake(
 ) -> dict[str, Any]:
     """没答的不写；答了的各写一条（来源"你改过的"、原话标"档案里填的"），同一件事之前的标成被取代。"""
     from ironm_agent.facts import INJURY, derive, derive_schedule, key_of, side_in
-    from ironm_agent.gear import FORM
+    from ironm_agent.gear import FORM, SCREENING
     from ironm_agent.memory_store import Change, Item, new_id, now
     from ironm_agent.protools.builder import LEVEL_NAMES
 
@@ -243,6 +285,8 @@ async def put_intake(
     note = " ".join(body.note.split())
     if note and not body.injuries:
         raise HTTPException(422, "先选哪里有伤病，再补一句")
+    if (body.conditions and "conditions" not in body.answered) or (body.symptoms and "symptoms" not in body.answered):
+        raise HTTPException(422, "安全问题答了才能存")
     items = [x for x in await memory.items(user_id) if x.status in ("active", "pending")]
     t, changes, wrote = now(), [], []
 
@@ -274,6 +318,15 @@ async def put_intake(
             data.pop("side", None)
         key = key_of(INJURY, data)
         put(INJURY, text, data, key, [x for x in items if x.category == INJURY and x.key == key])
+    if body.answered:  # 安全题（§324）：特殊情况按代码各一条，再加一条"安全问题"写明答了什么
+        for code in dict.fromkeys(c for c in body.conditions if c in SPECIAL_TEXT):
+            k = f"special:{code}"
+            put("special", SPECIAL_TEXT[code], {"codes": [code]}, k,
+                [x for x in items if x.category == "special" and x.key == k])
+        answered = list(dict.fromkeys(body.answered))
+        conditions, symptoms = list(dict.fromkeys(body.conditions)), list(dict.fromkeys(body.symptoms))
+        put("special", screening_text(answered, conditions, symptoms), {"answered": answered, "conditions": conditions,
+            "symptoms": symptoms}, SCREENING, [x for x in items if x.key == SCREENING])  # fmt: skip
     if changes:
         await memory.apply(user_id, changes)
     _log.info("intake saved: %s", ",".join(wrote) or "-")

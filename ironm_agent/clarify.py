@@ -9,6 +9,7 @@ import re
 from collections.abc import Sequence
 from datetime import date, timedelta
 
+from ironm_agent.gear import SCREENING
 from ironm_agent.memory_store import Item
 from ironm_agent.memory_view import EVENT_DAYS, Recall
 from ironm_agent.metrics import GOALS, Profile
@@ -102,7 +103,7 @@ def conditions(
         out.append(f"①目标：{_said(goals)}")
     elif profile.goal:
         out.append(
-            f"①目标：档案里写的是{GOALS[profile.goal]}，有具体的数和日期吗（比如几月前减到多少公斤）？"
+            f"①目标：你建档时选的是{GOALS[profile.goal]}，有具体的数和日期吗（比如几月前减到多少公斤）？"
         )
     else:
         out.append("①目标：主要想增肌、减脂，还是提升体能？有具体的数和日期更好。")
@@ -125,7 +126,8 @@ def conditions(
         out.append(f"④时间：{plan_line}")
     else:
         out.append("④时间：一周能练几天、每次大概多久、哪几天有空？")
-    hurts = of("injury") + of("special")  # 孕期、高血压这类特殊情况也在这一项确认（§148）
+    # 孕期、高血压这类特殊情况也在这一项确认（§148）；建档的"安全问题"那条不列（§324）
+    hurts = of("injury") + [x for x in of("special") if x.key != SCREENING]
     if hurts:
         out.append(f"⑤伤病：{_said(hurts)}，现在怎么样？")
     else:

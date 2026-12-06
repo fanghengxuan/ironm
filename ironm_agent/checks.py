@@ -16,15 +16,15 @@ import re
 from collections.abc import Callable, Mapping, Sequence
 
 from ironm_agent.kb import Entry
-from ironm_agent.numbers import traced, written_numbers
+from ironm_agent.numbers import cn_digits, conversions, traced, written_numbers
 
 EXPERIENCE = "〔经验〕"
 KB_REF = re.compile(r"〔(K\d{2,4})〕")
 CALC_REF = re.compile(r"〔(C\d{1,3})〕")
-ANY_REF = re.compile(r"〔(?:K\d{2,4}|C\d{1,3}|经验)〕")
+ANY_REF = re.compile(r"〔(?:K\d{2,4}|C\d{1,3}|经验|估)〕")  # 〔估〕：明说是估计的（§293）
 _STATEMENT = re.compile(r"<statement>.*?</statement>", re.S)
 # 句子的结尾：句号、问号、叹号、分号、换行；紧跟在结尾后面的出处标记仍属于前一句
-_SENTENCE = re.compile(r"[^。！？；\n]*(?:[。！？；\n]|$)(?:[ \t]*〔(?:K\d{2,4}|C\d{1,3}|经验)〕)*")
+_SENTENCE = re.compile(r"[^。！？；\n]*(?:[。！？；\n]|$)(?:[ \t]*〔(?:K\d{2,4}|C\d{1,3}|经验|估)〕)*")
 _END = re.compile(r"([。！？；]?)(\s*)$")
 
 
@@ -44,9 +44,14 @@ def _energy(text: str) -> list[float]:
     return [float(x) for m in _ENERGY.finditer(ANY_REF.sub("", text)) for x in m.groups() if x]
 
 
-def _derived(loose: Sequence[float], known: Sequence[float]) -> list[float]:
-    """对不上的数里，能由这句里已经对上的数算出来的（两个数之差、之和，或全部相加）不算对不上（§256）。"""
-    if len(known) < 2:
+# 这句话在比较或合计时，才认"由这句里对上的数算出来的"差、和（§336 需求 3：以前不看句子，宽规则漏了算错的）
+_COMPARE = re.compile(r"多|少|差|涨|降|升|增|减|比|共|合计|加起来|总|剩|还能|还差|超|低于|高于|掉|累计|快|慢")
+
+
+def _derived(loose: Sequence[float], known: Sequence[float], sentence: str | None = None) -> list[float]:
+    """对不上的数里，能由这句里已经对上的数算出来的（两个数之差、之和，或全部相加）不算对不上（§256）。
+    给了 sentence 时，这句里要有比较、合计的说法才认。"""
+    if len(known) < 2 or (sentence is not None and not _COMPARE.search(sentence)):
         return list(loose)
     total = sum(known)
     return [v for v in loose if not (traced(v, [total]) or traced(v, [], data=known))]
@@ -65,12 +70,15 @@ def _statement_problems(seg_text: str, cites: Sequence[str], *, support: Mapping
     refs = [r for r in KB_REF.findall(seg_text) if r in entries]
     data = [v for c in cites for v in support[c]] + _calc_numbers(seg_text, calcs)
     coefs = [v for r in refs for v in written_numbers(entries[r].as_evidence())]
-    loose = [
-        v
-        for v in written_numbers(ANY_REF.sub("", seg_text))
-        if not traced(v, own, data=data, coefs=coefs)
-    ]
+    plain = cn_digits(ANY_REF.sub("", seg_text))  # 数据句里的中文数字也核（§336 需求 7）
+    loose = [v for v in written_numbers(plain) if not traced(v, own, data=data, coefs=coefs, conv=conversions(plain, v))]
     return [f"带数据编号的句子里，这些数字在所引的数据行里找不到：{_shown(loose)}"] if loose else []
+
+
+def _menu_items(sentence: str) -> bool:
+    from ironm_agent.protools.chain_menu import mentioned
+
+    return bool(mentioned(sentence))
 
 
 def _sentence_problems(
@@ -82,15 +90,19 @@ def _sentence_problems(
     experience: Sequence[float] | None = None,
     rows: bool = True,
 ) -> list[str]:
-    if EXPERIENCE in sentence:
-        # 专业 Agent 凭经验说的：不核对数字（experience 为 None），热量除外——热量要照菜单、食物库或计算（§256）；
+    if EXPERIENCE in sentence or "〔估〕" in sentence:  # 估计的和经验句一样只看热量（明说是估的热量不要出处，§256、§293）
+        # 专业 Agent 凭经验说的：不核对数字（experience 为 None），热量除外——要照菜单、食物库或计算（§256）；明说是估计的除外（§292）；
         # 管家整合时：经验句里的数字必须来自某位专业 Agent 的意见，整合不能自己加数字
         if experience is None:  # 明说是估的（看照片估）照旧算经验；这一轮查到、算出的热量里有这个数的也算对得上
             given = [*own, *(v for c in calcs.values() for v in written_numbers(c)),
                      *(v for e in entries.values() for v in written_numbers(e.as_evidence()))]  # fmt: skip
-            kcal = [] if "估" in sentence else [v for v in _energy(sentence) if not traced(v, given)]
-            return ([f"「{sentence.strip()[:30]}…」里的热量 {_shown(kcal)} 千卡没有出处：热量照菜单、食物库或计算写，"
-                     "句末标对应的〔C编号〕；查不到就不报数"] if kcal else [])  # fmt: skip
+            # 带"估"字的不核热量，但菜单库里查得到的餐品不能估（§332 需求 13，和〔估〕的规矩一致，marks.estimate）
+            guessed = "估" in sentence and not _menu_items(sentence)
+            kcal = [] if guessed else [v for v in _energy(sentence) if not traced(v, given)]
+            # 建议的范围、上限（一顿多少）不是查得到的数：照实写成估计的就行，由模型说明、代码不猜（§292）
+            return ([f"「{sentence.strip()[:30]}…」里的热量 {_shown(kcal)} 千卡没有出处：具体食物、具体一餐的热量照菜单、食物库或计算写，"
+                     "句末标对应的〔C编号〕，查不到就不报数；建议的范围、上限不是查来的，照实写成估计的"
+                     "（如「一顿估计 600–700 千卡」）"] if kcal else [])  # fmt: skip
         loose = [
             v
             for v in written_numbers(ANY_REF.sub("", sentence))
@@ -104,8 +116,11 @@ def _sentence_problems(
     refs = [r for r in KB_REF.findall(sentence) if r in entries]
     pool = [v for r in refs for v in written_numbers(entries[r].as_evidence())] + own
     pool += _calc_numbers(sentence, calcs)
-    written = written_numbers(ANY_REF.sub("", sentence))
-    loose = _derived([v for v in written if not traced(v, pool)], [v for v in written if traced(v, pool)])
+    plain = ANY_REF.sub("", sentence)
+    written = written_numbers(plain)
+    ok = [traced(v, pool, conv=conversions(plain, v)) for v in written]
+    loose = _derived([v for v, y in zip(written, ok, strict=True) if not y],
+                     [v for v, y in zip(written, ok, strict=True) if y], sentence)  # fmt: skip
     if not loose:
         return []
     where = (
@@ -236,6 +251,10 @@ def repair(
 
     body = _STATEMENT.sub(hold, text)
     body = re.sub(r"</?statement>|<cite>.*?</cite>", "", body)  # 不成对的残余标记
+    # 说他本人情况的数（"你最重 20 公斤""你体重 70"）哪都对不上：不改标经验说出去，删掉那一小段（§288）
+    # 他的情况只能出自他说的（含记忆里的数）、他的档案和计算、他的健康数据；资料里的数说的不是他
+    known = _units(question).union(*(_units(c) for c in calcs.values()))
+    rows = [v for vals in support.values() for v in vals]
     out = []
     for sentence in _SENTENCE.findall(body):
         if not sentence.strip():
@@ -258,6 +277,11 @@ def repair(
                 if left is not None:
                     out.append(left)
                 continue
+            if experience is None and his_unknown(labeled, known, rows):
+                left = trim(labeled, lambda part: not his_unknown(part, known, rows))
+                if left is not None:
+                    out.append(left)
+                continue
             out.append(labeled)
         else:
             out.append(sentence)
@@ -265,6 +289,27 @@ def repair(
     for i, whole in enumerate(kept):
         repaired = repaired.replace(_tag(i), whole, 1)
     return repaired.strip()
+
+
+# 说的是他本人的情况（他有什么、他是多少），不是叫他怎么做（"你先做 3 组"）：这种句子里的数要对得上（§288）
+_HIS_FACT = re.compile(
+    r"你(?:的|家里?|有|最重|最轻|体重|身高|腰围|体脂|已经练了|练了|之前|以前|上次|平时)|您(?:的|家)"
+)
+
+
+def his_unknown(text: str, known: set[tuple[float, str]], free: Sequence[float] = ()) -> bool:
+    """有一小段（逗号隔开）说的是他本人的情况，这一小段里有哪都对不上的数（§288）。
+    按小段看：同一句后面给的建议数（"每天吃 120 克"）不算他的情况。数连同单位要对得上（"20 公斤"不能
+    对上档案里不相干的"20"）；known 是带单位的已知数，free 是不带单位也算的（健康数据行）。"""
+    for part in _CLAUSE.findall(ANY_REF.sub("", text)):
+        if not part or not _HIS_FACT.search(part):
+            continue
+        for v, u in _units(part):
+            # 两边都写了单位才比单位；有一边没写（"体重 70"）只比数；数的比法和别处一样（容许约数）
+            pool = [k for k, ku in known if ku == u or not ku or not u] + list(free)
+            if not traced(v, pool):
+                return True
+    return False
 
 
 _CLAUSE = re.compile(r"[^，,、：:]*[，,、：:]?")
@@ -297,10 +342,13 @@ _UNIT = re.compile(
     r"(\d+(?:\.\d+)?)\s*(?:[–\-~～至到]\s*(\d+(?:\.\d+)?)\s*)?([%％℃°]|[μµ]?[a-zA-Z]{1,4}|[\u4e00-\u9fff]{1,2})?"
 )
 # 数后面跟的这些才算单位（§274）：别的字（"520 比参考"的"比参"）不算，那个数按没单位对
-UNIT_WORDS = frozenset(
-    "千卡 大卡 卡 克 毫克 千克 公斤 斤 次 组 分钟 分 秒 小时 天 周 个月 月 年 岁 厘米 米 公里 步 毫升 升 杯 份 个 块 片 勺 碗 "
-    "倍 度 次/分 毫米 毫摩 微摩 单位 粒 支 瓶 盒 层 节 圈 轮 下 口".split()
-)
+UNIT_WORDS = frozenset([
+    "千卡", "大卡", "卡", "克", "毫克", "千克", "公斤", "斤", "次", "组",
+    "分钟", "分", "秒", "小时", "天", "周", "个月", "月", "年", "岁",
+    "厘米", "米", "公里", "步", "毫升", "升", "杯", "份", "个", "块",
+    "片", "勺", "碗", "倍", "度", "次/分", "毫米", "毫摩", "微摩", "单位",
+    "粒", "支", "瓶", "盒", "层", "节", "圈", "轮", "下", "口",
+])
 
 
 def _unit_of(raw: str) -> str:
@@ -336,6 +384,9 @@ def _closest(sentence: str, ids: Sequence[str], calcs: Mapping[str, str]) -> str
     top = max(near.values())
     tied = [c for c in ids if near[c] == top]
     if len(tied) > 1 and _energy(sentence):
+        # 几份是同一类结果（几次查菜单都给了"合计 680 千卡"）：说的是同一个官方数，标最近那份（§291）
+        if len({calcs[c].split("：", 1)[0] for c in tied}) == 1:
+            return max(tied, key=lambda c: int(c[1:]) if c[1:].isdigit() else -1)
         return None
     return min(tied, key=lambda c: len(calcs[c]))
 
@@ -550,12 +601,14 @@ def merge_echoes(text: str) -> str:
 
 
 # 其他内部编号（记忆条目〔m20〕、数据行〔r3〕等）也不给用户看
-_ANY_MARK = re.compile(r"〔[^〔〕\n]{1,12}〕")
+_ANY_MARK = re.compile(r"〔[^〔〕\n]{1,80}〕")  # 算式、估计的依据也去掉（§293）
+# 模型偶尔把括号写错一半（12-01 F17"〔C6】"）：只认代码自己的编号格式，正常文字里的【】不动（§309）
+_BROKEN_MARK = re.compile(r"[〔【\[](?:K\d{2,4}|C\d{1,3}|D\d{1,3}|r\d{1,4}|m\d{1,5}|经验|估)[〕】\]]")
 
 
 def plain(text: str) -> str:
     """给用户看的正文：去掉出处标记、内部编号和数据引用的标签，只留话本身。"""
-    out = _STATEMENT_TAG.sub("", _CITE.sub("", _ANY_MARK.sub("", ANY_REF.sub("", text))))
+    out = _STATEMENT_TAG.sub("", _CITE.sub("", _ANY_MARK.sub("", ANY_REF.sub("", _BROKEN_MARK.sub("", text)))))
     out = _SPACE_BEFORE_PUNCT.sub(r"\1", out).replace("（）", "").replace("()", "")
     return _LOOSE_PUNCT.sub(lambda m: m.group(1) or m.group(2) or m.group(3), out).strip()
 
@@ -591,3 +644,103 @@ def loose_kinds(
         for v in loose:
             out["given" if traced(v, given) else "derived" if not _derived([v], known) else "none"] += 1
     return dict(out)
+
+
+def loose_sources(
+    text: str,
+    *,
+    entries: Mapping[str, Entry],
+    calcs: Mapping[str, str],
+    support: Mapping[str, Sequence[float]],
+    question: str,
+    found: Sequence[str] = (),
+) -> dict[str, int]:
+    """初稿里对不上的数，细分是哪种出处没能自动补上（§291，运行记录只记类别和个数，不记原文）：
+    在哪找得到（他的话 / 计算里哪一类 / 资料 / 数据行 / 不算出处的工具 / 哪都没有），句子带不带〔经验〕、是不是热量、说没说"你"。"""
+    from collections import Counter
+
+    own = written_numbers(question)
+    out: Counter[str] = Counter()
+    for sentence in sentences(_STATEMENT.sub("", text)):
+        if not _sentence_problems(sentence, entries=entries, calcs=calcs, own=own):
+            continue
+        refs = [r for r in KB_REF.findall(sentence) if r in entries]
+        pool = [v for r in refs for v in written_numbers(entries[r].as_evidence())] + own + _calc_numbers(sentence, calcs)
+        exp = EXPERIENCE in sentence
+        written = _energy(sentence) if exp else written_numbers(ANY_REF.sub("", sentence))
+        kcal = set(_energy(sentence))
+        for v in written:
+            if traced(v, pool):
+                continue
+            hits = [k.split("：", 1)[0][:8] for k, c in ((c.split("：", 1)[0], c) for c in calcs.values())
+                    if traced(v, written_numbers(c))]  # fmt: skip
+            where = (
+                "他的话" if traced(v, own) else
+                f"计算:{'+'.join(sorted(set(hits)))[:24]}" + ("(多份)" if len(hits) > 1 else "") if hits else
+                "资料" + ("(多条)" if sum(traced(v, written_numbers(e.as_evidence())) for e in entries.values()) > 1 else "")
+                if any(traced(v, written_numbers(e.as_evidence())) for e in entries.values()) else
+                "数据行" if any(traced(v, list(vals)) for vals in support.values()) else
+                "不算出处的工具" if any(traced(v, written_numbers(t)) for t in found) else
+                "哪都没有"
+            )  # fmt: skip
+            flags = "".join(f for f, on in (("|经验", exp), ("|热量", v in kcal), ("|你", bool(_ABOUT_HIM.search(sentence)))) if on)
+            out[where + flags] += 1
+    return dict(out)
+
+
+# ---- 数字和指标对不上（§336 需求 1）--------------------------------------------------------------------
+# 以前只看"这个数在不在所引的数据行里"，不看是哪个指标：静息心率那行的 62 说成"HRV 62"也能过。
+# 句子里数前面最近的指标名，要和所引数据行里有这个数的那几行是同一个指标；两边都认得出才查。
+_METRICS: tuple[tuple[str, re.Pattern[str], re.Pattern[str]], ...] = (
+    ("hrv", re.compile(r"心率变异性|HRV|hrv"), re.compile(r"hrv", re.IGNORECASE)),
+    ("resting_hr", re.compile(r"静息心率|心率"), re.compile(r"restingheart|heartrate", re.IGNORECASE)),
+    ("sleep", re.compile(r"睡眠|睡了|睡"), re.compile(r"sleep", re.IGNORECASE)),
+    ("weight", re.compile(r"体重"), re.compile(r"bodymass|weight", re.IGNORECASE)),
+    ("steps", re.compile(r"步数|走了"), re.compile(r"steps", re.IGNORECASE)),
+    ("bp", re.compile(r"血压|收缩压|舒张压|高压|低压"), re.compile(r"pressure", re.IGNORECASE)),
+    ("body_fat", re.compile(r"体脂"), re.compile(r"bodyfat|body fat", re.IGNORECASE)),
+    ("waist", re.compile(r"腰围"), re.compile(r"waist", re.IGNORECASE)),
+    ("glucose", re.compile(r"血糖"), re.compile(r"glucose", re.IGNORECASE)),
+)
+_CLAUSE_SPLIT = re.compile(r"[，,；;。！？\n]")
+_METRIC_NAMES = {"hrv": "心率变异性", "resting_hr": "静息心率", "sleep": "睡眠", "weight": "体重", "steps": "步数",
+                 "bp": "血压", "body_fat": "体脂率", "waist": "腰围", "glucose": "血糖"}  # fmt: skip
+
+
+def _metric_of_row(label: str) -> str | None:
+    head = label.split("：")[0]
+    return next((k for k, zh, en in _METRICS if en.search(head) or zh.search(head)), None)
+
+
+def _metric_before(clause: str, at: int) -> str | None:
+    """这一小段里，at 之前最近的指标名。"""
+    best, pos = None, -1
+    for k, zh, _ in _METRICS:
+        for m in zh.finditer(clause[:at]):
+            if m.start() > pos or (m.start() == pos and best is not None and len(m.group(0)) > 2):
+                best, pos = k, m.start()
+    return best
+
+
+def mislabeled(text: str, support: Mapping[str, Sequence[float]], rows: Mapping[str, str]) -> list[tuple[float, str]]:
+    """数据句里说错了指标的数：(数, 说明)。"""
+    from mirobody.kernel.citations import parse
+
+    out: list[tuple[float, str]] = []
+    for m in _STATEMENT.finditer(text):
+        seg = next((s for s in parse(m.group(0)) if s.statement), None)
+        if seg is None or not seg.cites:
+            continue
+        body = ANY_REF.sub("", seg.text)
+        for clause in _CLAUSE_SPLIT.split(body):
+            if "分别" in clause:  # "静息心率和 HRV 分别是 62 和 48"：数前面最近的指标名不是它的（审查 12-02）
+                continue
+            for n in re.finditer(r"\d+(?:\.\d+)?", clause):
+                v = float(n.group(0))
+                said = _metric_before(clause, n.start())
+                hit = [c for c in seg.cites if c in support and traced(v, list(support[c]))]
+                kinds = {k for c in hit if (k := _metric_of_row(rows.get(c, ""))) is not None}
+                if said is not None and kinds and said not in kinds:
+                    rows_said = "、".join(_METRIC_NAMES[k] for k in sorted(kinds))
+                    out.append((v, f"{n.group(0)} 在所引的数据行里是{rows_said}，句子里说成了{_METRIC_NAMES[said]}"))
+    return out

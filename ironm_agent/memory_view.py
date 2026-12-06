@@ -12,7 +12,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from datetime import date, datetime, timedelta
 
-from ironm_agent.memory_store import CATEGORIES, Category, Item, absolute, now
+from ironm_agent.memory_store import CATEGORIES, Category, Item, absolute, happened, now
 
 EVENT_DAYS = (
     7  # 没写到哪天为止的近期事件，多少天后不再用于回答（spec [2026-10-23] §73，原来 14 天）
@@ -186,7 +186,10 @@ def _line(item: Item) -> str:
     label = CATEGORIES[item.category]
     if item.status == "resolved":
         label += "（已解决）"
-    when = f"（{_day(item)}说的{until_text(item)}）" if item.category == "event" else ""
+    since = happened(item)  # 补说的以前的事（§286）
+    began = f"{since.month}月{since.day}日起，" if since is not None else ""
+    when = (f"（{began}{_day(item)}说的{until_text(item)}）" if item.category == "event"
+            else f"（{began.rstrip('，')}）" if began else "")  # fmt: skip
     return f"- {label}：{absolute(item.content, item.created.astimezone().date())}{when}"  # §103
 
 

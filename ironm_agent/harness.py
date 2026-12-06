@@ -479,7 +479,40 @@ def system_summary(turns: Sequence[Turn]) -> dict[str, Any]:
                    for k, c in sorted(skills.items(), key=lambda kv: -kv[1]["loaded"])},
         "tools": {k: {"calls": c["calls"], "error": c["error"], "empty": c["empty"], "refused": c["refused"]}
                   for k, c in tools.items()},
+        "checks": checks_summary(turns),
     }  # fmt: skip
+
+
+def checks_summary(turns: Sequence[Turn]) -> dict[str, dict[str, Any]]:
+    """数字核对按模型汇总（§333 需求 2）：答了几轮、核了多少个数，退回、硬改各占几轮，
+    硬改删掉和改标经验的、代码自动标经验的、菜单热量代码改的各多少，格式不对的几轮。只有计数，没有内容。"""
+    by: dict[str, Counter[str]] = defaultdict(Counter)
+    for t in turns:
+        for x in t.trace.get("experts") or []:
+            c = by[str(t.trace.get("model") or "未记")]
+            c["turns"] += 1
+            c["nums"] += int(x.get("nums") or 0)
+            fmt = bool(x.get("format_fail"))
+            c["format_fail"] += fmt
+            c["fixed"] += bool(x.get("fixed")) and not fmt and not x.get("repaired")
+            c["repaired"] += bool(x.get("repaired"))
+            c["lookup"] += bool(x.get("lookup"))
+            for k in ("repair_dropped", "repair_relabeled", "auto_exp", "kcal_fixed"):
+                c[k] += int(x.get(k) or 0)
+            for kind in x.get("checks") or []:
+                c["kind:" + str(kind)] += 1
+    out: dict[str, dict[str, Any]] = {}
+    for model, c in by.items():
+        n, nums = c["turns"], c["nums"]
+        out[model] = {
+            "turns": n, "nums": nums,
+            "fixed_per100": _per100(c["fixed"], n), "repaired_per100": _per100(c["repaired"], n),
+            "lookup_per100": _per100(c["lookup"], n), "format_fail": c["format_fail"],
+            "dropped_per100_nums": _per100(c["repair_dropped"], nums), "relabeled": c["repair_relabeled"],
+            "auto_exp": c["auto_exp"], "kcal_fixed": c["kcal_fixed"],
+            "kinds": {k[5:]: v for k, v in c.items() if k.startswith("kind:")},
+        }  # fmt: skip
+    return out
 
 
 def turn_brief(t: Turn) -> dict[str, Any]:

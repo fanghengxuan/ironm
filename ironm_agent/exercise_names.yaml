@@ -1,0 +1,279 @@
+# 动作的常见说法（spec [2026-10-23] §328）：动作库的编号就是动作的码，这里给每个码配英文名和常见说法。
+# 内容由 Claude 整理（claude_draft），待审定。还没有接进代码：认名字的办法改完之前，这份表不生效。
+#
+# 写法：
+#   names.<编号>.en    英文名（也当说法认）
+#   names.<编号>.says  常见说法：中文俗称、带/不带器材的叫法、英文别名和缩写
+#   corrections        修正表：认错过、容易认错的说法 → 编号，优先于常见说法
+#   bare               光秃秃的叫法（"深蹲""硬拉"）：指哪个动作由负责人定；null = 不认
+# 规则：
+#   - 同一个说法只能指一个动作；不写动作库里已有的全名。
+#   - 比对时不分大小写，不看空格、连字符、撇号（"DB 卧推" = "db卧推"，"Push-Up" = "pushup"）。
+#   - 器材的别的叫法（弹力绳、拉力带……）不用写，认名字前先换成动作库用的（§327）。
+version: "0.1"
+review: claude_draft
+
+names:
+  # ---- 腿臀 ----
+  bodyweight-squat: {en: "Bodyweight Squat", says: [徒手深蹲, 空蹲, 无负重深蹲, Air Squat]}
+  goblet-squat: {en: "Goblet Squat", says: [高脚杯蹲, 哑铃高脚杯深蹲, 壶铃高脚杯深蹲, 杯式深蹲, 抱铃深蹲]}
+  box-squat: {en: "Box Squat", says: [箱蹲, 坐箱深蹲, 椅子深蹲, 坐椅深蹲]}
+  back-squat: {en: "Barbell Back Squat", says: [杠铃后蹲, 后蹲, 颈后深蹲, 杠铃颈后深蹲, 高杠深蹲, 低杠深蹲, Back Squat]}
+  romanian-deadlift: {en: "Romanian Deadlift", says: [RDL, 罗马尼亚硬举, 罗硬, 哑铃罗马尼亚硬拉, 杠铃罗马尼亚硬拉, 壶铃罗马尼亚硬拉, 哑铃RDL, 杠铃RDL, 直腿硬拉, 哑铃直腿硬拉]}
+  deadlift: {en: "Barbell Deadlift", says: [传统硬拉, 常规硬拉, 传统硬举, 杠铃硬举, Conventional Deadlift, Deadlift]}
+  bulgarian-split-squat: {en: "Bulgarian Split Squat", says: [保加利亚蹲, 保加利亚深蹲, 保加利亚单腿蹲, 后脚抬高分腿蹲, 哑铃保加利亚分腿蹲, 保加, BSS]}
+  reverse-lunge: {en: "Reverse Lunge", says: [后撤步弓步, 后弓步, 反向弓步, 后撤箭步蹲, 后撤步箭步蹲, 哑铃后撤弓步, 后撤步]}
+  glute-bridge: {en: "Glute Bridge", says: [桥式, 仰卧臀桥, 顶髋桥, 弹力带臀桥, 哑铃臀桥]}
+  step-up: {en: "Step-Up", says: [上台阶, 登台阶, 踏台阶, 台阶登踏, 踏箱, 上箱, 哑铃登阶]}
+  calf-raise: {en: "Calf Raise", says: [站姿提踵, 小腿提踵, 踮脚, 踮脚尖, 哑铃提踵, Standing Calf Raise]}
+  band-lateral-walk: {en: "Banded Lateral Walk", says: [弹力带侧步走, 弹力带螃蟹走, 螃蟹走, 螃蟹步, 弹力带横向走, 弹力带侧走, 侧向行走]}
+  leg-press: {en: "Leg Press", says: [倒蹬, 倒蹬机, 腿举机, 坐姿腿举, 蹬腿, 斜蹬, 45度腿举, 腿推]}
+  front-squat: {en: "Barbell Front Squat", says: [前蹲, 前深蹲, 颈前深蹲, 杠铃颈前深蹲, 杠铃前深蹲, Front Squat]}
+  walking-lunge: {en: "Walking Lunge", says: [行进弓步, 行走弓步, 行进间弓步, 弓步走, 箭步走, 行进箭步蹲, 哑铃弓步走, 哑铃箭步走]}
+  hip-thrust: {en: "Hip Thrust", says: [臀推, 杠铃臀推, 臀冲, 杠铃臀冲, 负重臀推, Barbell Hip Thrust]}
+  sumo-deadlift: {en: "Kettlebell Sumo Deadlift", says: [相扑硬拉, 哑铃相扑硬拉, 宽站硬拉]}
+  single-leg-rdl: {en: "Single-Leg Romanian Deadlift", says: [单腿硬拉, 单脚硬拉, 单腿RDL, 单腿直腿硬拉, 哑铃单腿硬拉, Single-Leg RDL]}
+  leg-extension: {en: "Leg Extension", says: [腿屈伸, 腿伸展, 坐姿腿伸展, 器械腿屈伸, 腿屈伸机, 股四头肌伸展]}
+  lying-leg-curl: {en: "Lying Leg Curl", says: [俯卧腿屈, 俯卧腿弯曲, 俯卧勾腿, 俯卧腿后勾, 趴着腿弯举]}
+  seated-calf-raise: {en: "Seated Calf Raise", says: [坐姿小腿提踵, 坐姿踮脚, 坐姿提踵机]}
+  good-morning: {en: "Good Morning", says: [早安式, 早安体前屈, 早安式体前屈, 杠铃体前屈]}
+  hack-squat: {en: "Hack Squat", says: [哈克蹲, 哈克机, 哈克机深蹲, 器械哈克深蹲]}
+  side-lunge: {en: "Side Lunge", says: [侧弓步, 侧向弓步, 侧箭步蹲, 侧向箭步蹲, Lateral Lunge]}
+  hip-abduction: {en: "Seated Hip Abduction", says: [髋外展, 髋外展机, 坐姿髋外展机, 坐姿腿外展, 腿外展, 外展机]}
+  pistol-squat: {en: "Pistol Squat", says: [手枪蹲, 手枪深蹲, 手枪式深蹲, 枪式深蹲, 单腿蹲]}
+  band-kickback: {en: "Band Glute Kickback", says: [弹力带后踢腿, 弹力带后蹬腿, 弹力带驴踢, 后踢腿, 臀部后踢, 跪姿后踢腿, 驴踢, Donkey Kick]}
+  smith-squat: {en: "Smith Machine Squat", says: [史密斯机深蹲, 史密斯架深蹲, 史密斯蹲]}
+  seated-leg-curl: {en: "Seated Leg Curl", says: [坐姿腿屈, 坐姿腿弯曲, 坐姿勾腿, 坐姿腿后勾]}
+  sumo-squat: {en: "Sumo Squat", says: [相扑蹲, 宽距深蹲, 宽站深蹲, 哑铃相扑深蹲, 壶铃相扑深蹲]}
+  trap-bar-deadlift: {en: "Trap Bar Deadlift", says: [六角杠铃硬拉, 六角杆硬拉, 六边形杠硬拉, 陷阱杠硬拉, Hex Bar Deadlift]}
+  cable-pull-through: {en: "Cable Pull-Through", says: [绳索髋伸, 绳索髋前拉, 绳索穿裆拉, 龙门架髋伸, 弹力带髋部前拉, 弹力带髋伸]}
+  curtsy-lunge: {en: "Curtsy Lunge", says: [屈膝礼弓步, 屈膝礼蹲, 屈膝礼箭步蹲, 行礼弓步, 交叉弓步, 交叉后撤步]}
+  split-squat: {en: "Split Squat", says: [分腿蹲, 哑铃分腿蹲, 原地弓步, 原地箭步蹲, 静态弓步]}
+  hip-adduction: {en: "Seated Hip Adduction", says: [髋内收, 髋内收机, 坐姿腿内收, 腿内收, 内收机, 夹腿, 夹腿机, 坐姿夹腿]}
+  standing-hip-abduction: {en: "Standing Hip Abduction", says: [侧抬腿, 站立侧抬腿, 站姿髋外展, 站姿腿外展, 弹力带侧抬腿]}
+  single-leg-glute-bridge: {en: "Single-Leg Glute Bridge", says: [单脚臀桥, 单腿桥, 单腿桥式]}
+  glute-ham-raise: {en: "Glute-Ham Raise", says: [GHR, 臀腿挺身, 臀腘抬升, 臀腘绳肌抬升]}
+  sissy-squat: {en: "Sissy Squat", says: [西西蹲, 西西里深蹲, 茜茜深蹲, 西斯深蹲]}
+  reverse-hyper: {en: "Reverse Hyperextension", says: [反向挺身, 反向山羊挺身, 俯卧后抬腿, 俯卧抬腿, Reverse Hyper]}
+  leg-press-calf-raise: {en: "Leg Press Calf Raise", says: [腿举提踵, 腿举机小腿提踵, 倒蹬提踵, 倒蹬机提踵]}
+  rack-pull: {en: "Rack Pull", says: [架上拉, 架拉, 半程硬拉, 膝上硬拉, 高位硬拉]}
+  wall-sit-march: {en: "Wall Sit March", says: [靠墙静蹲交替抬腿, 靠墙蹲抬腿, 靠墙静蹲踏步]}
+  cossack-squat: {en: "Cossack Squat", says: [哥萨克蹲, 哥萨克侧蹲, 哥萨克式深蹲, 侧向深蹲]}
+
+  # ---- 胸 ----
+  push-up: {en: "Push-Up", says: [标准俯卧撑, 伏地挺身, 掌上压]}
+  dumbbell-bench-press: {en: "Dumbbell Bench Press", says: [平板哑铃卧推, 哑铃平板卧推, 哑铃平卧推举, 哑铃推胸, DB卧推, DB Bench Press]}
+  bench-press: {en: "Barbell Bench Press", says: [平板卧推, 平板杠铃卧推, 杠铃平板卧推, 杠铃平卧推举, Bench Press]}
+  incline-dumbbell-press: {en: "Incline Dumbbell Press", says: [上斜哑铃推举, 上斜哑铃推胸, 哑铃上斜卧推, 哑铃上斜推举, 上斜DB卧推, Incline Dumbbell Bench Press]}
+  incline-bench-press: {en: "Incline Barbell Bench Press", says: [上斜卧推, 杠铃上斜卧推, 上斜杠铃推举, Incline Bench Press]}
+  dumbbell-fly: {en: "Dumbbell Fly", says: [平板哑铃飞鸟, 哑铃平板飞鸟, 仰卧哑铃飞鸟, 仰卧飞鸟, 平板飞鸟, 哑铃夹胸, Dumbbell Flye]}
+  cable-crossover: {en: "Cable Crossover", says: [龙门架夹胸, 龙门架飞鸟, 绳索飞鸟, 高位绳索夹胸, 中位绳索夹胸, 站姿绳索夹胸, 拉索夹胸, 钢索夹胸, Cable Fly]}
+  machine-chest-press: {en: "Machine Chest Press", says: [坐姿推胸, 坐姿胸推, 器械推胸, 推胸机, 坐姿器械推胸, 固定器械推胸, 悍马机推胸]}
+  pec-deck: {en: "Pec Deck Fly", says: [蝴蝶机, 蝴蝶机飞鸟, 蝴蝶夹胸, 器械夹胸, 坐姿夹胸, 坐姿器械飞鸟, Pec Deck]}
+  decline-push-up: {en: "Decline Push-Up", says: [脚垫高俯卧撑, 抬脚俯卧撑, 垫脚俯卧撑, 脚高位俯卧撑]}
+  dumbbell-floor-press: {en: "Dumbbell Floor Press", says: [地板卧推, 地面卧推, 哑铃地面卧推, 哑铃地板推, 地板推举]}
+  parallel-dip: {en: "Parallel Bar Dip", says: [双杠, 双杠撑体, 双杠屈伸, 撑双杠, 胸式臂屈伸, Dip, Dips]}
+  incline-push-up: {en: "Incline Push-Up", says: [手垫高俯卧撑, 手高位俯卧撑, 高位俯卧撑, 扶凳俯卧撑, 扶椅俯卧撑, 斜板俯卧撑]}
+  kneeling-push-up: {en: "Kneeling Push-Up", says: [跪式俯卧撑, 跪地俯卧撑, 膝盖俯卧撑, 屈膝俯卧撑, 女式俯卧撑, Knee Push-Up]}
+  archer-push-up: {en: "Archer Push-Up", says: [弓箭俯卧撑, 弓箭式俯卧撑, 射手俯卧撑]}
+  scapula-push-up: {en: "Scapular Push-Up", says: [肩胛骨俯卧撑, 肩胛前伸俯卧撑, 肩胛推, Push-Up Plus]}
+  band-chest-press: {en: "Band Chest Press", says: [弹力带胸推, 弹力带卧推, 弹力带前推, 站姿弹力带推胸]}
+  dumbbell-pullover: {en: "Dumbbell Pullover", says: [哑铃上拉, 仰卧上拉, 哑铃直臂上拉, 哑铃仰卧屈臂上拉, 哑铃过顶上拉]}
+  incline-dumbbell-fly: {en: "Incline Dumbbell Fly", says: [上斜飞鸟, 哑铃上斜飞鸟, 上斜哑铃夹胸]}
+  low-cable-fly: {en: "Low Cable Fly", says: [低位夹胸, 低位飞鸟, 低位龙门架夹胸, 低位绳索飞鸟, 低位拉索夹胸, 低到高绳索夹胸, 弹力带低位夹胸]}
+  decline-bench-press: {en: "Decline Barbell Bench Press", says: [下斜卧推, 杠铃下斜卧推, 下斜杠铃推举, Decline Bench Press]}
+  smith-incline-press: {en: "Smith Machine Incline Press", says: [史密斯上斜, 史密斯上斜推举, 史密斯上斜推胸, 史密斯机上斜卧推]}
+  incline-machine-press: {en: "Incline Machine Press", says: [上斜推胸, 器械上斜推胸, 上斜器械推胸, 上斜坐姿推胸, 上斜悍马机推胸]}
+  assisted-dip: {en: "Machine-Assisted Dip", says: [辅助双杠, 辅助双杠臂屈伸, 助力双杠臂屈伸, 辅助臂屈伸, 助力臂屈伸]}
+  neutral-grip-dumbbell-press: {en: "Neutral-Grip Dumbbell Press", says: [对握卧推, 对握哑铃卧推, 哑铃对握推胸, 哑铃锤式卧推, 掌心相对哑铃卧推]}
+
+  # ---- 背 ----
+  one-arm-row: {en: "One-Arm Dumbbell Row", says: [哑铃单臂划船, 单手哑铃划船, 俯身单臂哑铃划船, 单臂划船, 哑铃划船, Single-Arm Dumbbell Row]}
+  band-row: {en: "Seated Band Row", says: [弹力带划船, 坐姿弹力带划船, 弹力带坐姿拉, Band Row]}
+  pull-up: {en: "Pull-Up", says: [引体, 正手引体向上, 正握引体向上, 宽握引体向上, 单杠引体向上, 拉单杠, 弹力带辅助引体向上]}
+  lat-pulldown: {en: "Lat Pulldown", says: [高拉, 坐姿下拉, 坐姿高位下拉, 高位下拉机, 宽握高位下拉, 背阔肌下拉, 龙门架高位下拉, 弹力带高位下拉]}
+  barbell-row: {en: "Barbell Bent-Over Row", says: [杠铃划船, 俯身划船, 俯身杠铃划船, 杠铃俯身提拉, 正握杠铃划船, 反握杠铃划船, Bent-Over Row, Barbell Row]}
+  seated-cable-row: {en: "Seated Cable Row", says: [坐姿划船, 绳索划船, 坐姿拉索划船, 坐姿钢索划船, 窄握坐姿划船, 坐姿窄握划船, 龙门架坐姿划船, 器械坐姿划船, Seated Row]}
+  inverted-row: {en: "Inverted Row", says: [澳式引体, 澳洲引体, 仰卧划船, 仰卧悬垂划船, 斜身引体, 水平引体, 低杠划船, Australian Pull-Up]}
+  chin-up: {en: "Chin-Up", says: [反握引体向上, 反手引体, 反握引体]}
+  straight-arm-pulldown: {en: "Straight-Arm Pulldown", says: [直臂下拉, 站姿直臂下拉, 绳索直臂下压, 弹力带直臂下压, 直臂压]}
+  chest-supported-row: {en: "Chest-Supported Dumbbell Row", says: [胸托哑铃划船, 胸支撑划船, 上斜凳哑铃划船, 上斜俯卧划船, 俯卧哑铃划船]}
+  back-extension: {en: "Back Extension", says: [山羊挺, 罗马椅挺身, 罗马椅背伸, 背伸展, 背部伸展, 腰背伸展, 45度挺身, Hyperextension]}
+  dumbbell-shrug: {en: "Dumbbell Shrug", says: [耸肩, 杠铃耸肩, 负重耸肩, 斜方肌耸肩, Shrug]}
+  single-arm-pulldown: {en: "Single-Arm Lat Pulldown", says: [单手高位下拉, 单侧高位下拉, 单臂下拉, 单臂绳索下拉, 弹力带单臂下拉]}
+  towel-door-row: {en: "Towel Door Row", says: [毛巾划船, 门把手划船, 门框毛巾划船, 毛巾门划船]}
+  prone-pulldown: {en: "Prone Superman Pulldown", says: [超人下拉, 超人式下拉, 俯卧下拉, 俯卧W下拉, 俯卧背阔肌下拉]}
+  t-bar-row: {en: "T-Bar Row", says: [T杠, T型杠划船, T杆划船, T杠俯身划船, 地雷管划船]}
+  assisted-pull-up: {en: "Machine-Assisted Pull-Up", says: [辅助引体向上, 助力引体向上, 辅助引体, 助力引体, 引体辅助机, 器械助力引体向上]}
+  kettlebell-renegade-row: {en: "Renegade Row", says: [叛逆者划船, 平板支撑划船, 平板划船, 俯撑划船, 哑铃撑地划船, 哑铃俯撑划船, 壶铃俯撑划船]}
+  scapular-pull-up: {en: "Scapular Pull-Up", says: [肩胛引体向上, 肩胛骨引体, 肩胛下沉引体, 悬垂耸肩, 直臂引体]}
+  machine-high-row: {en: "Machine High Row", says: [高位划船, 高位划船机, 坐姿高位划船, 悍马机高位划船]}
+  kettlebell-sumo-high-pull: {en: "Kettlebell Sumo High Pull", says: [相扑高拉, 壶铃高拉, 相扑硬拉高拉]}
+  archer-pull-up: {en: "Archer Pull-Up", says: [弓箭手引体向上, 弓箭式引体向上, 弓箭引体, 射手引体]}
+  pendlay-row: {en: "Pendlay Row", says: [彭德雷划船, 彭德莱划船, 潘德勒划船, 潘德雷划船, 地面杠铃划船]}
+  barbell-pullover: {en: "Barbell Pullover", says: [杠铃上拉, 杠铃仰卧上拉, 杠铃屈臂上拉, 杠铃仰卧屈臂上拉, 杠铃过顶上拉]}
+  muscle-up: {en: "Muscle-Up", says: [双立臂, 单杠双力臂, 暴力上杠, 引体上杠, 上杠]}
+  wide-grip-cable-row: {en: "Wide-Grip Seated Cable Row", says: [宽握划船, 坐姿宽握划船, 宽距坐姿划船, 宽握绳索划船, 宽握坐姿绳索划船]}
+  floor-back-raise: {en: "Floor Back Raise", says: [俯卧挺身, 地面挺身, 俯卧背起, 俯卧两头起, 小燕飞, 超人式, 超人, Superman]}
+  prone-towel-pulldown: {en: "Prone Towel Pulldown", says: [毛巾下拉, 俯卧拉毛巾, 趴着毛巾下拉, 俯卧毛巾背阔肌下拉]}
+
+  # ---- 肩 ----
+  dumbbell-shoulder-press: {en: "Dumbbell Shoulder Press", says: [哑铃推肩, 哑铃肩推, 哑铃肩上推举, 哑铃过头推举, 坐姿哑铃推举, 站姿哑铃推举, 坐姿哑铃推肩, DB推举, DB推肩, Dumbbell Overhead Press]}
+  lateral-raise: {en: "Lateral Raise", says: [哑铃侧平举, 站姿侧平举, 弹力带侧平举, 侧举, 哑铃侧举, Side Raise, Dumbbell Lateral Raise]}
+  band-face-pull: {en: "Band Face Pull", says: [面拉, 绳索面拉, 龙门架面拉, Face Pull]}
+  overhead-press: {en: "Barbell Overhead Press", says: [站姿推举, 站姿杠铃推举, 杠铃推举, 杠铃肩推, 杠铃推肩, 杠铃过头推举, 实力推, 军事推举, OHP, Overhead Press, Military Press]}
+  machine-shoulder-press: {en: "Machine Shoulder Press", says: [坐姿推肩, 器械推肩, 器械肩推, 器械推举, 推肩机, 坐姿器械推肩, 固定器械推肩]}
+  front-raise: {en: "Dumbbell Front Raise", says: [前平举, 站姿前平举, 交替前平举, 哑铃前举, Front Raise]}
+  rear-delt-fly: {en: "Bent-Over Dumbbell Reverse Fly", says: [俯身飞鸟, 俯身哑铃飞鸟, 哑铃俯身飞鸟, 哑铃反向飞鸟, 反向飞鸟, 后束飞鸟, 俯身侧平举, 俯身哑铃侧平举, Rear Delt Fly]}
+  upright-row: {en: "Dumbbell Upright Row", says: [直立划船, 杠铃直立划船, 直立提拉, 哑铃提拉, Upright Row]}
+  cable-lateral-raise: {en: "Single-Arm Cable Lateral Raise", says: [绳索侧平举, 龙门架侧平举, 拉索侧平举, 钢索侧平举, 单臂拉索侧平举]}
+  prone-y-raise: {en: "Prone Y Raise", says: [Y字举, Y举, 俯卧Y举, 俯卧Y字上举, 俯卧Y字伸展]}
+  reverse-pec-deck: {en: "Reverse Pec Deck", says: [反向蝴蝶机, 蝴蝶机反向飞鸟, 器械反向飞鸟, 坐姿反向飞鸟, 反向夹胸机, 后束飞鸟机]}
+  arnold-press: {en: "Arnold Press", says: [阿诺德, 阿诺德推肩, 阿诺德肩推, 阿诺推举, 哑铃阿诺德推举]}
+  smith-shoulder-press: {en: "Smith Machine Shoulder Press", says: [史密斯推肩, 史密斯肩推, 史密斯推举, 史密斯机推肩, 史密斯坐姿推举]}
+  kettlebell-push-press: {en: "Single-Arm Kettlebell Push Press", says: [壶铃借力推, 壶铃借力推举, 单臂壶铃借力推]}
+  band-pull-apart: {en: "Band Pull-Apart", says: [弹力带扩胸, 弹力带分拉, 弹力带水平拉开, Pull-Apart]}
+  cable-external-rotation: {en: "Standing Cable External Rotation", says: [绳索外旋, 肩外旋, 肩关节外旋, 肩袖外旋, 弹力带外旋, 弹力带肩外旋, 站姿弹力带外旋]}
+  cuban-press: {en: "Cuban Press", says: [古巴推, 古巴式推举, 古巴旋转推举]}
+  machine-lateral-raise: {en: "Machine Lateral Raise", says: [器械侧平举, 坐姿器械侧平举, 侧平举器械, 侧举机]}
+  overhead-carry: {en: "Single-Arm Overhead Carry", says: [过头负重走, 过顶负重走, 过头行走, 单臂过头行走, 服务员行走, Waiter Walk]}
+  scaption-raise: {en: "Scaption Raise", says: [斜前举, 肩胛面上举, 肩胛平面上举, 肩胛面侧平举, Scaption]}
+  side-lying-rear-delt-raise: {en: "Side-Lying Rear Delt Raise", says: [侧卧后束飞鸟, 侧卧反向飞鸟, 侧卧哑铃后束举]}
+
+  # ---- 手臂 ----
+  dumbbell-curl: {en: "Dumbbell Curl", says: [哑铃二头弯举, 二头弯举, 哑铃交替弯举, 交替弯举, 站姿哑铃弯举, 坐姿哑铃弯举, 弹力带弯举, DB弯举, Dumbbell Biceps Curl, Biceps Curl]}
+  bench-dip: {en: "Bench Dip", says: [凳上撑体, 凳上反屈伸, 板凳臂屈伸, 椅子臂屈伸, 椅上臂屈伸, 椅子撑体, 反向撑体]}
+  hammer-curl: {en: "Hammer Curl", says: [锤式, 锤举, 哑铃锤式弯举, 锤式哑铃弯举, 对握弯举, 榔头弯举]}
+  barbell-curl: {en: "Barbell Curl", says: [站姿杠铃弯举, 杠铃二头弯举, 直杆弯举, 曲杆弯举, EZ杆弯举, EZ弯举]}
+  preacher-curl: {en: "Preacher Curl", says: [牧师椅弯举, 牧师弯举, 牧师凳哑铃弯举, 牧师凳杠铃弯举, 斜托弯举, 托臂弯举]}
+  cable-curl: {en: "Cable Curl", says: [龙门架弯举, 拉索弯举, 钢索弯举, 绳索二头弯举, 低位绳索弯举]}
+  rope-pushdown: {en: "Triceps Rope Pushdown", says: [三头下压, 三头肌下压, 肱三头肌下压, 绳索三头下压, 龙门架下压, 拉索下压, 直杆下压, 弹力带下压, Triceps Pushdown, Pushdown]}
+  overhead-triceps-extension: {en: "Overhead Dumbbell Triceps Extension", says: [颈后臂屈伸, 坐姿颈后臂屈伸, 颈后哑铃臂屈伸, 过头臂屈伸, 哑铃过头臂屈伸, 哑铃头后臂屈伸]}
+  skull-crusher: {en: "Skull Crusher", says: [碎颅者, 碎颅式, 仰卧臂屈伸, 仰卧杠铃臂屈伸, 仰卧EZ杆臂屈伸, 仰卧三头臂屈伸, Lying Triceps Extension]}
+  close-grip-push-up: {en: "Close-Grip Push-Up", says: [钻石俯卧撑, 窄握俯卧撑, 窄位俯卧撑, 三头俯卧撑, Diamond Push-Up]}
+  towel-curl: {en: "Towel Isometric Curl", says: [毛巾弯举, 毛巾二头弯举, 自我对抗弯举]}
+  triceps-kickback: {en: "Dumbbell Triceps Kickback", says: [俯身臂屈伸, 俯身哑铃臂屈伸, 三头后踢, 哑铃三头后踢, 哑铃后踢, 肱三头肌后踢]}
+  concentration-curl: {en: "Concentration Curl", says: [集中弯举, 坐姿集中弯举, 单臂集中弯举]}
+  incline-dumbbell-curl: {en: "Incline Dumbbell Curl", says: [上斜弯举, 上斜凳弯举, 上斜凳哑铃弯举, 斜板哑铃弯举]}
+  zottman-curl: {en: "Zottman Curl", says: [佐特曼, 佐特曼哑铃弯举, 左特曼弯举, 佐德曼弯举]}
+  reverse-curl: {en: "Reverse Curl", says: [反握弯举, 反向弯举, 反手弯举, 哑铃反握弯举]}
+  spider-curl: {en: "Spider Curl", says: [蜘蛛弯举, 蜘蛛式弯举, 俯卧弯举, 上斜凳俯卧弯举]}
+  close-grip-bench-press: {en: "Close-Grip Bench Press", says: [窄距卧推, 窄握卧推, 窄握杠铃卧推, 窄卧]}
+  body-up: {en: "Body-Up", says: [前臂撑起, 平板臂屈伸, 俯卧肘撑臂屈伸]}
+  machine-seated-dip: {en: "Seated Dip Machine", says: [坐姿臂屈伸, 器械臂屈伸, 臂屈伸机, 坐姿下压机, 坐姿三头下压机, 三头肌下压机]}
+  wrist-curl: {en: "Seated Wrist Curl", says: [腕弯举, 手腕弯举, 屈腕弯举, 哑铃腕弯举, 杠铃腕弯举, 掌心向上腕弯举, Wrist Curl]}
+  reverse-wrist-curl: {en: "Reverse Wrist Curl", says: [反向腕弯举, 反手腕弯举, 哑铃反握腕弯举, 掌心向下腕弯举, 腕伸展]}
+  finger-curl: {en: "Finger Curl", says: [手指弯举, 手指卷握, 哑铃手指卷握, 指卷]}
+
+  # ---- 核心 ----
+  plank: {en: "Plank", says: [平板撑, 肘撑, 肘撑平板, 前臂平板支撑, 棒式, 棒式支撑]}
+  dead-bug: {en: "Dead Bug", says: [死虫, 死虫子, 仰卧死虫, 濒死虫]}
+  side-plank: {en: "Side Plank", says: [侧平板, 侧向平板支撑, 侧撑, 侧桥, 侧棒式]}
+  bird-dog: {en: "Bird Dog", says: [鸟狗, 猎鸟犬式, 跪姿对侧伸展, 四点支撑对侧伸展]}
+  crunch: {en: "Crunch", says: [仰卧卷腹, 标准卷腹, 腹部卷曲, Crunches]}
+  lying-leg-raise: {en: "Lying Leg Raise", says: [仰卧抬腿, 仰卧直腿上举, 躺姿举腿, 平躺举腿]}
+  russian-twist: {en: "Russian Twist", says: [俄式转体, 俄罗斯扭转, 俄罗斯旋转, 哑铃俄罗斯转体]}
+  ab-wheel: {en: "Ab Wheel Rollout", says: [腹肌轮, 腹轮, 滚轮, 跪姿健腹轮, 健腹轮跪姿推, 健腹轮滚动, Ab Rollout]}
+  pallof-press: {en: "Pallof Press", says: [帕洛夫推, 帕洛夫推举, 抗旋推, 抗旋转前推, 弹力带抗旋转推, 绳索抗旋转推]}
+  side-bend: {en: "Dumbbell Side Bend", says: [体侧屈, 站姿体侧屈, 哑铃侧屈, 负重体侧屈]}
+  plank-shoulder-tap: {en: "Plank Shoulder Tap", says: [平板支撑拍肩, 平板拍肩, 高位平板拍肩, 俯撑拍肩, 交替拍肩]}
+  hanging-leg-raise: {en: "Hanging Leg Raise", says: [悬垂抬腿, 悬挂举腿, 单杠举腿, 吊杠举腿, 悬垂屈膝举腿, 悬垂提膝]}
+  reverse-crunch: {en: "Reverse Crunch", says: [反卷腹, 仰卧反向卷腹, 仰卧提臀, 仰卧抬臀卷腹, 下腹卷腹]}
+  bicycle-crunch: {en: "Bicycle Crunch", says: [单车卷腹, 空中蹬车, 空中自行车, 仰卧蹬车, 仰卧蹬自行车, 仰卧踩单车]}
+  heel-touch: {en: "Heel Touch", says: [摸脚跟, 左右摸脚跟, 仰卧摸跟, 仰卧摸脚踝, 摸脚踝, 仰卧触踝]}
+  v-up: {en: "V-Up", says: [两头起, 仰卧两头起, V字起, V型两头起, V字卷腹, V字仰卧起坐]}
+  decline-sit-up: {en: "Decline Sit-Up", says: [下斜卷腹, 下斜板卷腹, 斜板仰卧起坐, 下斜板仰卧起坐, 腹肌板仰卧起坐]}
+  cable-crunch: {en: "Kneeling Cable Crunch", says: [绳索卷腹, 龙门架卷腹, 拉索卷腹, 跪姿卷腹, 跪姿拉索卷腹, 弹力带卷腹]}
+  machine-crunch: {en: "Machine Crunch", says: [器械卷腹, 卷腹机, 坐姿卷腹, 坐姿器械卷腹, 腹肌训练机]}
+  cable-woodchop: {en: "Cable Woodchop", says: [伐木, 伐木式, 绳索砍伐, 绳索劈砍, 劈砍, 高位伐木, 弹力带伐木, Wood Chop]}
+  landmine-rotation: {en: "Landmine Rotation", says: [地雷管旋转, 地雷管扭转, 地雷管彩虹, 地雷架转体, 炮筒转体, Landmine Twist]}
+  kettlebell-windmill: {en: "Kettlebell Windmill", says: [风车, 风车式, 壶铃风车式, 哑铃风车]}
+  l-sit: {en: "L-Sit", says: [L撑, L坐, L型支撑, L形支撑, 直角支撑]}
+  bench-knee-tuck: {en: "Seated Knee Tuck", says: [坐姿屈膝收腹, 坐姿抬腿收腹, 坐姿收腿, 坐姿收膝, 凳上收腹, 凳上屈膝收腹]}
+
+  # ---- 全身 ----
+  kettlebell-swing: {en: "Kettlebell Swing", says: [壶铃甩摆, 壶铃摆荡, 壶铃摆动, 壶铃荡, 甩壶铃, 哑铃摇摆, KB摇摆, KB Swing]}
+  burpee: {en: "Burpee", says: [波比, 波比运动, 立卧撑, 立卧撑跳, Burpees]}
+  wall-ball: {en: "Wall Ball", says: [墙球, 药球抛墙, 药球墙抛, 药球深蹲抛, 抛药球]}
+  dumbbell-snatch: {en: "Single-Arm Dumbbell Snatch", says: [哑铃抓举, 单臂哑铃抓举, 单臂抓举, 壶铃抓举, 壶铃单臂抓举, DB Snatch]}
+  mountain-climber: {en: "Mountain Climber", says: [登山者, 登山式, 登山爬, 俯撑登山, 俯卧登山, 平板登山, Mountain Climbers]}
+  thruster: {en: "Thruster", says: [蹲推, 深蹲推举, 推举深蹲, 前蹲推举, 哑铃火箭推, 杠铃火箭推, 壶铃火箭推, Thrusters]}
+  power-clean: {en: "Power Clean", says: [高翻, 力量翻, 力量高翻, 杠铃翻, 杠铃力量翻]}
+  turkish-get-up: {en: "Turkish Get-Up", says: [土耳其起立, 土耳其起身, 哑铃土耳其起立, 土起, TGU]}
+  farmers-walk: {en: "Farmer's Walk", says: [农夫走, 农夫行, 农夫负重走, 负重行走, 提铃走, Farmer Carry, Farmers Carry]}
+  jump-squat: {en: "Jump Squat", says: [跳蹲, 蹲跳, 深蹲纵跳, 自重深蹲跳, Squat Jump]}
+  jump-lunge: {en: "Jump Lunge", says: [弓步跳, 弓箭步跳, 弓步换腿跳, 箭步跳, 交替箭步跳, 分腿跳]}
+  broad-jump: {en: "Broad Jump", says: [原地跳远, 立定跳, Standing Long Jump]}
+  inchworm: {en: "Inchworm", says: [尺蠖, 尺蠖式, 毛毛虫, 毛毛虫爬, 手走, 体前屈手走]}
+  barbell-clean-press: {en: "Barbell Clean and Press", says: [上搏推举, 高翻推举, 翻举推, 翻推, 杠铃翻举推举, Clean and Press]}
+  kettlebell-hang-clean: {en: "Kettlebell Hang Clean", says: [壶铃上搏, 壶铃翻, 壶铃高翻, 壶铃悬垂翻, 壶铃悬垂高翻, KB Clean]}
+  kettlebell-figure-8: {en: "Kettlebell Figure-8", says: [壶铃8字绕腿, 壶铃绕8字, 壶铃八字, 壶铃8字, 八字绕腿]}
+
+  # ---- 有氧 ----
+  cycling: {en: "Stationary Cycling", says: [动感单车, 健身车, 固定单车, 室内骑行, 骑自行车, 自行车, 骑车, 单车, Spinning]}
+  brisk-walk: {en: "Brisk Walk", says: [快步走, 健走, 步行, 走路, 散步, 户外快走]}
+  high-knees: {en: "High Knees", says: [高抬腿, 高抬腿跑, 原地高抬腿跑]}
+  treadmill-run: {en: "Treadmill Jog", says: [跑步机, 跑步机跑步, 跑步机跑, 室内跑步, 跑步, 慢跑]}  # 跑步、慢跑照原来认成它：记录器按有氧记、不让填重量（§196 复核）
+  elliptical: {en: "Elliptical", says: [椭圆仪, 椭圆训练机, 椭圆机训练, 太空漫步机]}
+  rowing-machine: {en: "Rowing Machine", says: [划船器, 测功仪, 划船测功仪, 水阻划船机, 风阻划船机, 室内划船]}
+  jump-rope: {en: "Jump Rope", says: [单摇, 跳绳训练, 双脚跳绳, 无绳跳绳, Skipping]}
+  jumping-jack: {en: "Jumping Jack", says: [开合, 跳跃开合, Jumping Jacks]}
+  incline-treadmill-walk: {en: "Incline Treadmill Walk", says: [爬坡走, 爬坡快走, 坡度走, 坡走, 跑步机爬坡, 跑步机爬坡走, 跑步机坡度走]}
+  stair-climber: {en: "Stair Climber", says: [楼梯机, 爬楼梯机, 台阶机, 登山机, 踏步机, StairMaster]}
+  jog-in-place: {en: "Jog in Place", says: [原地跑, 原地小跑, 原地跑步]}
+  super-slow-jog: {en: "Super Slow Jog", says: [超级慢跑, 极慢跑, Slow Jogging]}
+  skater-hop: {en: "Skater Hop", says: [速滑跳, 溜冰跳, 滑冰者跳, 侧向跳, 侧向滑步跳, Skater Jump]}
+  bear-crawl: {en: "Bear Crawl", says: [熊爬行, 熊式爬行, 熊步爬, 四足爬行]}
+  battle-rope: {en: "Battle Rope", says: [甩绳, 甩大绳, 战斗绳, 格斗绳, 战绳波浪, Battle Ropes]}
+  shadow-boxing: {en: "Shadow Boxing", says: [空击, 空击训练, 空拳, 打空拳, 影子拳, 拳击空击]}
+  sprint-interval: {en: "Sprint Intervals", says: [冲刺, 短跑冲刺, 间歇冲刺, 冲刺间歇, Sprint]}
+  star-jump: {en: "Star Jump", says: [星跳, 星型跳, 大字跳, 海星跳]}
+
+  # ---- 拉伸放松 ----
+  hip-flexor-stretch: {en: "Kneeling Hip Flexor Stretch", says: [髋屈肌拉伸, 屈髋肌拉伸, 髂腰肌拉伸, 弓步拉伸, 跪姿弓步拉伸]}
+  hamstring-band-stretch: {en: "Supine Band Hamstring Stretch", says: [大腿后侧拉伸, 腘绳肌拉伸, 仰卧腘绳肌拉伸, 弹力带腘绳肌拉伸, 仰卧拉腿后侧]}
+  quad-stretch: {en: "Standing Quad Stretch", says: [大腿前侧拉伸, 股四头肌拉伸, 站姿股四头肌拉伸, 站姿拉大腿前侧]}
+  pigeon-stretch: {en: "Pigeon Stretch", says: [鸽子式, 鸽式, 鸽式拉伸, 臀部鸽子式拉伸]}
+  calf-stretch: {en: "Standing Calf Stretch", says: [小腿拉伸, 推墙小腿拉伸, 扶墙小腿拉伸, 腓肠肌拉伸]}
+  knee-to-chest: {en: "Knee-to-Chest Stretch", says: [抱膝, 抱膝拉伸, 仰卧抱膝拉伸, 下背抱膝拉伸, 双膝抱胸]}
+  foam-roll-quads: {en: "Foam Roll Quads", says: [泡沫轴大腿前侧, 泡沫轴滚大腿前侧, 泡沫轴放松股四头肌, 滚大腿前侧]}
+  foam-roll-calves: {en: "Foam Roll Calves", says: [泡沫轴小腿, 泡沫轴滚小腿, 滚小腿]}
+  cross-body-shoulder-stretch: {en: "Cross-Body Shoulder Stretch", says: [肩部拉伸, 肩后侧拉伸, 三角肌后束拉伸, 手臂横拉, 横拉手臂, 抱臂拉肩]}
+  overhead-triceps-stretch: {en: "Overhead Triceps Stretch", says: [三头拉伸, 三头肌拉伸, 肱三头肌拉伸, 过头三头拉伸, 上臂后侧拉伸, 头后拉肘]}
+  behind-back-chest-stretch: {en: "Behind-the-Back Chest Stretch", says: [胸部拉伸, 胸肌拉伸, 扩胸拉伸, 背后扣手, 背后扣手拉伸, 背后交握扩胸]}
+  kneeling-lat-stretch: {en: "Kneeling Lat Stretch", says: [背部拉伸, 背阔肌拉伸, 跪姿背阔肌拉伸, 婴儿式, 婴儿式拉伸, 祈祷式拉伸, Child's Pose]}
+  upper-back-stretch: {en: "Upper Back Stretch", says: [上背部拉伸, 上背伸展, 圆背拉伸, 抱球式拉伸, 菱形肌拉伸, 肩胛间拉伸]}
+  neck-side-stretch: {en: "Neck Side Stretch", says: [颈部拉伸, 脖子拉伸, 颈侧拉伸, 侧颈拉伸, 颈部侧屈拉伸, 斜方肌拉伸]}
+  standing-side-stretch: {en: "Standing Side Stretch", says: [体侧拉伸, 体侧伸展, 侧腰拉伸, 侧身拉伸, 站姿侧屈拉伸]}
+  worlds-greatest-stretch: {en: "World's Greatest Stretch", says: [最伟大拉伸, 最伟大的拉伸, 世界最伟大的拉伸, 世界上最伟大的拉伸, 弓步转体拉伸, WGS]}
+  frog-stretch: {en: "Frog Stretch", says: [青蛙式, 青蛙趴, 蛙式, 蛙趴, 蛙式拉伸, 内收肌拉伸]}
+  seated-twist-stretch: {en: "Seated Twist Stretch", says: [坐姿扭转, 坐式扭转, 坐姿脊柱扭转, 坐姿转体拉伸, 半鱼王式]}
+  wrist-forearm-stretch: {en: "Wrist and Forearm Stretch", says: [手腕拉伸, 前臂拉伸, 小臂拉伸, 腕屈肌拉伸, 腕伸肌拉伸, 手腕前臂伸展]}
+  foam-roll-upper-back: {en: "Foam Roll Upper Back", says: [泡沫轴上背, 泡沫轴滚上背, 泡沫轴滚背, 泡沫轴放松背部, 泡沫轴胸椎放松, 滚上背]}
+  foam-roll-glutes: {en: "Foam Roll Glutes", says: [泡沫轴臀部, 泡沫轴滚臀部, 泡沫轴滚屁股, 泡沫轴放松臀肌, 滚臀部]}
+  supine-twist-stretch: {en: "Supine Twist Stretch", says: [仰卧扭转, 仰卧扭转拉伸, 仰卧脊柱扭转, 仰卧转体, 仰卧扭腰拉伸, 躺姿扭转]}
+
+# 修正表：认错过的说法。上线后发现认错的往这里加，优先于上面的常见说法。
+corrections:
+  上斜哑铃推举: incline-dumbbell-press  # 以前按"包含"认成肩上的哑铃推举（§328 现状）
+
+# 光秃秃的叫法：不带器材、几个动作都可能这么叫。null = 不认（当作动作库里没有）。负责人 12-02 定："可以"（照 Claude 的建议）。
+bare:
+  深蹲: back-squat  # 记重量的多半是杠铃；现在的代码认成自重深蹲
+  硬拉: deadlift  # 现在的代码认成罗马尼亚硬拉
+  卧推: bench-press
+  弯举: dumbbell-curl
+  飞鸟: dumbbell-fly
+  推举: null  # 哑铃推举、杠铃站姿推举都常见
+  划船: null  # 杠铃俯身划船、坐姿绳索划船、单臂哑铃划船都常见
+  腿弯举: null  # 俯卧、坐姿两种
+  臂屈伸: null  # 双杠、颈后、仰卧、凳上都叫臂屈伸
+  弓步: null  # 后撤、行进、原地都叫弓步
+  箭步蹲: null
+  弓步蹲: null
+  举腿: null  # 仰卧、悬垂两种
+
+# 整理时发现动作库里没有的常见动作（不硬凑到相近的动作上，认不到就是"动作库里没有"）：
+#   仰卧起坐、户外跑步（现在"跑步""慢跑"认成跑步机慢跑，在家练的人会被当成要器械）、靠墙静蹲、哑铃俯身划船（双手）、杠铃相扑硬拉、法式推举、借力推（杠铃）、史密斯卧推、北欧挺、绳索后踢腿
+# 下面几个是把相近的说法归到了库里的动作上，审定时留意：
+#   直腿硬拉 → 罗马尼亚硬拉；面拉、绳索面拉 → 弹力带面拉（库里只有弹力带的）；相扑硬拉 → 壶铃相扑硬拉（库里没有杠铃的）

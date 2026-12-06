@@ -3,16 +3,23 @@
 - 上传先存到系统临时目录里的一个工作目录，读完时长不对的当场拒；转写在后台跑，整台服务器同时只转一个，
   别人在转时排队。工作目录在转完（成功或失败）后整个删掉：视频、声音都不留。
 - 进度放在内存里（服务重启就没了，这时显示"中断了，再传一次"）；转好的文字加密存在 DietStore 的 "videotext" 种类下。
-- 文字只是中间稿（§200 需求 5）：长期只留核对过的两份方案；下一步做好之前最多留 7 天，读列表、点开、再传时把过期的删掉。
-- 日志只记时长、句数、耗时，不记文件名和文字。
+- 文字只是中间稿（§200 需求 5）：长期只留核对过的两份方案；下一步做好之前最多留 7 天，读列表、点开、再传时把过期的删掉；
+  所有人过期的（连同方案、画面）服务起来后第一次用到时扫一遍、之后每天最多一次，他不回来也不一直留着。
+- 画面（§337 需求 10）：转完声音再每 2 秒取一帧，留下画面变了的最多 20 张小图，加密存在 "videoframes"（和文字同一个编号、
+  一起删）；出方案时一次交给他自己的看图模型读字，读过就只留读出的字、删掉图。取不出画面照旧只用声音。
+  视频本身照旧转完就删（"点秒数回看"要留视频到存或放弃为止，还没做）。
+- 转写质量（§337 需求 11）：字太少、没字的时段太多时记 poor，页面提示"声音不清楚，方案可能不全"。
+- 日志只记时长、句数、帧数、耗时，不记文件名和文字。
 """
 
 from __future__ import annotations
 
 import asyncio
+import base64
 import logging
 import shutil
 import tempfile
+import time
 import uuid
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -29,12 +36,14 @@ _log = logging.getLogger("ironm_agent.video_text")
 router: APIRouter = APIRouter()
 KIND = "videotext"
 PLAN_KIND = "videoplan"  # 按这段文字生成的两份方案（§201），和文字同一个编号，文字删了它也删
+FRAME_KIND = "videoframes"  # 视频里画面变了的几张小图（§337 需求 10），和文字同一个编号，文字删了它也删
 LIMIT = 20
 KEEP_DAYS = 7  # 转好的文字最多留几天
 CHUNK = 1024 * 1024
 _jobs: dict[str, dict[str, Any]] = {}  # 用户 → 正在转的这一个（或刚失败、还没看到的）
 _tasks: set[asyncio.Task[None]] = set()
 _one = asyncio.Lock()  # 整台服务器同时只转一个
+_swept: float | None = None  # 上次扫所有人过期的是什么时候（time.monotonic）
 
 
 def store_dep() -> Any:
@@ -59,8 +68,28 @@ def _days_left(x: dict[str, Any], now: datetime) -> int:
     return max(0, -(-(end - now) // timedelta(days=1))) if end else 0
 
 
+async def _sweep(store: Any) -> None:
+    """所有人过期的视频文字、方案、画面一起删（他不回来，图也不一直留在库里）：服务起来后第一次用到时扫一遍，之后每天最多一次。
+    看最后写入的时间：7 天没动过的一定过期了（created 不晚于它）。内存版（测试、自测）不用扫。"""
+    global _swept
+    from ironm_agent.recipes import PgDiet
+
+    if not isinstance(store, PgDiet) or (_swept is not None and time.monotonic() - _swept < 86400):
+        return
+    _swept = time.monotonic()
+    from mirobody.utils.db import execute_query
+
+    try:
+        await execute_query("DELETE FROM ironm_diet_kv WHERE kind IN (:a, :b, :c) AND updated_at < now() - make_interval(days => :d)",
+                            {"a": KIND, "b": PLAN_KIND, "c": FRAME_KIND, "d": KEEP_DAYS}, log_sql=False)  # fmt: skip
+    except Exception as e:  # 扫不成：下次再扫，不影响这次
+        _swept = None
+        _log.warning("video sweep failed: error_type=%s", type(e).__name__)
+
+
 async def _alive(store: Any, user_id: str) -> list[dict[str, Any]]:
-    """本人还没过期的视频文字；过期的（和读不出时间的）顺手删掉。"""
+    """本人还没过期的视频文字；过期的（和读不出时间的）顺手删掉。所有人的也顺带扫（_sweep）。"""
+    await _sweep(store)
     now = datetime.now(UTC)
     keep = []
     for x in await store.all(user_id, KIND):
@@ -70,6 +99,7 @@ async def _alive(store: Any, user_id: str) -> list[dict[str, Any]]:
         if end is None or end <= now:
             await store.delete(user_id, KIND, x["id"])
             await store.delete(user_id, PLAN_KIND, x["id"])
+            await store.delete(user_id, FRAME_KIND, x["id"])
             continue
         keep.append(x)
     return keep
@@ -80,6 +110,9 @@ def _summary(x: dict[str, Any], now: datetime | None = None) -> dict[str, Any]:
         "id": x["id"], "name": x.get("name", ""), "seconds": x.get("seconds", 0),
         "created": x.get("created", ""), "count": len(x.get("sentences") or []),
         "days_left": _days_left(x, now or datetime.now(UTC)),
+        "plan_failed": bool(x.get("plan_failed")),  # 出方案失败过：页面不再自动出（§332 需求 11）
+        "poor": bool(x.get("poor")),  # 声音不清楚，方案可能不全（§337 需求 11）
+        "frames": x.get("frames") or "none",  # 画面：ok 留了图、read 读过字、none 没有画面、failed 取不出或看图失败（图已删）
     }  # fmt: skip
 
 
@@ -99,15 +132,20 @@ async def _run(user_id: str, job: dict[str, Any], work: Path, store: Any) -> Non
         async with _one:
             job["state"] = "audio"
             out = await asyncio.to_thread(video_text.transcribe_file, work / "upload", progress)
+        frames, frames_state = list(out.get("frames") or []), str(out.get("frames_state") or "none")
         item = {
             "id": job["id"], "name": job["name"], "seconds": out["seconds"],
             "created": datetime.now(UTC).isoformat(timespec="seconds"), "sentences": out["sentences"],
+            "poor": video_text.quality(out["sentences"], out["seconds"])["poor"], "frames": frames_state,
         }  # fmt: skip
+        if frames:
+            await store.put(user_id, FRAME_KIND, job["id"], {"id": job["id"], "frames": [
+                {"t": f["t"], "jpeg": base64.b64encode(f["jpeg"]).decode()} for f in frames]})  # fmt: skip
         await store.put(user_id, KIND, job["id"], item)
         _jobs.pop(user_id, None)
         _log.info(
-            "video text done: seconds=%d sentences=%d ms=%d",
-            out["seconds"], len(out["sentences"]), out["ms"],
+            "video text done: seconds=%d sentences=%d frames=%d poor=%s ms=%d",
+            out["seconds"], len(out["sentences"]), len(frames), item["poor"], out["ms"],
         )  # fmt: skip
         # 离开了页面也看得到结果：写一条系统消息（§235）
         await notify(user_id, "video_text", "视频转成文字了", f"「{job['name']}」可以生成方案了", link=PLANS_LINK)
@@ -161,9 +199,14 @@ async def get_video_text(item_id: str, user_id: str = Depends(_verify()), store:
 
 @router.delete("/iron/api/video-text/{item_id}")
 async def delete_video_text(item_id: str, user_id: str = Depends(_verify()), store: Any = STORE) -> dict[str, Any]:
-    if not await store.delete(user_id, KIND, item_id):
-        raise HTTPException(404, "没有这条视频文字")
-    await store.delete(user_id, PLAN_KIND, item_id)
+    from ironm_agent.web_video_plan import busy, lock
+
+    async with lock(user_id):  # 方案还在后台生成时回 429：不然跑完又写回一份删不掉的
+        busy(user_id, item_id)
+        if not await store.delete(user_id, KIND, item_id):
+            raise HTTPException(404, "没有这条视频文字")
+        await store.delete(user_id, PLAN_KIND, item_id)
+        await store.delete(user_id, FRAME_KIND, item_id)
     return {"deleted": item_id}
 
 

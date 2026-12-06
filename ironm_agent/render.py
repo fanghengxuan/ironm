@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import re
+from datetime import datetime, timedelta
 from typing import Any
 
 from ironm_agent.answer_format import drop_said
@@ -174,11 +175,39 @@ def goal_card(draft: Draft, content: dict[str, Any]) -> list[dict[str, Any]]:
     return _card(draft, "改目标预览", body)
 
 
+def gear_card(draft: Draft, content: dict[str, Any]) -> list[dict[str, Any]]:
+    """对话里说到的器材加减（§344）：标题问要不要改，几行是改完的整份器材；网页上是"加上 / 不用"。"""
+    body = {"headline": content.get("headline", ""), "items": list(content.get("items") or [])}
+    return _card(draft, "改器材", body)
+
+
 def diet_card(draft: Draft, content: dict[str, Any]) -> list[dict[str, Any]]:
     """换饮食方案（§190）、按他情况排的饮食计划（§192）的预览：网页沿用训练记录那种卡片（标题、一句说明、几行、说明）。"""
     body = {"headline": content.get("headline", ""), "items": list(content.get("items") or []),
             "note": str(content.get("note") or "")}  # fmt: skip
     return _card(draft, f"{content.get('title') or '换饮食方案'}预览", body)
+
+
+RECEIPT_HOURS = 24  # 对话里直接记下的，回执上的"撤销"这么久内有效（§333 需求 8）
+
+
+def receipt_card(rid: str, title: str, undo: str, at: datetime) -> list[dict[str, Any]]:
+    """直接记下的一餐、一个读数（§333 需求 8）：回执带"撤销"，24 小时内点了就删掉这一条。
+    undo 是删这一条的接口地址；记错了不用再去饮食页、数据页找。"""
+    cid = f"receipt-{rid}"
+    content = {"title": title, "undo": undo, "until": (at + timedelta(hours=RECEIPT_HOURS)).isoformat()}
+    return [
+        {"type": "tool_call", "id": cid, "name": "已记下", "args": {"kind": "receipt"}},
+        {"type": "tool_result", "tool_call_id": cid, "content": json.dumps(content, ensure_ascii=False), "status": "ok"},
+    ]  # fmt: skip
+
+
+def kcal_card(draft: Draft, content: dict[str, Any]) -> list[dict[str, Any]]:
+    """调每日热量目标的预览（§333 需求 7）：标题、一句说明、几行；before / after 给网页画刻度尺（§341）。"""
+    k = content.get("kcal") or {}
+    body = {"headline": content.get("headline", ""), "items": list(content.get("items") or []),
+            "before": k.get("before"), "after": k.get("after")}  # fmt: skip
+    return _card(draft, "调热量预览", body)
 
 
 def temp_card(draft: Draft, content: dict[str, Any]) -> list[dict[str, Any]]:

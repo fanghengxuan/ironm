@@ -65,7 +65,7 @@ def menus(path: Path = MENUS_PATH) -> tuple[dict[str, dict[str, Any]], tuple[Ite
     raw: dict[str, Any] = load_yaml(path) if path.exists() else {"brands": {}, "items": []}  # type: ignore[assignment]
     items = tuple(
         Item(x["id"], x["brand"], x["name"], x["cat"], tuple(x.get("also") or ()),
-             tuple(Size(**{k: float(v) if k != "size" else str(v) for k, v in s.items()}) for s in x["sizes"]))  # fmt: skip
+             tuple(Size(**{k: float(v) if k != "size" else str(v) for k, v in s.items()}) for s in x["sizes"]))
         for x in raw.get("items") or []
     )
     return dict(raw.get("brands") or {}), items

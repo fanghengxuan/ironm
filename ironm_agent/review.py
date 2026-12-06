@@ -121,6 +121,7 @@ def _tool(
         "required": [*required, "why", "basis"]}}}  # fmt: skip
 
 
+RATIO_MIN, RATIO_MAX = 0.5, 0.9  # 今天按几成练（同对话里的 adjust_today）
 NOTE = "coach_note"
 CHECKUP = "checkup"  # 复查存的计划预览在草稿里的来源标记
 TOOLS: dict[str, dict[str, Any]] = {
@@ -143,10 +144,21 @@ _KEY = {"today": "review:today", "kcal": "review:kcal", "plan": "review:propose"
 _LOCKS: dict[str, asyncio.Lock] = {}  # 每个人一把：同一天的复查不并发跑两次
 
 
+def _said_sleep(inp: Inputs) -> tuple[float | None, str, str] | None:
+    """他今天说的睡眠（最新一条）：(小时, 几点说的, 怎么说的)。"""
+    e = inp.day.latest("sleep") if inp.day is not None else None
+    if e is None:
+        return None
+    what = e.text().split("（")[0]
+    return e.hours, e.at.astimezone().strftime("%H:%M"), what
+
+
 def facts(
     inp: Inputs, today: date, extra: Sequence[str] = ()
 ) -> tuple[dict[str, str], tuple[str, ...]]:
     """编好号的事实（F1…）和这些事实用到的资料编号；extra 是以前调整的效果和阶段事实（§89）。"""
+    from ironm_agent.adjust_ref import load_ratio, part_lines, reference
+    from ironm_agent.casefile import readiness
     from ironm_agent.illness import active, ago
     from ironm_agent.protools.movement import JOINT_NAMES
     from ironm_agent.protools.patterns import training_patterns
@@ -154,6 +166,15 @@ def facts(
     snap = inp.snapshot
     lines: list[str] = []
     refs: list[str] = list(COMMON)
+    said = _said_sleep(inp)
+    # 昨晚、近 3 天和本人平时比（§334 需求 1：以前只给 7 天平均，昨晚只睡 4 小时会被摊平）；
+    # 睡眠手环和他说的合成一行、标先后（需求 8）
+    for x in readiness(snap.readings, "", today).facts:
+        if x.startswith("睡眠") and said is not None:
+            x = f"{x}；他 {said[1]} 说{said[2]}"
+        lines.append("今天的身体数据 " + x)
+    if said is not None and not any(x.startswith("今天的身体数据 睡眠") for x in lines):
+        lines.append(f"今天的身体数据 睡眠：手环没有记录；他 {said[1]} 说{said[2]}")
     for r in compare(snap.readings, snap.profile, today):
         lines.append(r.line())
         refs += r.refs
@@ -167,6 +188,14 @@ def facts(
         lines.append("还没有训练计划")
     got = training_patterns(inp.logs, today, days=28, plan=inp.plan, plan_since=inp.since)
     lines += [f.detail() for f in got.findings] or list(got.notes)
+    if (load := load_ratio(inp.logs, today)) is not None:  # 训练负荷（§334 需求 2）
+        lines.append(load.line())
+    lines += [f"按部位：{x}" for x in part_lines(inp.logs, today)]
+    sick = any(True for _ in active(inp.illness, today))
+    ref = reference(snap.readings.sleep_hours, snap.readings.resting_hr, inp.logs, today, sick=sick,
+                    said_sleep=said[0] if said is not None else None)  # fmt: skip
+    if ref is not None:  # 参考成数（§334 需求 3）：模型可以不按，要写原因
+        lines.append(ref.line())
     for m in snap.metrics:
         if m.key in ("kcal_target", "protein_target", "bmr") and m.ok:
             lines.append(f"{m.name}：{m.text}")
@@ -175,12 +204,18 @@ def facts(
     if (o := inp.seen) is not None:  # 按记录估的实际消耗（§118），调不调热量由管家定（§163 需求 6）
         lines.append(f"按记录估的实际消耗：每天约 {o.tdee} 千卡（最近 {o.days} 天平均每天吃 {o.intake} 千卡，"
                      f"体重每周 {o.kg_per_week:+.2f} 公斤，称了 {o.weighins} 次）")  # fmt: skip
+        from ironm_agent.adjust_ref import kcal_line
+
+        weight = max(snap.readings.weight)[1] if snap.readings.weight else 0.0
+        if line := kcal_line(o.kg_per_week, weight, snap.profile.goal):  # 参考调整量（§334 需求 5）
+            lines.append(line)
     lines += [f"生病：{x}" for x in ill]
     for e in inp.illness:  # 好了的也给：病后第一次怎么练由管家定（§163）
         if not e.active and e.ended is not None and (today - e.ended).days <= 14:
             lines.append(f"生病经过：{ago(e.started, today)}说{e.what()}，{ago(e.ended, today)}好了")
-    for e in (inp.day.entries if inp.day is not None else []):  # 今天说的累、睡了几小时、只有几分钟、状态好
-        lines.append(f"今天他说：{e.text()}")
+    for e in (inp.day.entries if inp.day is not None else []):  # 今天说的累、只有几分钟、状态好（睡眠并进上面那行）
+        if e.kind != "sleep":
+            lines.append(f"今天他说：{e.text()}")
     for p in getattr(inp, "pain_details", None) or []:  # 近两周说疼：哪处、左右、在做哪个动作（§163）
         bits = [x for x in (p.get("side"), p.get("exercise") and f"做{p['exercise']}时", p.get("level")) if x]
         lines.append(f"说疼：{ago(p['day'], today)} {JOINT_NAMES.get(p['part'], p['part'])}" + (f"（{'，'.join(bits)}）" if bits else ""))
@@ -433,13 +468,13 @@ async def _call(
         done = done.model_copy(update={"appeared": today, "expires": done.expires or expiry(today)})
     if done is None:
         _log.info("review tool: tool=%s result=rejected", name)
-        return ("没执行：依据要写事实编号（至少一个 F，资料编号要存在）；危急情况不调训练；"
-                "改计划的操作要套得上、检查要过；热量要写多少千卡。按原因改了再调，或者不调。")  # fmt: skip
+        return str(a.get("_why_not") or ("没执行：依据要写事实编号（至少一个 F，资料编号要存在）；危急情况不调训练；"
+                   "改计划的操作要套得上、检查要过；热量要写多少千卡。按原因改了再调，或者不调。"))  # fmt: skip
     old = next((d for d in review.done if d.key == done.key), None)
     if old is not None:  # 同一项以后一次为准；前一次提的计划预览作废
         review.done.remove(old)
         if old.type == "propose":
-            await deps.training.cancel(user_id, str(old.value.get("draft")))
+            await deps.training.cancel(user_id, str(old.value.get("draft")), reason="replaced")
     review.done.append(done)
     _log.info("review tool: tool=%s result=ok", name)
     if done.type == "propose":
@@ -544,10 +579,33 @@ async def _apply(
             return Done(key="review:today", type="today", title="今天休息", why=why, basis=basis,
                         expect=expect, value={"rest": True}, **track)  # fmt: skip
         ratio = a.get("ratio")
-        if isinstance(ratio, int | float) and 0 < float(ratio) < 1:
+        # 和对话里一样只收 0.5–0.9（§332 需求 8）：要更低就是休息；以前 0.05 也能过
+        if isinstance(ratio, int | float) and not isinstance(ratio, bool) and RATIO_MIN <= float(ratio) <= RATIO_MAX:
             r = round(float(ratio), 2)
-            return Done(key="review:today", type="today", title=f"今天的训练按约{round(r * 10)}成练",
-                        why=why, basis=basis, expect=expect, value={"ratio": r}, **track)  # fmt: skip
+            from ironm_agent.adjust_ref import reference
+            from ironm_agent.illness import active
+
+            said = _said_sleep(inp)
+            # 和给模型看的参考同一个算法：正在生病时参考是休息，按几成练也记下偏了多少（12-02 审查）
+            ref = reference(inp.snapshot.readings.sleep_hours, inp.snapshot.readings.resting_hr, inp.logs, today,
+                            sick=any(True for _ in active(inp.illness, today)),
+                            said_sleep=said[0] if said is not None else None)  # fmt: skip
+            off = ({"ref": "休息" if ref.rest else f"{ref.low:g}-{ref.high:g}", "off": ref.off(r)}
+                   if ref is not None else {})  # fmt: skip
+            session = inp.plan.session_on(today) if inp.plan is not None else None
+            if session is not None:  # 算下来一组没减就不说按几成（§332 需求 7）
+                from ironm_agent.today import build as today_build
+
+                version = today_build(session, scale=r)
+                if not version.changed:  # 退回时说清是这个原因（12-02 审查：以前说成依据编号、危急情况那套）
+                    a["_why_not"] = (f"没执行：按 {r:g} 算下来今天一组都没少（每个动作至少留 1 组），就是照原计划练；"
+                                     "要减量就把成数调低或者让他休息，或者不调。")  # fmt: skip
+                    return None
+                title = f"今天的训练{version.changes[0]}"
+            else:
+                title = f"今天的训练按约{round(r * 10)}成练"
+            return Done(key="review:today", type="today", title=title,
+                        why=why, basis=basis, expect=expect, value={"ratio": r, **off}, **track)  # fmt: skip
         return None
     if kind == "plan":
         got = await _plan(user_id, deps, inp, a, why, basis, expect, today)
@@ -600,7 +658,7 @@ async def _plan(
         "base": str(a.get("_base") or ""),
     }  # 计划后来改过就不再给这份预览
     draft = await deps.training.add_draft(
-        user_id, "plan", content
+        user_id, "plan", content, source="checkup"
     )  # 存成预览，他同意才保存（§129）
     day = today or date.today()
     last = day + timedelta(days=-(-DRAFT_HOURS // 24))  # 预览还能确认的最后一天（24 小时：到明天）
@@ -639,7 +697,7 @@ async def _temp(
         return None
     content = {**plan_layers.content(start, end, why, got, got.lines, str(a.get("_root") or "")), "source": CHECKUP,
                "base": str(a.get("_base") or "")}  # fmt: skip
-    draft = await deps.training.add_draft(user_id, "temp", content)
+    draft = await deps.training.add_draft(user_id, "temp", content, source="checkup")
     span = f"{start.month}月{start.day}日" + (f"到{end.month}月{end.day}日" if end != start else "")
     return Done(key="review:temp", type="propose", title=f"建议{span}临时这样练：" + "；".join(got.lines)[:90],
                 why=why, basis=basis, expect=expect, value={"draft": draft.id, "temp": True},
@@ -659,9 +717,10 @@ async def _kcal(
     """管家定的热量调整（§163 需求 6）：调多少由它定，代码只守上下限（同对话里调热量，diet_adjust._apply）：
     单次不超过 ±300、累计不超过原目标 ±500、不低于基础代谢和安全下限、被下限推成反方向的不调；
     18 岁以下、孕期不减。超了按上下限执行并写明。"""
+    from ironm_agent.casefile import _thin
     from ironm_agent.diet_adjust import MAX_STEP, MAX_TOTAL
     from ironm_agent.diet_adjust import _apply as within_limits
-    from ironm_agent.special import MINOR, PREGNANCY, flags
+    from ironm_agent.special import MINOR, PREGNANCY, UNDERWEIGHT, flags
 
     delta = a.get("delta")
     by = {m.key: m for m in inp.snapshot.metrics}
@@ -671,8 +730,8 @@ async def _kcal(
     if target is None or target.value is None or bmr is None or bmr.value is None:
         return None
     want = round(float(delta))
-    special = flags(inp.snapshot.profile, risks(inp.snapshot.readings, inp.memory, today), today)
-    if want < 0 and special & {MINOR, PREGNANCY}:  # 特殊人群硬规则：不减热量（§90）
+    special = flags(inp.snapshot.profile, risks(inp.snapshot.readings, inp.memory, today) + _thin(inp.snapshot), today)
+    if want < 0 and special & {MINOR, PREGNANCY, UNDERWEIGHT}:  # 特殊人群硬规则：不减热量（§90；明显偏瘦 §338）
         return None
     prop, _ = within_limits(want, why, basis, target.value, bmr.value, inp.snapshot.profile, inp.diet)
     if prop is None:
@@ -720,7 +779,7 @@ async def _save_locked(user_id: str, deps: Deps, review: Review, today: date) ->
             carried.append(d)
         elif d.type == "propose" and d.value.get("draft") and d.value.get("draft") != new.value.get("draft"):
             try:
-                await deps.training.cancel(user_id, str(d.value["draft"]))
+                await deps.training.cancel(user_id, str(d.value["draft"]), reason="replaced")
             except Exception as e:
                 _log.info("replaced draft not cancelled: error_type=%s", type(e).__name__)
     update: dict[str, Any] = {"review": review, "carried": carried, "refused": refusals(state, today)}
@@ -813,8 +872,8 @@ async def _undo(user_id: str, deps: Deps, key: str, today: date, refuse: bool = 
         draft = await deps.training.draft(user_id, str(done.value.get("draft")))
         if draft is None or draft.state not in ("pending", "confirmed"):
             return None
-        if draft.state == "pending":
-            await deps.training.cancel(user_id, draft.id)
+        if draft.state == "pending":  # 系统因计划后来改过收起的记成被换掉，不算他取消（12-02 审查）
+            await deps.training.cancel(user_id, draft.id, reason="user" if refuse else "replaced")
         elif await deps.training.undo(user_id, draft.id) is None:
             return None
     if done.type == "kcal" and kcal_applied(done):  # 没确认过的建议没生效：拒绝时不去撤别的调整（§238）

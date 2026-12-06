@@ -68,6 +68,13 @@ def pains_of(raw: Any) -> list[dict[str, str]]:
     return out
 
 
+def _said_words(value: Any) -> str:
+    """他说的那句话。模型照字段结构交成对象（{"type": "肚子疼", "description": ..}）时取里面的说明（§298）。"""
+    if isinstance(value, Mapping):
+        value = value.get("description") or value.get("type") or ""
+    return str(value or "").strip()
+
+
 async def apply(
     user_id: str,
     told: Mapping[str, Any],
@@ -87,7 +94,7 @@ async def apply(
     today = today or date.today()
     at = at or datetime.now(UTC)
     out = Applied()
-    sick = str(told.get("sick") or "").strip()[:20]
+    sick = _said_words(told.get("sick"))[:20]
     better = BETTER.get(str(told.get("better") or "").strip())
     if sick or better:
         try:
