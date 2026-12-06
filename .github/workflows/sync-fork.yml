@@ -1,0 +1,48 @@
+name: sync-fork
+# Daily upstream sync for a fork that has no own commits.
+# Uses GitHub's server-side merge-upstream API: no checkout, no file edits, no push.
+on:
+  schedule:
+    - cron: '17 3 * * *'   # every day at 03:17 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: sync-fork
+  cancel-in-progress: false
+
+jobs:
+  merge-upstream:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Merge upstream into default branch
+        env:
+          GH_TOKEN: ${{ secrets.FORK_SYNC_TOKEN || secrets.GITHUB_TOKEN }}
+          BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          set -uo pipefail
+          echo "repo=${GITHUB_REPOSITORY} branch=${BRANCH} event=${GITHUB_EVENT_NAME}"
+
+          out=$(gh api -X POST "repos/${GITHUB_REPOSITORY}/merge-upstream" -f branch="${BRANCH}" 2>&1)
+          rc=$?
+          echo "$out"
+
+          if [ "$rc" -eq 0 ]; then
+            echo "sync ok"
+            exit 0
+          fi
+
+          if printf '%s' "$out" | grep -qi 'HTTP 409'; then
+            echo "conflict, manual sync needed"
+            exit 1
+          fi
+
+          if printf '%s' "$out" | grep -qi 'nothing to merge'; then
+            echo "already up to date"
+            exit 0
+          fi
+
+          echo "merge-upstream failed (exit ${rc})"
+          exit 1
