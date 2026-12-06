@@ -1,5 +1,5 @@
 name: sync-fork
-# Daily upstream sync for a fork that has no own commits.
+# Daily upstream sync for a fork.
 # Uses GitHub's server-side merge-upstream API: no checkout, no file edits, no push.
 on:
   schedule:
@@ -22,12 +22,17 @@ jobs:
           GH_TOKEN: ${{ secrets.FORK_SYNC_TOKEN || secrets.GITHUB_TOKEN }}
           BRANCH: ${{ github.event.repository.default_branch }}
         run: |
+          # the runner starts bash with -e; turn it off so we can inspect the API error
+          set +e
           set -uo pipefail
+
           echo "repo=${GITHUB_REPOSITORY} branch=${BRANCH} event=${GITHUB_EVENT_NAME}"
 
           out=$(gh api -X POST "repos/${GITHUB_REPOSITORY}/merge-upstream" -f branch="${BRANCH}" 2>&1)
           rc=$?
+          echo "----- merge-upstream response (exit ${rc}) -----"
           echo "$out"
+          echo "-----------------------------------------------"
 
           if [ "$rc" -eq 0 ]; then
             echo "sync ok"
@@ -36,6 +41,11 @@ jobs:
 
           if printf '%s' "$out" | grep -qi 'HTTP 409'; then
             echo "conflict, manual sync needed"
+            exit 1
+          fi
+
+          if printf '%s' "$out" | grep -qi 'HTTP 403'; then
+            echo "permission denied, token cannot write workflow files: set repo secret FORK_SYNC_TOKEN to a token with workflow scope"
             exit 1
           fi
 
