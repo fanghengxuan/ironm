@@ -6,6 +6,8 @@ exercise_images_everkinetic.yaml，后者有的动作用后者的）记着每张
 有起止两张图的动作合成一张来回切换的动图（scripts/make_exercise_gifs.py，§144），同许可、署原图作者。
 本机数据目录里有动图清单（exercise_gifs_local.json，§194）时，清单里有的动作优先用那里的动图、署清单写的作者；
 清单和图都只在本机，不进仓库。
+IronM 自己画的动作图（§352，scripts/make_ironm_images.py 生成）有的动作，图鉴改用它：动图、三张分解图（第 3 帧当封面），
+"跟着图做"的说明在 exercise_frames.yaml；图只在本机。
 """
 
 from __future__ import annotations
@@ -21,8 +23,10 @@ from ironm_agent.yamlfile import load_yaml
 MANIFEST = Path(__file__).with_name("exercise_images.yaml")
 EVERKINETIC = Path(__file__).with_name("exercise_images_everkinetic.yaml")
 ROOT = Path(__file__).resolve().parents[1]
-FILE_NAME = re.compile(r"^[a-z0-9-]+-(\d|local)\.(png|jpe?g|gif|webp)$")
+FILE_NAME = re.compile(r"^[a-z0-9-]+-(\d|local|ironm)\.(png|jpe?g|gif|webp)$")
 URL = "/iron/api/exercise-images/"
+FRAMES = Path(__file__).with_name("exercise_frames.yaml")
+OWN = "IronM 绘制"
 
 
 def image_dir() -> Path:
@@ -88,6 +92,21 @@ def gif_for(exercise_id: str) -> dict[str, Any] | None:
     return {"url": URL + name, "author": im.get("author", ""), "author_url": im.get("author_url", ""),
             "license": im.get("license", ""), "license_url": im.get("license_url", ""),
             "page": im.get("page", ""), "site": im.get("site", "wger"), "made": "由两张图合成"}  # fmt: skip
+
+
+@cache
+def _follow() -> dict[str, dict[str, Any]]:
+    data = load_yaml(FRAMES) if FRAMES.exists() else {}
+    return {str(k): v for k, v in ((data or {}).get("frames") or {}).items()}
+
+
+def ironm_for(exercise_id: str) -> dict[str, Any] | None:
+    """IronM 动作图（§352）：动图、三张分解图地址、封面（第 3 帧）和跟着图做的说明（没写好为 None）；本机图不全返回 None。"""
+    names = [f"{exercise_id}-ironm.webp", *(f"{exercise_id}-ironm-{n}.webp" for n in (1, 2, 3))]
+    if not all(FILE_NAME.match(n) and (image_dir() / n).is_file() for n in names):
+        return None
+    gif, *frames = ({"url": URL + n, "author": OWN, "own": True} for n in names)
+    return {"gif": gif, "frames": [f["url"] for f in frames], "cover": frames[2], "follow": _follow().get(exercise_id)}
 
 
 def image_path(name: str) -> Path | None:

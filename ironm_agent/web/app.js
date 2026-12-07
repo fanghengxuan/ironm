@@ -719,7 +719,7 @@ function gearSection() {
 // ---- 首页三块（spec [2026-10-23] §104 需求 3）：看一部分，点开就地展开 ----
 const exImg = (lib, name) => {
   const x = lib?.exercises?.find((e) => e.name === name);
-  return (x?.gif || x?.images?.[0])?.url || "";  // 有动图先用动图（§144）
+  return (x?.gif?.own ? x.images?.[0] : x?.gif || x?.images?.[0])?.url || "";  // 有动图先用动图（§144）；IronM 动作图用第 3 帧（§352）
 };
 function thumb(lib, name, cls = "thumb") {
   const url = exImg(lib, name);
@@ -3201,7 +3201,7 @@ async function moves(view) {
 
 function moveCard(x, video, open, best = null, q = "") {
   // 动作一行一个（§281 需求 3）：图（有视频放视频首帧；没图的用部位色浅底写首字）、名字、练哪、难度和器械，历史最佳有才显示
-  const url = (x.gif || x.images?.[0])?.url;
+  const url = (x.gif?.own ? x.images?.[0] : x.gif || x.images?.[0])?.url;  // IronM 动作图封面用第 3 帧（§352）
   const pic = video ? h("span", { class: "av-pic av-vid" }, h("video", { src: `${videoUrl(x.id)}#t=0.5`, muted: true, playsinline: true, preload: "metadata", "aria-hidden": "true" }), icon("play", "xs"))
     : url ? h("img", { class: "av-pic", src: url, alt: "", loading: "lazy" })
       : h("span", { class: `av-nopic ${avHue(x.part)}` }, x.name.slice(0, 1));
@@ -3288,7 +3288,8 @@ function exerciseSheet(x, note, has, admin, redraw, best) {
     h("div", { class: `av-facts${best === undefined ? " two" : ""}` }, fact("器械", x.equipment.join("、")), fact("难度", x.level),
       best === undefined ? null : best ? h("div", {}, h("span", {}, "历史最佳"), h("b", { class: "hot" }, String(best.weight_kg), h("small", {}, "kg")))
         : fact("历史最佳", "还没练过", "none")),
-    h("div", { class: "av-sec" }, h("h3", {}, "怎么做"), h("ol", { class: "av-steps" }, x.steps.map((t, i) => h("li", {}, h("span", { class: "av-sn" }, String(i + 1)), h("span", {}, t))))),
+    x.ironm ? followFrames(x)
+      : h("div", { class: "av-sec" }, h("h3", {}, "怎么做"), h("ol", { class: "av-steps" }, x.steps.map((t, i) => h("li", {}, h("span", { class: "av-sn" }, String(i + 1)), h("span", {}, t))))),
     h("div", { class: "av-sec" }, h("h3", {}, "要点"), list(x.cues, "ok", "check")),
     h("div", { class: "av-sec" }, h("h3", {}, "常见错误"), list(x.mistakes, "bad", "x")),
     h("div", { class: "av-swap" },
@@ -3304,13 +3305,28 @@ function exerciseSheet(x, note, has, admin, redraw, best) {
     h("p", { class: "caption" }, note));  // 管理员上传视频的入口先不放（§231），videoAdmin 和接口留着
 }
 
+// 跟着图做（§352 需求 2）：IronM 三帧一帧一行，原步骤分到帧下；图上没画的返回步骤单独一行"回来"；用力格按帧加深，换边动作三格全亮
+function followFrames(x) {
+  const f = x.ironm;
+  return h("div", { class: "av-sec" }, h("h3", {}, "跟着图做"),
+    h("div", { class: "fw-list" }, f.frames.map((src, i) => h("div", { class: "fw-row" },
+      h("img", { src, alt: `${x.name}：${f.labels[i]}`, loading: "lazy" }),
+      h("div", { class: "fw-t" },
+        h("div", { class: "fw-hd" }, h("b", {}, h("span", { class: "fw-n" }, String(i + 1)), f.labels[i]),
+          h("span", { class: "fw-force", "aria-label": `用力 ${f.alt ? 3 : i + 1} 格，共 3 格` }, "用力", [0, 1, 2].map((k) => h("i", { class: f.alt || k <= i ? "on" : "" })))),
+        h("p", { class: "fw-cap" }, f.captions[i]),
+        f.at[i].length ? h("ul", {}, f.at[i].map((k) => h("li", {}, x.steps[k]))) : null)))),
+    f.back != null ? h("p", { class: "fw-back" }, h("b", {}, "回来"), h("span", {}, x.steps[f.back])) : null,
+    h("p", { class: "caption" }, "图上颜色越深，那块肌肉越用力"));
+}
+
 // 动作配图（来自 wger、Everkinetic，CC BY-SA）：起止两张并排，下面署名（spec [2026-10-23] §32）；合成的动图单张放，注明合成（§144）
 function moveImages(images) {
   const link = (text, href) => (href ? h("a", { href, target: "_blank", rel: "noopener noreferrer" }, text) : h("span", {}, text));
   const im = images[0];
   return h("figure", { class: "move-figure" },
-    h("div", { class: `move-frames n${images.length}` }, images.map((x, i) => h("img", { src: x.url, alt: x.made ? "动作演示" : i ? "动作结束" : "动作开始", loading: "lazy" }))),
-    h("figcaption", { class: "caption" }, im.made ? "动图：" : "图：", link(im.author, im.author_url), im.made ? ` · ${im.made}` : "", " · 来自 ", link(im.site || "wger", im.page), " · ", link(im.license, im.license_url)));
+    h("div", { class: `move-frames n${images.length}` }, images.map((x, i) => h("img", { class: x.own ? "own" : null, src: x.url, alt: x.made || x.own ? "动作演示" : i ? "动作结束" : "动作开始", loading: "lazy" }))),
+    im.own ? h("figcaption", { class: "caption" }, `图：${im.author}`) : h("figcaption", { class: "caption" }, im.made ? "动图：" : "图：", link(im.author, im.author_url), im.made ? ` · ${im.made}` : "", " · 来自 ", link(im.site || "wger", im.page), " · ", link(im.license, im.license_url)));
 }
 
 // 管理员：给动作上传、更换、删除官方视频。暂时不在页面上（§231），接口保留，以后要用时放回动作详情

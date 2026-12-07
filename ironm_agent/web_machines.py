@@ -8,7 +8,7 @@ from typing import Any
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 
 from ironm_agent import machines as mc
-from ironm_agent.exercise_images import gif_for, images_for
+from ironm_agent.exercise_images import gif_for, images_for, ironm_for
 from ironm_agent.exercises import library
 from ironm_agent.meals import MAX_PHOTO_BYTES
 from ironm_agent.user_models import OWN_FAILED
@@ -21,9 +21,9 @@ PHOTO = File(...)
 
 
 def _picture(move_ids: tuple[str, ...]) -> dict[str, Any] | None:
-    """卡片配图：按动作顺序找第一个有动图或图片的。"""
+    """卡片配图：按动作顺序找第一个有图的；IronM 动作图用第 3 帧（§352），其次动图、图片。"""
     for i in move_ids:
-        if got := gif_for(i) or next(iter(images_for(i)), None):
+        if got := ((im := ironm_for(i)) and im["cover"]) or gif_for(i) or next(iter(images_for(i)), None):
             return got
     return None
 

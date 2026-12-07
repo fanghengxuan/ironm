@@ -22,7 +22,7 @@ from ironm_agent import imports, weather
 from ironm_agent import profile as profiles
 from ironm_agent.brief import cheer, hero_line, today_brief, weekly_review
 from ironm_agent.casefile import Snapshot, risks
-from ironm_agent.exercise_images import gif_for, images_for
+from ironm_agent.exercise_images import gif_for, images_for, ironm_for
 from ironm_agent.exercise_names import english, says
 from ironm_agent.exercises import EQUIPMENT, NOTE, PARTS, library
 from ironm_agent.healthdata import read_all
@@ -214,8 +214,10 @@ async def get_exercises(user_id: str = Depends(_verify())) -> dict[str, Any]:
         "exercises": [
             {
                 **x.model_dump(),
-                "images": images_for(x.id),
-                "gif": gif_for(x.id),
+                # 有 IronM 动作图的用它（§352）：封面是第 3 帧，ironm 带三帧和跟着图做的说明
+                "images": [im["cover"]] if (im := ironm_for(x.id)) else images_for(x.id),
+                "gif": im["gif"] if im else gif_for(x.id),
+                "ironm": {"frames": im["frames"], **im["follow"]} if im and im["follow"] else None,
                 "hits": hits.get(x.id, {"main": [], "assist": []}),
                 "says": list(says(x.id)),  # 常见说法、英文名（§328 需求 7：图鉴显示、搜索）
                 "en": english(x.id),

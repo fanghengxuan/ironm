@@ -12,6 +12,7 @@
   --wood: #ebebf2; --wood-dark: #e2e2ec; --wood-light: #f1f1f6; --plank: #f6f5fa;  /* §131 木框的变量，现在是细线和浅底 */
   --hero: #ffffff; --hero-ink: #1d1d26; --hero-muted: #757588; --hero-line: #ebebf2; --hero-accent: #f2603f;
   --icon-bg: #eeebfa;  /* 图标的浅紫圆底 */
+  --mus1: #e8461e; --mus2: #f8b79f;  /* IronM 动作图里主练、协同肌肉的颜色（§352） */
   --metal: #1e2324; --metal-ink: #eef1f3; --metal-muted: #9ba3a8;  /* 页头的深色和上面的字（§209）；记录页的周报上半截也用（§272） */
   --shadow: 0 1px 2px rgb(40 30 60 / 4%), 0 6px 20px rgb(40 30 60 / 5%);
   --shadow-lg: 0 10px 40px rgb(40 30 60 / 12%);
@@ -4681,3 +4682,23 @@ svg.pv-turn { transform: rotate(90deg); }
 .pk-per b { font-size: 15px; color: var(--ink); }
 .pk-suit { font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* §282 pk end */
+/* §352 跟着图做：IronM 动作图在上，三帧一帧一行，左图右字 */
+.move-frames.n1 img.own { aspect-ratio: 5 / 4; }
+.fw-list { display: grid; gap: 10px; }
+.fw-row { display: grid; grid-template-columns: 120px 1fr; gap: 12px; align-items: start; background: var(--sunken); border-radius: 18px; padding: 8px; }
+.fw-row img { width: 120px; height: 120px; border-radius: 13px; background: var(--surface); object-fit: contain; display: block; }
+.fw-t { min-width: 0; padding: 4px 4px 4px 0; }
+.fw-hd { display: flex; align-items: center; gap: 8px; }
+.fw-hd b { font-size: 15px; font-weight: 700; display: flex; align-items: center; gap: 6px; color: var(--ink); }
+.fw-n { flex: none; width: 22px; height: 22px; border-radius: 50%; background: var(--ink); color: var(--surface); font-size: 12px; font-weight: 700; display: grid; place-items: center; }
+.fw-force { margin-left: auto; display: flex; align-items: center; gap: 3px; font-size: 12px; color: var(--muted); }
+.fw-force i { width: 10px; height: 14px; border-radius: 3px; background: var(--line); }
+.fw-force i.on { background: var(--mus1); }
+.fw-cap { margin: 6px 0 0; font-size: 15px; font-weight: 600; color: var(--ink); line-height: 1.45; }
+.fw-row ul { list-style: none; margin: 4px 0 0; padding: 0; }
+.fw-row li { font-size: 13px; color: var(--ink-2); line-height: 1.5; padding: 2px 0 2px 12px; position: relative; }
+.fw-row li::before { content: ""; position: absolute; left: 2px; top: 10px; width: 4px; height: 4px; border-radius: 50%; background: var(--muted); }
+.fw-back { display: flex; gap: 10px; align-items: baseline; margin: 10px 0 0; padding: 10px 12px; border-radius: 14px; border: 1px dashed var(--line); font-size: 14px; color: var(--ink-2); line-height: 1.5; }
+.fw-back b { flex: none; font-weight: 700; color: var(--ink); }
+.fw-list + .caption, .fw-back + .caption { margin-top: 6px; }
+/* §352 end */
