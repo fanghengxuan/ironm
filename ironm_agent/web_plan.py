@@ -151,6 +151,79 @@ async def edit_plan(
     return {**out, "draft": done["draft"]}
 
 
+# ---- 计划卡片上直接改（spec [2026-10-23] §354）：改的是还没确认的草稿，和计划页同一套套用和检查 ----
+
+
+class DraftEditIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    day: int = Field(ge=1, le=7)
+    edit: PlanEdit
+
+
+async def _pending_plan(store: TrainingStore, user_id: str, draft_id: str) -> tuple[Any, Plan]:
+    d = await store.draft(user_id, draft_id)
+    if d is None or d.kind != "plan":
+        raise HTTPException(404, "这份计划预览不存在")
+    if d.state != "pending" or d.expired():
+        raise HTTPException(409, "这份预览已经处理过或过期了，不能再改")
+    return d, Plan.model_validate(d.content["plan"])
+
+
+@router.get("/iron/api/drafts/{draft_id}/alternatives")
+async def draft_alternatives(
+    draft_id: str,
+    day: int,
+    exercise: str,
+    user_id: str = Depends(_verify()),
+    store: TrainingStore = TRAINING,
+    memory: MemoryStore = STORE,
+    pain: Any = PAIN,
+) -> dict[str, Any]:
+    _, plan = await _pending_plan(store, user_id, draft_id)
+    equipment, injured, special = await _limits(user_id, memory, pain)
+    logs = [x.log for x in await store.workouts(user_id, date.today() - timedelta(days=90))]
+    return {"alternatives": alternatives(plan, day, exercise[:30], equipment=equipment, injured=injured,
+                                         special=special, logs=logs)}  # fmt: skip
+
+
+@router.post("/iron/api/drafts/{draft_id}/edit")
+async def edit_draft(
+    draft_id: str,
+    body: DraftEditIn,
+    user_id: str = Depends(_verify()),
+    store: TrainingStore = TRAINING,
+    memory: MemoryStore = STORE,
+    pain: Any = PAIN,
+) -> dict[str, Any]:
+    from ironm_agent.constraints import Context, annotate_plan
+    from ironm_agent.render import plan_card_data
+
+    d, plan = await _pending_plan(store, user_id, draft_id)
+    if body.edit.kind not in ("edit", "swap", "remove"):
+        raise HTTPException(422, "卡片上只能改组次、换动作、去掉动作")
+    if all(s.day != body.day for s in plan.sessions):
+        raise HTTPException(409, "这天按计划休息，没有可改的动作")
+    equipment, injured, special = await _limits(user_id, memory, pain)
+    got = edit(plan, body.day, [body.edit.model_copy(update={"line": ""})], equipment=equipment,
+               injured=injured, special=special)  # fmt: skip
+    if not got.lines:
+        raise HTTPException(409, "；".join(got.skipped) or "没有变化")
+    if got.problems:
+        raise HTTPException(422, "这样改有问题：" + "；".join(got.problems))
+    new = annotate_plan(got.plan, Context(injuries=tuple(injured)))
+    said = str(d.content.get("said", d.content.get("changes") or ""))  # 管家原来写的"改了什么"
+    edits = [*d.content.get("edits", []), *got.lines][-20:]
+    changes = "；".join(x for x in (said, "你在卡片上改了：" + "；".join(edits)) if x)[:600]
+    await store.amend(user_id, draft_id, {**d.content, **plan_content(new, changes), "said": said, "edits": edits})
+    now_d = await store.draft(user_id, draft_id)
+    stored = await store.plan(user_id)
+    _log.info("draft edited: kind=%s", body.edit.kind)
+    return {"status": "ok", "lines": got.lines, "notes": got.notes, "warnings": got.warnings,
+            "plan": new.model_dump(mode="json"),
+            "card": plan_card_data(now_d, stored.plan if stored else None) if now_d else None}  # fmt: skip
+
+
 @router.delete("/iron/api/plan/today")
 async def reset_today(user_id: str = Depends(_verify()), days: Any = DAY) -> dict[str, Any]:
     """今天的改动不要了，回到原计划。"""
@@ -263,6 +336,7 @@ class IntakeIn(BaseModel):
     minutes: Literal[30, 45, 60, 90] | None = None
     injuries: list[str] = Field(default_factory=list, max_length=7)
     note: str = Field(default="", max_length=30)
+    no_injury: bool = False  # 伤病选了"都没有"（§353 需求 4）
     answered: list[Literal["conditions", "symptoms"]] = Field(default_factory=list, max_length=2)  # 答了哪屏安全题（§324）
     conditions: list[Literal["cardiac", "hypertension", "diabetes", "kidney", "medication", "pregnancy",
                              "surgery"]] = Field(default_factory=list, max_length=7)  # fmt: skip
@@ -276,7 +350,7 @@ async def put_intake(
 ) -> dict[str, Any]:
     """没答的不写；答了的各写一条（来源"你改过的"、原话标"档案里填的"），同一件事之前的标成被取代。"""
     from ironm_agent.facts import INJURY, derive, derive_schedule, key_of, side_in
-    from ironm_agent.gear import FORM, SCREENING
+    from ironm_agent.gear import FORM, NO_INJURY, SCREENING
     from ironm_agent.memory_store import Change, Item, new_id, now
     from ironm_agent.protools.builder import LEVEL_NAMES
 
@@ -285,6 +359,8 @@ async def put_intake(
     note = " ".join(body.note.split())
     if note and not body.injuries:
         raise HTTPException(422, "先选哪里有伤病，再补一句")
+    if body.no_injury and body.injuries:
+        raise HTTPException(422, "选了有伤病就不能再选都没有")
     if (body.conditions and "conditions" not in body.answered) or (body.symptoms and "symptoms" not in body.answered):
         raise HTTPException(422, "安全问题答了才能存")
     items = [x for x in await memory.items(user_id) if x.status in ("active", "pending")]
@@ -318,6 +394,9 @@ async def put_intake(
             data.pop("side", None)
         key = key_of(INJURY, data)
         put(INJURY, text, data, key, [x for x in items if x.category == INJURY and x.key == key])
+        changes.extend(Change(kind="status", id=x.id, status="superseded") for x in items if x.key == NO_INJURY)
+    if body.no_injury:
+        put("special", "没有伤病", {}, NO_INJURY, [x for x in items if x.key == NO_INJURY])
     if body.answered:  # 安全题（§324）：特殊情况按代码各一条，再加一条"安全问题"写明答了什么
         for code in dict.fromkeys(c for c in body.conditions if c in SPECIAL_TEXT):
             k = f"special:{code}"

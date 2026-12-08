@@ -510,6 +510,8 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--a
 .cd-li b { font-weight: 500; min-width: 0; overflow-wrap: anywhere; }
 .cd-li:first-child b { font-weight: 700; }
 .cd-li span { flex: none; font-size: 12px; color: var(--muted); }
+.cd-li.tap { width: 100%; padding: 2px 0; border: 0; background: none; color: inherit; font: inherit; font-size: 14px; text-align: left; cursor: pointer; }  /* 计划卡片上点动作改（§354） */
+.cd-li.tap span { display: inline-flex; align-items: center; gap: 2px; }
 .cd-off { display: flex; align-items: center; gap: 8px; border: 1.5px dashed var(--line); border-radius: 12px; padding: 6px 10px; font-size: 13px; color: var(--muted); }
 .cd-off b { color: var(--ink-2); font-size: 14px; }
 .cd-off.gone { border-color: var(--accent); color: var(--accent-text); }
@@ -3291,6 +3293,38 @@ input.scrub.dragging { cursor: grabbing; box-shadow: 0 0 0 2px var(--accent) !im
 .tp-meal.todo .tp-head b { color: var(--muted); }
 .tp-empty { margin: 8px 0; }
 
+/* 训练页氛围（§355）：光只在屏幕边缘、不挡点按、在面板下面；亮度 --i 由页面按这一组做到几成给 */
+.live-fx { position: fixed; inset: 0; z-index: 15; pointer-events: none; opacity: 0; transition: opacity .5s; --i: .3; }
+.live-fx.work, .live-fx.rest { opacity: 1; }
+.live-fx i { position: absolute; inset: 0; }
+.live-fx .lfx-edge { opacity: calc(var(--i) * .85); transition: opacity 1s; }
+.lfx-edge::before { content: ""; position: absolute; inset: 0; box-shadow: inset 0 0 64px 12px var(--accent), inset 0 0 0 3px var(--accent); }
+.work .lfx-edge::before { animation: lfx-breathe 3s ease-in-out infinite; }
+.live-fx.push .lfx-edge { opacity: 1; }
+.push .lfx-edge::before { box-shadow: inset 0 0 100px 24px var(--fire), inset 0 0 0 4px var(--accent), inset 0 0 24px 6px var(--amber); animation-duration: 1.5s; }
+@keyframes lfx-breathe { 0%, 100% { opacity: .5; } 50% { opacity: 1; } }
+.live-fx.rest .lfx-edge { opacity: 0; }
+/* 休息：沉成底边一条，最后 3 秒涨上来 */
+.live-fx .lfx-floor { top: auto; height: 64px; opacity: 0; background: linear-gradient(to top, var(--accent), transparent); transition: height 3s cubic-bezier(.4, 0, .6, 1), opacity .6s; }
+.live-fx.rest .lfx-floor { opacity: .45; }
+.live-fx.rest.rise .lfx-floor { height: 45%; opacity: .8; }
+/* 破纪录：四角冲进来一次 */
+.live-fx .lfx-burst { opacity: 0; background: radial-gradient(circle at 0 0, var(--accent), transparent 42%), radial-gradient(circle at 100% 0, var(--accent), transparent 42%),
+  radial-gradient(circle at 0 100%, var(--accent), transparent 42%), radial-gradient(circle at 100% 100%, var(--accent), transparent 42%); }
+.live-fx .lfx-burst.go { animation: lfx-burst 1.3s ease-out 1; }
+@keyframes lfx-burst { 0% { opacity: 0; transform: scale(1.25); } 18% { opacity: .75; transform: none; } 100% { opacity: 0; transform: none; } }
+/* 减弱动态效果：只留一圈静态描边，做组红、休息绿 */
+.live-fx.calm .lfx-edge, .live-fx.calm.rest .lfx-edge { opacity: 1; transition: none; }
+.live-fx.calm .lfx-edge::before { animation: none; box-shadow: inset 0 0 0 3px var(--accent); }
+.live-fx.calm.rest .lfx-edge::before { box-shadow: inset 0 0 0 3px var(--good); }
+.live-fx.calm .lfx-floor, .live-fx.calm .lfx-burst { display: none; }
+/* 打气话：从上面落下，几秒后自己走 */
+.live-cheer { position: fixed; top: calc(env(safe-area-inset-top, 0px) + 76px); left: 50%; z-index: 16; width: min(calc(100% - 32px), calc(var(--max) - 32px));
+  pointer-events: none; padding: 12px 16px; border-radius: 20px; background: var(--metal); color: var(--metal-ink); font-size: 15px; font-weight: 700; line-height: 1.4;
+  box-shadow: var(--shadow-lg); opacity: 0; transform: translate(-50%, -14px); transition: opacity .25s, transform .35s cubic-bezier(.2, .9, .3, 1.2); }
+.live-cheer.on { opacity: 1; transform: translate(-50%, 0); }
+@media (prefers-reduced-motion: reduce) { .live-cheer { transform: translate(-50%, 0); transition: opacity .2s; } }
+
 /* ---- 消息（§235）：顶栏铃铛、消息页 ---- */
 .bar-right { justify-self: end; display: flex; align-items: center; gap: 6px; }  /* 顶栏还是三列：铃铛和头像一起放在右边那一列 */
 .bar-bell { position: relative; width: 38px; height: 38px; border-radius: 50%; display: grid; place-items: center; background: var(--surface); color: var(--ink-2); text-decoration: none; }
@@ -4702,3 +4736,4 @@ svg.pv-turn { transform: rotate(90deg); }
 .fw-back b { flex: none; font-weight: 700; color: var(--ink); }
 .fw-list + .caption, .fw-back + .caption { margin-top: 6px; }
 /* §352 end */
+

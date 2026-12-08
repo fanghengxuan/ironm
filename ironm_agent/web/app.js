@@ -1782,6 +1782,11 @@ function scopeSeg(isToday, st) {
 async function planEdit(ctx, st, edit, msg = null) {
   const scope = ctx.isToday ? st.v : "always";
   try {
+    if (ctx.draft) {  // 计划卡片上改（§354）：改的是还没确认的预览
+      const r = await api(`/iron/api/drafts/${encodeURIComponent(ctx.draft)}/edit`, { method: "POST", body: JSON.stringify({ day: ctx.day, edit }) });
+      closeSheet(); ctx.onDone(r);
+      return true;
+    }
     const r = await api("/iron/api/plan/edit", { method: "POST", body: JSON.stringify({ day: ctx.day, scope, edit }) });
     closeSheet(); render(); planEdited(r, scope);
     return true;
@@ -1837,7 +1842,7 @@ function itemSheet(ctx, it, st) {
   } }, only ? "这天只剩这一个动作，不能去掉" : "去掉这个动作");
   openSheet(it.exercise,
     h("div", { class: "ie-head" }, thumb(ctx.lib, it.exercise), h("p", { class: "muted" }, `${ctx.name} · 现在 ${it.sets} 组 × ${it.reps}`)),
-    scopeSeg(ctx.isToday, st), steps, save,
+    ctx.draft ? h("p", { class: "caption" }, "改的是这张预览，确认才保存") : scopeSeg(ctx.isToday, st), steps, save,
     h("button", { class: "btn ghost block", type: "button", onclick: () => swapSheet(ctx, it, st) }, icon("dumbbell", "sm"), "换动作"),
     drop, msg);
 }
@@ -1845,10 +1850,12 @@ function itemSheet(ctx, it, st) {
 async function swapSheet(ctx, it, st) {
   const box = h("div", { class: "alt-list" }, ...skeleton(64, 64, 64));
   const msg = h("p", { class: "muted", role: "status" });
-  openSheet(`换掉 ${it.exercise}`, scopeSeg(ctx.isToday, st), box, msg,
-    h("button", { class: "link", type: "button", onclick: () => askCoach(`${ctx.name}的${it.exercise}想换个动作，换成什么好？`) }, "都不合适？问 IronM"));
+  const q = `${ctx.name}的${it.exercise}想换个动作，换成什么好？`;
+  openSheet(`换掉 ${it.exercise}`, ctx.draft ? null : scopeSeg(ctx.isToday, st), box, msg,
+    h("button", { class: "link", type: "button", onclick: () => (ctx.draft ? (closeSheet(), ask(q)) : askCoach(q)) }, "都不合适？问 IronM"));
+  const from = ctx.draft ? `/iron/api/drafts/${encodeURIComponent(ctx.draft)}/alternatives` : "/iron/api/plan/alternatives";
   let r;
-  try { r = await api(`/iron/api/plan/alternatives?day=${ctx.day}&exercise=${encodeURIComponent(it.exercise)}`); }
+  try { r = await api(`${from}?day=${ctx.day}&exercise=${encodeURIComponent(it.exercise)}`); }
   catch (err) { box.replaceChildren(failed(err, () => swapSheet(ctx, it, st))); return; }
   if (!r.alternatives.length) {
     box.replaceChildren(h("p", { class: "muted" }, "按你的器械和身体情况，没找到合适的替代动作，可以问问 IronM。"));
@@ -6819,6 +6826,10 @@ function msgView(msg) {
     msg.done && (msg.text || "").startsWith(NO_MODEL.slice(0, 22)) ? h("button", { class: "btn small", type: "button", onclick: () => modelSheet() }, "去填模型") : null,
     msg.notices.map((t) => h("div", { class: "msg-note" }, t)),
     msg.done && msg.options?.length ? optionsView(msg) : null,
+    // 补全档案（§353）：只在最新一条回答下面给，点开建档里缺的那几屏
+    msg.done && msg.intake?.length && chat.messages[chat.messages.length - 1] === msg
+      ? h("button", { class: "btn small", type: "button", disabled: chat.busy, onclick: () => intakeSheet(msg.intake) },
+        `补全档案（${msg.intake.map((k) => INTAKE_NAMES[k] || k).join("、")}）`) : null,
     msg.cards.map((c) => cardView(msg, c)),
     receiptsView(msg),
     msg.error ? h("div", { class: "msg-note" }, msg.error) : null,
@@ -6837,6 +6848,7 @@ function applyBlock(msg, b) {
       if (b.id === "turn") { msg.turn = b.args?.turn || ""; break; }  // 这一轮的编号：评价时带回（spec [2026-10-23] §31）
       if (b.id === "sources") break;
       if (b.id === "options") { msg.options = (b.args?.options || []).map((o) => ({ ...o })); break; }  // 推荐下面的按钮（§261）
+      if (b.id === "intake") { msg.intake = b.args?.missing || []; break; }  // 建档没填的：给"补全档案"按钮（§353）
       if (String(b.id || "").startsWith("card-")) { if (!msg.cards.some((c) => c.id === b.id)) msg.cards.push({ id: b.id, kind: b.args?.kind, draft: b.args?.draft, data: null, state: "", busy: false, error: "" }); break; }
       if (String(b.id || "").startsWith("receipt-")) { msg.receipts ||= []; if (!msg.receipts.some((c) => c.id === b.id)) msg.receipts.push({ id: b.id, data: null, state: "", busy: false }); break; }
       if (!msg.steps.some((x) => x.id === b.id)) msg.steps.push({ id: b.id, name: b.name || "", task: b.args?.["任务"] || "", result: "", done: false });
@@ -6973,7 +6985,7 @@ function cdImpact(d) {  // "每周组数：臀 16 → 19、腘绳肌 9 → 12" �
     }));
   });
 }
-function cdDays(d) {  // 整份新计划：每天一块，练的那天配第一个动作的图
+function cdDays(d, tap = null) {  // 整份新计划：每天一块，练的那天配第一个动作的图；tap：待确认时点动作改（§354）
   const ses = new Map((d.sessions || []).map((s) => [s.day, s])), removed = new Set(d.removed || []);
   return h("div", { class: "cd-days" }, CD_DAYS.map((day) => {
     const s = ses.get(day);
@@ -6981,7 +6993,9 @@ function cdDays(d) {  // 整份新计划：每天一块，练的那天配第一�
     const its = (s.items || []).map(cdItem);
     return h("div", { class: `cd-dt${s.changed && d.replaces ? " changed" : ""}` }, h("h4", {}, day, h("i", {}, s.name), h("em", {}, `约 ${s.minutes} 分钟`)),
       its.length ? cdThumb(its[0].name, "cd-hero") : h("span"),
-      h("div", { class: "cd-lis" }, its.map((x) => h("div", { class: "cd-li" }, h("b", {}, x.name), h("span", {}, x.sets)))));
+      h("div", { class: "cd-lis" }, its.map((x) => tap
+        ? h("button", { class: "cd-li tap", type: "button", "aria-label": `改${x.name}`, onclick: () => tap(day, x.name) }, h("b", {}, x.name), h("span", {}, x.sets, icon("chevron", "xs")))
+        : h("div", { class: "cd-li" }, h("b", {}, x.name), h("span", {}, x.sets)))));
   }));
 }
 function cdRuler(before, after, mode = "") {  // 刻度尺：mode ""=待确认，ok=已调，lock=之后又调过撤不了，off=作废、取消、撤销
@@ -7053,7 +7067,7 @@ function cardView(msg, card) {
   const mode = state === "confirmed" && !voided ? (locked ? "lock" : "ok") : "off";
   const body = plan
     ? (handled ? [cdWeek(d, mode)]
-      : [d.changes ? h("p", { class: "cd-say" }, d.changes) : null, cdWeek(d), d.rows ? cdSwaps(d) : cdDays(d),
+      : [d.changes ? h("p", { class: "cd-say" }, d.changes) : null, cdWeek(d), d.rows ? cdSwaps(d) : cdDays(d, (day, name) => cardItemSheet(msg, card, day, name)),
         ...(d.skipped || []).map((x) => h("p", { class: "msg-note" }, `没改：${x}`)), d.hint ? h("p", { class: "muted" }, d.hint) : null,
         ...cdImpact(d)])
     : ruler
@@ -7119,9 +7133,24 @@ function receiptsView(msg) {
       right);
   }));
 }
+// 计划卡片上点动作（§354）：和计划页同一个面板，改的是这张预览；改完卡片当场换成新的
+function cardItemSheet(msg, card, dayLabel, name) {
+  const day = CD_DAYS.indexOf(dayLabel) + 1, s = (card.plan?.sessions || []).find((x) => x.day === day);
+  const it = s?.items.find((x) => x.exercise === name);
+  if (!it || chat.busy) return;  // 预览还没读到，或正在回答
+  const ctx = { draft: card.draft, day, isToday: false, lib: cache.exercises, items: s.items, name: dayLabel, onDone: (r) => {
+    card.plan = r.plan; if (r.card) card.data = { ...card.data, ...r.card };
+    flash(`改好了：${[...r.lines, ...r.warnings.map((w) => `提醒：${w.split("：")[0]}`)].join("；")}`, 4000);
+    refresh(msg);
+  } };
+  itemSheet(ctx, it, { v: "always" });
+}
 async function loadCard(msg, card) {
-  try { card.state = (await api(`/iron/api/drafts/${encodeURIComponent(card.draft)}`)).draft.state; }
-  catch { card.state = "pending"; }
+  try {
+    const r = await api(`/iron/api/drafts/${encodeURIComponent(card.draft)}`);
+    card.state = r.draft.state; card.plan = r.draft.plan || null;
+    if (r.card) card.data = { ...card.data, ...r.card };  // 卡片上改过（§354）：显示改过的
+  } catch { card.state = "pending"; }
   card.busy = false; refresh(msg);
 }
 async function cardAction(msg, card, action, force = false) {
@@ -7427,9 +7456,16 @@ function obBirthError(y, m, d, today) {
   return t.toISOString().slice(0, 10) > today ? "出生日期不能晚于今天" : "";
 }
 
-async function welcomePage(view) {
+const INTAKE_NAMES = { schedule: "每周几天", place: "在哪练", injury: "伤病", screening: "安全问题" };
+function intakeSheet(missing) {  // 老用户补建档（§353）：只弹缺的那几屏，补完替他说一句，接着排计划
+  const body = h("div");
+  openSheet("补全档案", body);
+  welcomePage(body, missing, () => { closeSheet(); ask("档案补好了，按这个排"); });
+}
+
+async function welcomePage(view, only = null, onDone = null) {
   const box = h("div", { class: "ob" }, h("p", { class: "muted" }, "正在读取…"));
-  view.append(h("div", { class: "login ob-wrap" }, h("div", { class: "wordmark" }, "Iron", h("b", {}, "M")), box));
+  view.append(only ? box : h("div", { class: "login ob-wrap" }, h("div", { class: "wordmark" }, "Iron", h("b", {}, "M")), box));
   let data;
   try { data = await profile(true); } catch (err) { box.replaceChildren(h("p", { class: "error" }, err.message)); return; }
   const p = data.profile, today = new Date().toISOString().slice(0, 10);
@@ -7486,18 +7522,18 @@ async function welcomePage(view) {
     { q: "体重", need: true, body: () => obRuler({ min: 20, max: 300, step: 0.5, start: st.sex === "female" ? 55 : 70, value: st.weight, unit: "公斤", label: "体重", onChange: (v) => { st.weight = v; msg.textContent = ""; } }),
       check: () => (st.weight >= 20 && st.weight <= 300 ? "" : "体重填 20–300 公斤之间") },
     { q: "练了多久？", why: "持续、规律地练的时间", key: "level", body: () => single("level", OB_LEVELS.map(([k, v], n) => [k, v, meterIcon(n + 1, OB_LEVELS.length)])) },
-    { q: "每周能练几天、每次多久？", multi: true, clear: () => { st.per_week = null; st.minutes = null; }, body: () => h("div", { class: "ob-stack" },
+    { id: "schedule", q: "每周能练几天、每次多久？", multi: true, clear: () => { st.per_week = null; st.minutes = null; }, body: () => h("div", { class: "ob-stack" },
       h("span", { class: "label" }, "每周几天"),
       h("div", { class: "ob-grid five" }, OB_DAYS.map((n) => obCard(h("span", { class: "ob-big num" }, String(n)), "天", st.per_week === n, () => { st.per_week = st.per_week === n ? null : n; draw(); }))),
       h("span", { class: "label" }, "每次多久"),
       h("div", { class: "ob-grid four" }, OB_MINUTES.map((n) => obCard(icon("timer"), `${n} 分钟`, st.minutes === n, () => { st.minutes = st.minutes === n ? null : n; draw(); })))) },
-    { q: "一般在哪练？", multi: true, ok: () => !!st.place, clear: () => { st.place = null; st.gear.clear(); st.custom = []; }, body: () => h("div", { class: "ob-stack" },
+    { id: "place", q: "一般在哪练？", multi: true, ok: () => !!st.place, clear: () => { st.place = null; st.gear.clear(); st.custom = []; }, body: () => h("div", { class: "ob-stack" },
       h("div", { class: "ob-grid three" }, OB_PLACES.map(([k, v, ic]) => obCard(icon(ic), v, st.place === k, () => { st.place = k; draw(); }))),
       st.place && st.place !== "gym" ? h("div", { class: "ob-stack" }, h("span", { class: "label" }, "家里有什么（可多选）"),
         h("div", { class: "ob-grid three" }, [...GEAR.map(([k, v]) => obCard(icon(OB_GEAR_ICONS[k]), v, st.gear.has(k), () => { if (!st.gear.delete(k)) st.gear.add(k); draw(); })),
           obCard(icon("body"), "只有自重", !st.gear.size && !st.custom.length, () => { st.gear.clear(); st.custom = []; draw(); })]),
         gearKgRow(st), customAdd()) : null) },
-    { q: "有没有伤病？", why: "排计划时会避开", multi: true, ok: () => st.none || st.parts.size > 0, clear: () => { st.parts.clear(); st.none = false; st.note = ""; }, body: () => {
+    { id: "injury", q: "有没有伤病？", why: "排计划时会避开", multi: true, ok: () => st.none || st.parts.size > 0, clear: () => { st.parts.clear(); st.none = false; st.note = ""; }, body: () => {
       const note = h("input", { class: "ob-note", type: "text", maxlength: "30", value: st.note, placeholder: "补一句（可不填），如 左膝半月板旧伤", "aria-label": "伤病补一句" });
       note.addEventListener("input", () => { st.note = note.value; });
       return h("div", { class: "ob-stack" },
@@ -7506,10 +7542,10 @@ async function welcomePage(view) {
         st.parts.size ? note : null);
     } },
     ...[["有没有这些情况？", "cond", "condNone", OB_CONDITIONS], ["运动或平时有过这些吗？", "sym", "symNone", OB_SYMPTOMS]].map(([q, set, none, opts]) => ({
-      q, why: "关系到从多大强度开始", multi: true, ok: () => st[none] || st[set].size > 0, clear: () => { st[set].clear(); st[none] = false; },
+      id: "screening", q, why: "关系到从多大强度开始", multi: true, ok: () => st[none] || st[set].size > 0, clear: () => { st[set].clear(); st[none] = false; },
       body: () => h("div", { class: "ob-grid three" }, [...opts.map(([k, v, ic]) => obCard(icon(ic), v, st[set].has(k), () => { if (!st[set].delete(k)) st[set].add(k); st[none] = false; draw(); })),
         obCard(icon("check"), "都没有", st[none], () => { st[none] = !st[none]; if (st[none]) st[set].clear(); draw(); })]) })),
-  ];
+  ].filter((x) => !only || only.includes(x.id));
   const forward = () => {
     const step = STEPS[i];
     const why = step.check?.();
@@ -7525,15 +7561,20 @@ async function welcomePage(view) {
     if (st.per_week) intake.per_week = st.per_week;
     if (st.minutes) intake.minutes = st.minutes;
     if (st.parts.size) { intake.injuries = [...st.parts]; if (st.note.trim()) intake.note = st.note.trim().slice(0, 30); }
+    if (st.none) intake.no_injury = true;  // 记下"没有伤病"，排计划前不再问（§353）
     const answered = [st.condNone || st.cond.size ? "conditions" : "", st.symNone || st.sym.size ? "symptoms" : ""].filter(Boolean);
     if (answered.length) Object.assign(intake, { answered, conditions: [...st.cond], symptoms: [...st.sym] });
+    if (only && !st.place && !Object.keys(intake).length) { closeSheet(); return; }  // 补建档一屏都没答：不替他说
     try {
-      await api("/iron/api/profile", { method: "PUT", body: JSON.stringify(body) });
-      await api("/iron/api/readings", { method: "POST", body: JSON.stringify({ kind: "weight", value: st.weight }) });
+      if (!only) {  // 补建档只存缺的那几屏，不动基本资料
+        await api("/iron/api/profile", { method: "PUT", body: JSON.stringify(body) });
+        await api("/iron/api/readings", { method: "POST", body: JSON.stringify({ kind: "weight", value: st.weight }) });
+      }
       if (st.place) await api("/iron/api/gear", { method: "PUT", body: JSON.stringify({ place: st.place, gear: st.place === "gym" ? [] : [...st.gear], custom: st.place === "gym" ? [] : st.custom, max_kg: st.place === "gym" ? {} : gearKgBody(st) }) });
       if (Object.keys(intake).length) await api("/iron/api/intake", { method: "PUT", body: JSON.stringify(intake) });
       cache.metrics = null;
     } catch (err) { msg.className = "error ob-msg"; msg.textContent = err.message; return; }
+    if (only) { onDone?.(); return; }
     const doctor = st.sym.size ? "这些情况先请医生看过再开始运动。" : st.cond.size ? "开始练之前先问一下医生。" : "";  // §324 护栏
     box.replaceChildren(h("div", { class: "card login-form" },
       h("p", {}, h("b", {}, "资料存好了。")),
@@ -7646,6 +7687,46 @@ function typedNum(text, { min = 0, max, dec = false }) {
   return v >= min && v <= max ? v : null;
 }
 
+// ---- 训练页氛围（§355）：做组时四周红光、休息退到底边、破纪录四角冲进来、完成一组弹一句打气话 ----
+// 这一组的光多亮：网页不数次数，按 次数 × 每次约 3 秒（按秒做的用目标秒数）估用时；从 0.3 涨到 1，最后两次那段 push
+function glowLevel(sec, reps, goalS, cardio) {
+  if (cardio) return { i: 0.3, push: false };
+  const dur = goalS || Math.max(1, reps || 8) * 3;
+  const pushAt = goalS ? goalS * 0.8 : dur - 6;
+  return { i: Math.round((0.3 + 0.7 * Math.min(1, Math.max(0, sec / dur))) * 100) / 100, push: sec >= pushAt };
+}
+// 目标次数：从"目标 60 公斤 × 8 次 × 4 组""计划 4 组 × 8-12"里取；"上次 …"没有目标
+function targetReps(t) {
+  const m = /^目标/.test(t || "") ? t.match(/(\d+)(?:\s*[-–]\s*\d+)?\s*次/) : /^计划/.test(t || "") ? t.match(/×\s*(\d+)/) : null;
+  return m ? Number(m[1]) : null;
+}
+// 打气话：热梗 + 这组记下的数。c = {exercise, w, r, set, target, plan, best:{w,r}|null, pr, lastOfMove, lastOfAll, vol}；
+// 没有的数那句就不出；同一场连着两组不出同一句（prev 是上一句）
+function cheerLine(c, prev = "", n = 0) {
+  const wr = c.w && c.r ? `${c.w}×${c.r}` : c.r ? `${c.r} 次` : c.s ? (c.cardio ? `${Math.max(1, Math.round(c.s / 60))} 分钟` : `${c.s} 秒`) : "这组";
+  const kinds = [
+    [c.pr, [c.w && `${wr}！新纪录，遥遥领先以前的自己`, c.w && `新纪录到账 ${wr}，这组含金量拉满`]],
+    [c.lastOfAll, ["最后一组拿下！今天这练，主打一个有始有终", `收官 ${wr}，今天的你已经赢麻了`]],
+    [c.plan && c.w && c.w > c.plan, [`比计划多扛 ${Math.round((c.w - c.plan) * 10) / 10} 公斤，格局打开了`, `计划 ${c.plan}，你直接上 ${c.w}，属于是超常发挥`]],
+    [c.target && c.r && c.r < c.target, [`差 ${c.target - c.r} 次问题不大，缓口气，下一组再拿捏`, `这组 ${c.r} 次，先稳住，下一组接着干`]],
+    [c.lastOfMove, [c.vol && `${c.exercise}收工，这次一共 ${c.vol} 公斤，下一个`, `${c.exercise}做完了，下一个动作继续冲`]],
+    [c.target && c.r && c.r >= c.target, [`${wr} 拿捏了，稳如老狗`, `目标 ${c.target} 次，做到 ${c.r}，这就是实力`]],
+    [true, [c.vol && `第 ${c.set} 组完成，${c.exercise}已经累计 ${c.vol} 公斤`, `${wr} 打卡成功，进度条在涨，你也在涨`, `第 ${c.set} 组搞定，节奏在线`]],
+  ];
+  for (const [hit, lines] of kinds) {
+    if (!hit) continue;
+    const ok = lines.filter((x) => x && x !== prev);
+    if (ok.length) return ok[n % ok.length];
+  }
+  return `第 ${c.set} 组完成`;
+}
+// 关键时刻的声音（§355 需求 5）：done 一声短响，pr 上扬三连音，tick 滴答
+function chime(kind) {
+  if (kind === "pr") [523, 659, 784].forEach((hz, k) => setTimeout(() => beep(k === 2 ? 320 : 120, hz), k * 130));
+  else if (kind === "tick") beep(80, 988);
+  else beep(90, 660);
+}
+
 async function livePage(view) {
   let data;
   try { data = await api("/iron/api/live"); } catch (err) { view.replaceChildren(failed(err, render)); return; }
@@ -7698,7 +7779,12 @@ async function livePage(view) {
   const status = h("span", { class: "live-status" });
   const list = h("div", { class: "live-list" });
   const restBar = h("div", { class: "live-rest", hidden: true });
-  const sound = h("button", { class: "icon-btn", type: "button", "aria-label": "提示音", onclick: () => { liveSound.on = !liveSound.on; sound.replaceChildren(icon(liveSound.on ? "bell" : "mute", "sm")); } }, icon(liveSound.on ? "bell" : "mute", "sm"));
+  // 氛围层（§355）：贴着屏幕边，不挡点按；setFrom 是这一组从什么时候开始做的（打开页面、休息结束或跳过）
+  const burst = h("i", { class: "lfx-burst" });
+  const fx = h("div", { class: "live-fx", "aria-hidden": "true" }, h("i", { class: "lfx-edge" }), h("i", { class: "lfx-floor" }), burst);
+  const cheer = h("div", { class: "live-cheer", role: "status" });
+  let setFrom = Date.now(), cheerPrev = "", cheerN = 0, cheerT = null;
+  const sound =h("button", { class: "icon-btn", type: "button", "aria-label": "提示音", onclick: () => { liveSound.on = !liveSound.on; sound.replaceChildren(icon(liveSound.on ? "bell" : "mute", "sm")); } }, icon(liveSound.on ? "bell" : "mute", "sm"));
 
   const save = (now = false) => {
     clearTimeout(saveT);
@@ -7748,11 +7834,22 @@ async function livePage(view) {
     // 破纪录：比以前最好的一组更重（一样重看次数），也超过这次已经做完的（同一次只提示新高的那一下，§92；比法同分享卡，§328）
     const was = liveBest(it);
     const bar = it.sets.filter((x, k) => x.done && k !== j && x.weight_kg && x.reps).reduce((a, x) => (!a || better(x, a) ? x : a), was);
-    if (was && s.weight_kg && s.reps && better(s, bar)) {
+    const pr = Boolean(was && s.weight_kg && s.reps && better(s, bar));
+    if (pr) {
       buzz([30, 60, 30]);
       flash(h("span", {}, icon("trophy", "sm"), h("b", {}, "新纪录 "),
         `${it.exercise} ${s.weight_kg}×${s.reps}（以前 ${it.best_kg}×${it.best_reps}）`));
+      burst.classList.remove("go"); void burst.offsetWidth; burst.classList.add("go");  // 四角冲进来一次（§355 需求 3）
     } else buzz(15);
+    if (liveSound.on) chime(pr ? "pr" : "done");
+    // 打气话（§355 需求 4）：用这组记下的数挑一句，4 秒后自己走
+    const line = cheerLine({ exercise: it.exercise, w: it.timed ? null : s.weight_kg, r: it.timed ? null : s.reps, s: it.timed ? s.seconds : null, cardio: it.cardio,
+      set: j + 1, target: it.timed ? null : targetReps(it.target), plan: it.plan_kg, pr,
+      lastOfMove: it.sets.every((x) => x.done), lastOfAll: !curPos(),
+      vol: Math.round(it.sets.reduce((a, x) => a + (x.done && !it.timed ? (x.weight_kg || 0) * (x.reps || 0) : 0), 0)) }, cheerPrev, cheerN++);
+    cheerPrev = line;
+    cheer.textContent = line; cheer.classList.add("on");
+    clearTimeout(cheerT); cheerT = setTimeout(() => cheer.classList.remove("on"), 4000);
     // 后面还空着的组照这组填上（§343 需求 1）：第一次做的动作没有目标、没有上次，不用每组再填一遍；填了的、打了勾的不动
     for (const x of it.sets.slice(j + 1)) {
       if (x.done) continue;
@@ -7933,7 +8030,18 @@ async function livePage(view) {
     it.timed ? h("div", { class: "live-timed" }, h("button", { class: `btn small${timing && timing.i === i ? "" : " ghost"}`, type: "button", onclick: () => { const j = it.sets.findIndex((s) => !s.done); if (j >= 0) (timing && timing.i === i ? markDone(i, timing.j) : toggleTiming(i, j)); } }, icon("timer", "sm"), timing && timing.i === i ? "停，记下这组" : "开始计时")) : null,
     h("div", { class: "set-list" }, it.sets.map((s, j) => row(it, i, s, j))),
     h("button", { class: "link", type: "button", onclick: () => addSet(i) }, icon("plus", "xs"), it.cardio ? "再加一段" : "加一组"));
+  // 光现在该是什么样（§355）：有提醒或摄像头开着就停；休息退到底边、最后 3 秒涨上来；做组按估计用时变亮
+  const glow = () => {
+    const at = curPos(), it = at && L.items[at.i], c = calm() ? " calm" : "";
+    if (!it || warn || cam) { fx.className = "live-fx"; return; }
+    if (rest) { fx.className = `live-fx rest${c}${rest.end - Date.now() <= 3000 ? " rise" : ""}`; return; }
+    const from = timing && timing.i === at.i ? timing.from : setFrom;
+    const g = glowLevel((Date.now() - from) / 1000, it.sets[at.j].reps, it.timed ? it.goal_s : null, it.cardio);
+    fx.style.setProperty("--i", String(g.i));
+    fx.className = `live-fx work${c}${g.push ? " push" : ""}`;
+  };
   const draw = () => {
+    glow();
     const all = L.items.reduce((a, it) => a + it.sets.length, 0), done = L.items.reduce((a, it) => a + it.sets.filter((s) => s.done).length, 0);
     prog.hidden = !all;
     const at = curPos(), pct = all ? Math.round((done / all) * 100) : 0;
@@ -7959,11 +8067,14 @@ async function livePage(view) {
     if (rest) {
       const left = (rest.end - Date.now()) / 1000;
       if (left <= 0) {
-        rest = null; restBar.hidden = true;
+        rest = null; restBar.hidden = true; setFrom = Date.now();
         if (liveSound.on) beep();
         navigator.vibrate?.([200, 100, 200]);
+        glow();
         return;
       }
+      const sec = Math.ceil(left);  // 最后 3 秒每秒滴答一声（§355 需求 2），每一秒只响一次
+      if (sec <= 3 && sec !== rest.cue) { rest.cue = sec; if (liveSound.on) chime("tick"); }
       const it = L.items[rest.i];
       const adj = (d) => { it.rest = Math.min(600, Math.max(15, it.rest + d)); rest.end += d * 1000; save(); tick(); };
       restBar.hidden = false;
@@ -7972,8 +8083,9 @@ async function livePage(view) {
         h("div", { class: "live-rest-btns" },
           h("button", { class: "btn ghost small", type: "button", onclick: () => adj(-15) }, "−15 秒"),
           h("button", { class: "btn ghost small", type: "button", onclick: () => adj(15) }, "+15 秒"),
-          h("button", { class: "btn ghost small", type: "button", onclick: () => { rest = null; restBar.hidden = true; } }, "跳过休息")));
+          h("button", { class: "btn ghost small", type: "button", onclick: () => { rest = null; restBar.hidden = true; setFrom = Date.now(); glow(); } }, "跳过休息")));
     }
+    glow();
   };
   const addMove = async () => {
     const [lib, mine] = await Promise.all([exercises(), myMoves()]);  // 我的动作排在前面（§198）
@@ -8053,7 +8165,7 @@ async function livePage(view) {
     h("div", { class: "chat-bar live-bar" }, back,
       h("div", { class: "who" }, h("span", { class: "live-clock" }, icon("timer", "sm"), total), h("span", {}, L.session ? `训练中 · ${L.session}` : "训练中")),
       sound, h("button", { class: "btn quiet small live-end", type: "button", onclick: finish }, icon("stop", "xs"), "结束训练")),
-    prog, restBar, status, list,
+    prog, restBar, status, list, fx, cheer,
     // 按计划的训练动作已经带好了；只有自由训练能加动作（§133）
     !L.session ? h("button", { class: "btn ghost", type: "button", onclick: addMove }, icon("plus", "sm"), "加动作") : null));
   draw(); tick();

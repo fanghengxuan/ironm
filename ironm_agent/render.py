@@ -169,6 +169,12 @@ def plan_card(draft: Draft, plan: Plan, current: Plan | None) -> list[dict[str, 
     return _card(draft, "计划预览", body)
 
 
+def plan_card_data(draft: Draft, current: Plan | None) -> dict[str, Any]:
+    """卡片上改过的计划预览（§354）：按草稿现在的内容重出卡片那份数据，刷新、改完都用它。"""
+    plan = Plan.model_validate(draft.content["plan"])
+    return dict(json.loads(plan_card(draft, plan, current)[1]["content"]))
+
+
 def goal_card(draft: Draft, content: dict[str, Any]) -> list[dict[str, Any]]:
     """改目标的预览（§151）：网页沿用训练记录那种卡片（标题、一句说明、几行）。"""
     body = {"headline": content.get("headline", ""), "items": list(content.get("items") or [])}

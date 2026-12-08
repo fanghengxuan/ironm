@@ -9,7 +9,7 @@ import re
 from collections.abc import Sequence
 from datetime import date, timedelta
 
-from ironm_agent.gear import SCREENING
+from ironm_agent.gear import NO_INJURY, SCREENING
 from ironm_agent.memory_store import Item
 from ironm_agent.memory_view import EVENT_DAYS, Recall
 from ironm_agent.metrics import GOALS, Profile
@@ -32,6 +32,9 @@ _HURT = re.compile(r"疼|痛|伤|膝|腰|肩|好了|恢复")
 MARK = "也可以直接说「你定」"  # 追问的标志：本会话已经问过就不再问
 HEAD = "排新计划前先确认一下"  # 确认五项的开头（之前的回答只留开头一段，标志放开头才找得到）
 CONFIRM = "都没变就回「按这个排」"
+NOT_FILLED = "没填"  # 建档缺的项（§353）：不问，标没填，下面系统给"补全档案"按钮
+# 补全档案能补的四项（和建档的屏对应，§353 需求 1）：每周几天和时长、在哪练和器械、伤病、安全问题
+INTAKE_NAMES = {"schedule": "每周几天", "place": "在哪练", "injury": "伤病", "screening": "安全问题"}
 DEFAULT_PLAN = "每周 3 天、每次 45 分钟、徒手加哑铃"
 CONFIRMED_NOTE = (
     "上一轮你列了排新计划要用的条件请他确认（见前几轮对话）。先看他这句是不是在回应那张清单（确认、改了几项、「你定」）："
@@ -102,11 +105,9 @@ def conditions(
     elif goals:
         out.append(f"①目标：{_said(goals)}")
     elif profile.goal:
-        out.append(
-            f"①目标：你建档时选的是{GOALS[profile.goal]}，有具体的数和日期吗（比如几月前减到多少公斤）？"
-        )
+        out.append(f"①目标：{GOALS[profile.goal]}（建档时选的）")
     else:
-        out.append("①目标：主要想增肌、减脂，还是提升体能？有具体的数和日期更好。")
+        out.append("①目标：主要想增肌、减脂，还是提升体能？")
     gear = of("equipment")
     places = [x for x in gear if any(k in x.content for k, _ in _PLACES)]
     if places:
@@ -115,23 +116,24 @@ def conditions(
             f"②场景：{'、'.join(names)}（{_md(min(x.created for x in places).date())}你说的）"
         )
     else:
-        out.append("②场景：在家、健身房，还是户外？")
-    out.append(
-        f"③器械：{_said(gear)}" if gear else "③器械：手边有什么器械（比如哑铃多重），还是徒手？"
-    )
+        out.append(f"②场景：{NOT_FILLED}")
+    out.append(f"③器械：{_said(gear)}" if gear else f"③器械：{NOT_FILLED}")
     times = of("schedule")
     if times:
         out.append(f"④时间：{_said(times)}" + (f"；{plan_line}" if plan_line else ""))
     elif plan_line:
         out.append(f"④时间：{plan_line}")
     else:
-        out.append("④时间：一周能练几天、每次大概多久、哪几天有空？")
+        out.append(f"④时间：{NOT_FILLED}")
     # 孕期、高血压这类特殊情况也在这一项确认（§148）；建档的"安全问题"那条不列（§324）
-    hurts = of("injury") + [x for x in of("special") if x.key != SCREENING]
+    hurts = of("injury") + [x for x in of("special") if x.key not in (SCREENING, NO_INJURY)]
+    none = [x for x in of("special") if x.key == NO_INJURY]
     if hurts:
         out.append(f"⑤伤病：{_said(hurts)}，现在怎么样？")
+    elif none:
+        out.append(f"⑤伤病：没有（{_md(none[-1].created.date())}你说的）")
     else:
-        out.append("⑤伤病：有没有旧伤、正在恢复或者哪里不能练？")
+        out.append(f"⑤伤病：{NOT_FILLED}")
     # 临时的和上面五项长期的分开写，带起止日期；已经过了的不写（§55 需求 7）
     temp = [(x, _until(x)) for x in of("event")]
     temp = [(x, end) for x, end in temp if today is None or end >= today]
@@ -143,16 +145,42 @@ def conditions(
         out.append(
             f"今天已经打过卡，新计划从明天（{_md(tomorrow)}）开始。"
             if checked_today
-            else f"新计划今天开始还是明天（{_md(tomorrow)}）开始？不说就从今天开始。"
+            else f"新计划从今天开始，想明天（{_md(tomorrow)}）开始就说一声。"
         )
     return out
 
 
-def confirm_ask(lines: Sequence[str]) -> str:
-    return (
-        f"{HEAD}，我打算按这些排：\n"
-        + "\n".join(lines)
-        + f"\n\n{CONFIRM}，有变的说哪几项（是这两周临时的还是以后都这样也说一声）；{MARK}。"
-    )
+def missing_intake(recall: Recall, *, plan_line: str = "") -> list[str]:
+    """建档那几屏里还缺的（§353 需求 1）：每周几天、在哪练、伤病、安全问题（有一屏写着没答也算缺）。"""
+    active = [x for x in recall.items if x.status != "resolved"]
+    cats = {x.category for x in active}
+    keys = {x.key for x in active}
+    hurt = "injury" in cats or any(x.category == "special" and x.key not in (SCREENING, NO_INJURY) for x in active)
+    screen = [x for x in active if x.key == SCREENING]
+    out = []
+    if "schedule" not in cats and not plan_line:
+        out.append("schedule")
+    if "equipment" not in cats:
+        out.append("place")
+    if not hurt and NO_INJURY not in keys:
+        out.append("injury")
+    if not screen or "没答" in screen[-1].content:
+        out.append("screening")
+    return out
+
+
+def confirm_ask(lines: Sequence[str], missing: Sequence[str] = ()) -> str:
+    """条件清单（§55）；建档缺的标"没填"，提醒点下面的补全档案（§353），安全问题没答的先答。"""
+    if not missing:
+        tail = f"{CONFIRM}，有变的说哪几项（是这两周临时的还是以后都这样也说一声）；{MARK}。"
+    else:
+        safety, empty = "screening" in missing, any(x != "screening" for x in missing)  # 安全问题不在清单里列
+        if not empty:
+            tail = f"安全问题还没答，点下面「补全档案」答一下，两屏点选；列出的有变的说哪几项；答完{MARK}。"
+        elif safety:
+            tail = f"没填的和安全问题点下面「补全档案」补上，点选就行；列出的有变的说哪几项；安全问题答完{MARK}，没填的按默认排。"
+        else:
+            tail = f"没填的点下面「补全档案」补上，点选就行，补完就排；列出的有变的说哪几项；{MARK}，没填的按默认排。"
+    return f"{HEAD}，我打算按这些排：\n" + "\n".join(lines) + f"\n\n{tail}"
 
 

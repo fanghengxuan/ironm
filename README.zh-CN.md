@@ -36,10 +36,10 @@
   <img src="docs/readme/chat-answer-zh.gif" height="460" alt="结合数据回答：问「昨晚只睡了 5 个小时，今天还练吗？」，它拿睡眠、静息心率和平时比，回答「今天照练，但按七成来」（界面是 IronM 网页版，回答是模拟测试里的真实回答，数据是模拟的）" />
 </p>
 
-<img src="docs/readme/home.png" width="190" alt="首页：今天练什么、每个动作该用多重" />
-<img src="docs/readme/plan.png" width="190" alt="训练计划：每个动作写出该用多重" />
-<img src="docs/readme/live.png" width="190" alt="训练记录器：摄像头看动作" />
-<img src="docs/readme/messages.png" width="190" alt="消息：IronM 的建议，确认才生效" />
+<img src="docs/readme/home.png" width="190" alt="首页：今天练什么、练到哪些肌肉、每个动作该用多重" />
+<img src="docs/readme/plan.png" width="190" alt="训练计划：一周照片卡，每个动作写这次用多重，能换动作" />
+<img src="docs/readme/live.png" width="190" alt="训练中：做组时屏幕四周亮起红光，摄像头看动作，点数字直接填" />
+<img src="docs/readme/exercise.png" width="190" alt="动作详情：IronM 自己画的动作图，跟着三张图一步步做" />
 
 </div>
 
@@ -106,14 +106,14 @@
 ### 🏋️ 训练
 - 📷 **摄像头看动作**：71 个动作，自动数次数，动作做到一半就提醒；画面不出你的手机
 - 🎬 **跟着博主练**：传一段博主讲训练的视频，直接出方案：先出博主原版（每个动作标出自第几秒、附原话），再由 IronM 按你的器械、伤病和时间改一份
-- 📋 **按你排计划**：按水平、目标、天数、器械、伤病和体检查出的身体情况一步步算出来，每一步都告诉你为什么；也能点名用 24 份现成训练方案里的一份
+- 📋 **按你排计划**：按水平、目标、天数、器械、伤病和体检查出的身体情况一步步算出来，每一步都告诉你为什么；也能点名用 24 份现成训练方案里的一份；IronM 出的计划卡片上点动作就能换，改好再确认
 - 🎥 **训练视频分析**：传一段自己练的视频，逐帧找出每一下的问题和第几秒，再让 IronM 告诉你怎么改；视频不上传
 - 🌅 **每天看一眼**：根据睡眠、心率和你说的话，定今天怎么练
 - 🧳 **临时调整**：出差、生病、减量周写好起止日期，到期自动恢复
-- ⏱️ **训练记录器**：一组一组记，点数字直接填，组间休息倒计时，练完出分享卡
+- ⏱️ **训练记录器**：一组一组记，点数字直接填，组间休息倒计时，练完出分享卡；做组时屏幕四周亮起红光，破纪录从四角冲进来，完成一组弹一句打气话
 - 📈 **重量和下次目标**：计划里每个动作都写出这次用多重：练过的照记录算，还写着上次每组；没练过的按你的性别、体重、年龄和训练水平算一个偏轻的起步重量；练完按这次的记录定下次
 - 🏃 **有氧按热量排**：想每周多消耗多少千卡，按你的体重算出快走、慢跑、骑车各要练多久，写进计划
-- 📖 **动作图鉴**：220 个动作按部位找，一半左右带配图和动图，都有替代动作；34 种器械按练哪儿找，拍一张就能认
+- 📖 **动作图鉴**：221 个动作按部位找，220 个配了 IronM 自己画的动图和三张分解图，跟着图一步步做；都有替代动作；34 种器械按练哪儿找，拍一张就能认
 
 ### 🥗 饮食
 - 📸 **拍照 / 一句话记餐**：拍张照或说一句"中午吃了一碗牛肉面"就记下，同一顿吃了几次也能分开记；热量按食物库算，不让模型瞎估
@@ -176,12 +176,21 @@
 
 ## 📸 截图
 
+<p align="center">
+  <img src="docs/readme/moves-ironm.gif" width="720" alt="IronM 自己画的动作动图：杠铃深蹲、杠铃卧推、硬拉、引体向上" /><br/>
+  <sub>IronM 自己画的动作图：221 个动作里 220 个有动图和三张分解图</sub>
+</p>
+
 <table>
 <tr>
-<td align="center"><img src="docs/readme/home.png" width="200" alt="首页：今天练什么、每个动作该用多重" /><br/><sub><b>首页</b><br/>今天练什么，每个动作该用多重</sub></td>
-<td align="center"><img src="docs/readme/plan.png" width="200" alt="训练计划：每个动作写出该用多重" /><br/><sub><b>训练计划</b><br/>每个动作写出该用多重</sub></td>
-<td align="center"><img src="docs/readme/live.png" width="200" alt="训练记录器：摄像头看动作" /><br/><sub><b>训练记录器</b><br/>摄像头看动作，点数字直接填</sub></td>
-<td align="center"><img src="docs/readme/messages.png" width="200" alt="消息：IronM 的建议，确认才生效" /><br/><sub><b>消息</b><br/>IronM 的建议，你确认才生效</sub></td>
+<td align="center"><img src="docs/readme/home.png" width="200" alt="首页：今天练什么、练到哪些肌肉、每个动作该用多重" /><br/><sub><b>首页</b><br/>今天练什么、练到哪，每个动作该用多重</sub></td>
+<td align="center"><img src="docs/readme/plan.png" width="200" alt="训练计划：一周照片卡，每个动作写这次用多重，能换动作" /><br/><sub><b>训练计划</b><br/>每个动作写这次多重，能换动作</sub></td>
+<td align="center"><img src="docs/readme/live.png" width="200" alt="训练中：做组时屏幕四周亮起红光，摄像头看动作，点数字直接填" /><br/><sub><b>训练中</b><br/>做组时四周亮红光，点数字直接填</sub></td>
+<td align="center"><img src="docs/readme/exercise.png" width="200" alt="动作详情：IronM 自己画的动作图，跟着三张图一步步做" /><br/><sub><b>动作详情</b><br/>IronM 画的图，跟着图做</sub></td>
+</tr>
+<tr>
+<td align="center"><img src="docs/readme/atlas.png" width="200" alt="图鉴：按部位找动作，也能从这里开始自由训练" /><br/><sub><b>图鉴</b><br/>按部位找动作，也能自由训练</sub></td>
+<td align="center"><img src="docs/readme/record.png" width="200" alt="记录：这个月练了几次、各部位重量涨了多少" /><br/><sub><b>记录</b><br/>这个月练了多少，各部位涨了多少</sub></td>
 </tr>
 </table>
 

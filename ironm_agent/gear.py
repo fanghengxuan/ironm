@@ -23,6 +23,7 @@ GEAR_NAMES: dict[Equipment, str] = {"器械": "健身器械"}
 _GYM = re.compile(r"健身房|健身中心|器械都有")
 FORM = "档案里填的"  # 表单存的记忆写在"原话"里的标记
 SCREENING = "screening"  # 建档的"安全问题（建档时答的）"那一条记忆的键（§324）：有它，管家就知道筛查做过了
+NO_INJURY = "injury:none"  # 建档、补全档案时伤病选了"都没有"（§353 需求 4）：记下来，排计划前不再问
 _HOME = re.compile(r"家里|在家|家中|宿舍|小区")
 
 

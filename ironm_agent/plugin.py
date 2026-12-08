@@ -62,6 +62,7 @@ from ironm_agent.clarify import (
     PLAN_REQUEST,
     conditions,
     confirm_ask,
+    missing_intake,
 )
 from ironm_agent.compose import Composed, revise, solo
 from ironm_agent.constraints import Context, Violation, annotate, annotate_plan
@@ -711,17 +712,10 @@ class IronMAgent:
     def load_llm_clients(cls, models: dict[str, Any]) -> dict[str, Any]:
         """告诉 mirobody 网页可以选哪些模型。
 
-        mirobody 的网页先取 /api/models 的第一项作为默认模型，列表为空就无法提问；这个列表由这里
-        返回的名字决定。iron-m 实际用哪个模型由 config/models.yaml 按环节配置，与网页上选哪项无关，
-        所以只报和我们用同一个密钥的那几项（都没有时报全部，保证网页能提问）。
+        mirobody 的网页先取 /api/models 的第一项作为默认模型，列表为空就无法提问。作答用每个人自己填的
+        模型（§167），网页上选哪项不影响回答，所以全部报上去，由 mirobody 按 key 填没填筛（§361）。
         """
-        ours = load_models().stages["compose"].api_key_env
-        same = {
-            n: "iron-m"
-            for n, e in models.items()
-            if isinstance(e, Mapping) and e.get("api_key") == ours
-        }
-        return same or dict.fromkeys(models, "iron-m")
+        return dict.fromkeys(models, "iron-m")
 
     async def _own_llm(self, user_id: str) -> TurnLLM | None:
         """这个人自己填的模型（§167，没有默认模型）；没填返回 None，读不到设置时抛出。"""
@@ -2399,6 +2393,11 @@ class IronMAgent:
         asks_terms = HEAD in own.split("\n\n")[0]  # 它决定先列条件请他确认（§55、§86）
         action = ("edit" if desk.plan is not None and plan is not None else "plan" if desk.plan is not None
                   else "log" if desk.logs else "new_plan" if desk.ask_new_plan or asks_terms else "none")  # fmt: skip
+        lacking = missing_intake(recall, plan_line=schedule_line(plan) if plan is not None else "")  # 建档缺的（§353）
+        if action == "plan" and "screening" in lacking:
+            # 安全问题没答不出新计划（§353 需求 3）：它交了也作废，改成再列一次清单、给补全档案的按钮
+            action, own = "new_plan", "排之前先把安全问题答了：点下面「补全档案」，两屏点选就行，答完马上排。"
+            run["intake_guard"] = True
         run["action"] = action
         if blocked is not None and (action == "new_plan" or desk.tried_plan):
             # 数据风险拦下训练安排（§5）：改计划、新计划这一轮本来就不给；它想改、要列条件排新计划，
@@ -2414,11 +2413,13 @@ class IronMAgent:
             # 改目标的卡片照出（§151：他说了新目标，同一轮又要先确认排计划的条件，两件事都要给他）
             keep = [x for x in (desk.goal, desk.diet) if x is not None]  # 换饮食方案的卡片同样照出（§190）
             await self._drop_drafts(user_id, [d for d in desk.drafts if d not in {x.draft for x in keep}])
-            ask = "\n\n".join(x for x in (own, confirm_ask(terms)) if x)
-            run.update(path="clarify", missing=["confirm"], clarify_by="system")
+            ask = "\n\n".join(x for x in (own, confirm_ask(terms, lacking)) if x)
+            run.update(path="clarify", missing=["confirm"], clarify_by="system", intake=lacking)
             said["answer"] = ask
             notes = [CONFIRM_NOTE[x.kind] for x in keep]
             yield text_block("\n\n".join(x for x in (refusal_fixed, ask, *notes) if x))
+            if lacking:  # 补全档案的按钮（§353）：网页打开建档里缺的那几屏，不调模型
+                yield {"type": "tool_call", "id": "intake", "name": "", "args": {"missing": lacking}}
             for block in (b for x in keep for b in x.cards):
                 yield block
             run.pop("_desk", None)  # 卡片发出去了：后面再出什么事也不作废它

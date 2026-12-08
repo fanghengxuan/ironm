@@ -36,10 +36,10 @@ Open source · Use it online or run it yourself · Uses your own LLM
   <img src="docs/readme/chat-answer-en.gif" height="460" alt="Answers from your data: asked “I only slept 5 hours last night, should I still train?”, it compares sleep and resting heart rate with your usual and says train at about 70% (IronM web app in Chinese; a real answer from the simulation test with simulated data)" />
 </p>
 
-<img src="docs/readme/home.png" width="190" alt="Home: today's AI workout with the weight for each exercise" />
-<img src="docs/readme/plan.png" width="190" alt="AI workout planner: the weight to use for every exercise" />
-<img src="docs/readme/live.png" width="190" alt="Workout logger with camera form check" />
-<img src="docs/readme/messages.png" width="190" alt="Messages: IronM's suggestions take effect only when you confirm" />
+<img src="docs/readme/home.png" width="190" alt="Home: today's AI workout, the muscles it hits, and the weight for each exercise" />
+<img src="docs/readme/plan.png" width="190" alt="AI workout planner: the week as photo cards, this time's weight for each exercise, swap any of them" />
+<img src="docs/readme/live.png" width="190" alt="Workout logger: a red glow around the screen during a set, camera form check, tap a number to fill it in" />
+<img src="docs/readme/exercise.png" width="190" alt="Exercise detail: IronM's own drawings, three frames to follow step by step" />
 
 </div>
 
@@ -108,14 +108,14 @@ Real conversations from a two-week simulation test. The model is DeepSeek and th
 ### 🏋️ Training
 - 📷 **AI form check with your camera**: 71 exercises, automatic rep counting, cues mid-rep; the video never leaves your phone
 - 🎬 **Train along with creators**: upload a video where a fitness creator explains their workout and get a plan straight away: first the creator's original (each exercise tagged with the second it's mentioned and the exact words), then a copy IronM adapts to your equipment, injuries and time
-- 📋 **AI workout planner**: built step by step from your level, goal, days, equipment, injuries and any health conditions found in your checkups, with the reason for each step; or pick one of 24 ready-made training plans by name
+- 📋 **AI workout planner**: built step by step from your level, goal, days, equipment, injuries and any health conditions found in your checkups, with the reason for each step; or pick one of 24 ready-made training plans by name; tap an exercise on the plan card IronM proposes to swap it before you confirm
 - 🎥 **Workout video analysis**: upload a clip of yourself training; it finds each rep's problems and the second they happen, and IronM tells you how to fix them. The video isn't uploaded
 - 🌅 **A daily check**: decides how you train today from your sleep, heart rate and what you've told it
 - 🧳 **Temporary changes**: travel, illness or a deload week, with start and end dates; your normal plan comes back automatically
-- ⏱️ **Workout logger**: log set by set, tap a number to fill it in, rest timer between sets, a share card when you finish
+- ⏱️ **Workout logger**: log set by set, tap a number to fill it in, rest timer between sets, a share card when you finish; during a set a red glow lights the screen edges, a new record rushes in from the corners, and each finished set pops up a line of encouragement
 - 📈 **Weights and next-session targets**: every exercise in your plan shows the weight to use this time. Ones you've done are worked out from your log, with each set from last time; new ones get a conservative starting weight from your sex, body weight, age and training level. After each session it sets next time's targets from your log
 - 🏃 **Cardio by calories**: want to burn an extra N kcal a week? It works out from your body weight how long to walk, jog or cycle, and puts it in your plan
-- 📖 **Exercise library**: 220 exercises browsed by body part, about half with images and animations, all with alternatives; 34 kinds of equipment browsed by what they train, recognised from a photo
+- 📖 **Exercise library**: 221 exercises browsed by body part, 220 with IronM's own animation and three step frames to follow, all with alternatives; 34 kinds of equipment browsed by what they train, recognised from a photo
 
 ### 🥗 Food
 - 📸 **Log a meal with a photo or a sentence**: snap a photo or say "had a bowl of beef noodles for lunch", and log the same meal more than once if you ate twice. Calories come from the food database, not from a model's guess
@@ -178,12 +178,21 @@ Five tabs at the bottom: Home, IronM, Library, Records, Me. The mobile app in pr
 
 ## 📸 Screenshots
 
+<p align="center">
+  <img src="docs/readme/moves-ironm.gif" width="720" alt="IronM's own exercise animations: barbell squat, bench press, deadlift, pull-up" /><br/>
+  <sub>IronM's own exercise drawings: 220 of the 221 exercises have an animation and three step frames</sub>
+</p>
+
 <table>
 <tr>
-<td align="center"><img src="docs/readme/home.png" width="200" alt="Home: today's AI workout with the weight for each exercise" /><br/><sub><b>Home</b><br/>Today's workout, with the weight to use</sub></td>
-<td align="center"><img src="docs/readme/plan.png" width="200" alt="AI workout planner: the weight to use for every exercise" /><br/><sub><b>Training plan</b><br/>The weight to use for every exercise</sub></td>
-<td align="center"><img src="docs/readme/live.png" width="200" alt="Workout logger with camera form check" /><br/><sub><b>Workout logger</b><br/>Camera form check, tap a number to fill it in</sub></td>
-<td align="center"><img src="docs/readme/messages.png" width="200" alt="Messages: IronM's suggestions take effect only when you confirm" /><br/><sub><b>Messages</b><br/>Suggestions take effect only when you confirm</sub></td>
+<td align="center"><img src="docs/readme/home.png" width="200" alt="Home: today's AI workout, the muscles it hits, and the weight for each exercise" /><br/><sub><b>Home</b><br/>Today's workout, the muscles it hits, the weight to use</sub></td>
+<td align="center"><img src="docs/readme/plan.png" width="200" alt="AI workout planner: the week as photo cards, this time's weight for each exercise, swap any of them" /><br/><sub><b>Training plan</b><br/>This time's weight for every exercise, swap any of them</sub></td>
+<td align="center"><img src="docs/readme/live.png" width="200" alt="Workout logger: a red glow around the screen during a set, camera form check, tap a number to fill it in" /><br/><sub><b>Workout logger</b><br/>A red glow during each set, tap a number to fill it in</sub></td>
+<td align="center"><img src="docs/readme/exercise.png" width="200" alt="Exercise detail: IronM's own drawings, three frames to follow step by step" /><br/><sub><b>Exercise detail</b><br/>IronM's own drawings, follow them step by step</sub></td>
+</tr>
+<tr>
+<td align="center"><img src="docs/readme/atlas.png" width="200" alt="Library: find exercises by body part, or start a free workout here" /><br/><sub><b>Library</b><br/>Find exercises by body part, or train freely</sub></td>
+<td align="center"><img src="docs/readme/record.png" width="200" alt="Records: how many times you trained this month, and how much each body part progressed" /><br/><sub><b>Records</b><br/>This month's training, progress by body part</sub></td>
 </tr>
 </table>
 
