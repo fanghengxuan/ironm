@@ -1450,7 +1450,7 @@ function jxSheetBody(m, lib, group) {
   for (const e of exs) byPart[e.part] = (byPart[e.part] || 0) + 1;
   const ps = Object.entries(byPart);
   return [
-    m.picture ? moveImages([m.picture]) : null,
+    ...(m.picture?.own ? jxMarked(m) : [m.picture ? moveImages([m.picture]) : null]),
     m.aka?.length ? h("div", { class: "jx-aka-row" }, h("span", {}, "也叫"), ...m.aka.map((a) => chip(a))) : null,
     m.trains ? h("p", { class: "jx-trains" }, h("span", {}, "练哪"), h("b", {}, m.trains)) : null,
     h("div", { class: "jx-facts" },
@@ -1460,8 +1460,19 @@ function jxSheetBody(m, lib, group) {
     ps.length > 1 ? h("div", { class: "jx-parts" }, h("p", {}, `${exs.length} 个动作分在 ${ps.length} 个部位`),
       h("div", { class: "jx-pgrid" }, ps.map(([p, n]) => h("span", { class: avHue(p) }, h("b", {}, `${n}`, h("small", {}, "个")), p)))) : null,
     m.setup?.length ? h("div", {}, h("h3", {}, "怎么调"), h("ol", { class: "jx-steps" }, m.setup.map((t) => h("li", {}, t)))) : null,
+    m.use?.length ? h("div", {}, h("h3", {}, "怎么用"), h("ol", { class: "jx-steps" }, m.use.map((t) => h("li", {}, t)))) : null,  // §406
     m.careful?.length ? h("div", {}, h("h3", {}, "要注意"), h("ul", { class: "jx-warn" }, m.careful.map((t) => h("li", {}, icon("alert", "xs"), h("span", {}, t))))) : null,
     m.moves?.length ? h("div", {}, h("h3", {}, "能练的动作", h("small", { class: "jx-h3s" }, `${m.moves.length} 个，点开看怎么做`)), h("div", { class: "rows" }, m.moves.map((x) => machineMove(x, lib)))) : null,
+  ];
+}
+// 器械自己的图（§406）：图上橙色的地方按 ①②③ 标号（页面上的字，读屏走下面的说明），图下逐个说叫什么、怎么调
+function jxMarked(m) {
+  const pts = m.points || [];
+  return [
+    h("div", { class: "jx-mpic", role: "img", "aria-label": `${m.name}，图上标了 ${pts.length} 处` },
+      h("img", { src: m.picture.url, alt: "", loading: "lazy" }),
+      ...pts.map((p, i) => h("span", { class: "jx-dot", "aria-hidden": "true", style: `left:${p.at[0] * 100}%;top:${p.at[1] * 100}%` }, `${i + 1}`))),
+    pts.length ? h("div", {}, h("h3", {}, "图上标的"), h("ol", { class: "jx-pts" }, pts.map((p) => h("li", {}, h("b", {}, p.name), h("span", {}, p.how))))) : null,
   ];
 }
 // 拍照认出来的（模型看照片直接写的）：和清单里同一种时多一个"看图鉴里的详情"
@@ -3220,6 +3231,7 @@ function moveCard(x, video, open, best = null, q = "") {
 
 // 部位卡的封面：有部位照片用照片；全身、有氧、拉伸放松（或照片没下好的部位）用这个部位一张动作图；都没有时只写字
 function avCover(lib, pics, part) {
+  if (lib.covers?.[part]) return { url: lib.covers[part].url };  // 自己画的部位图先用（§405），整张不裁、不署名
   const f = AV_COVER[part] || {};
   if (!f.move && pics[part]?.url) return { ...f, url: pics[part].url, credit: pics[part] };
   const x = (f.move && lib.exercises.find((e) => e.id === f.move)) || lib.exercises.find((e) => e.part === part && (e.images?.length || e.gif));
@@ -3327,13 +3339,13 @@ function followFrames(x) {
     h("p", { class: "caption" }, "图上颜色越深，那块肌肉越用力"));
 }
 
-// 动作配图（来自 wger、Everkinetic，CC BY-SA）：起止两张并排，下面署名（spec [2026-10-23] §32）；合成的动图单张放，注明合成（§144）
+// 动作配图（来自 wger、Everkinetic，CC BY-SA）：起止两张并排，下面署名（spec [2026-10-23] §32）；合成的动图单张放，注明合成（§144）；自己画的不署名（§403）
 function moveImages(images) {
   const link = (text, href) => (href ? h("a", { href, target: "_blank", rel: "noopener noreferrer" }, text) : h("span", {}, text));
   const im = images[0];
   return h("figure", { class: "move-figure" },
     h("div", { class: `move-frames n${images.length}` }, images.map((x, i) => h("img", { class: x.own ? "own" : null, src: x.url, alt: x.made || x.own ? "动作演示" : i ? "动作结束" : "动作开始", loading: "lazy" }))),
-    im.own ? h("figcaption", { class: "caption" }, `图：${im.author}`) : h("figcaption", { class: "caption" }, im.made ? "动图：" : "图：", link(im.author, im.author_url), im.made ? ` · ${im.made}` : "", " · 来自 ", link(im.site || "wger", im.page), " · ", link(im.license, im.license_url)));
+    im.own ? null : h("figcaption", { class: "caption" }, im.made ? "动图：" : "图：", link(im.author, im.author_url), im.made ? ` · ${im.made}` : "", " · 来自 ", link(im.site || "wger", im.page), " · ", link(im.license, im.license_url)));
 }
 
 // 管理员：给动作上传、更换、删除官方视频。暂时不在页面上（§231），接口保留，以后要用时放回动作详情

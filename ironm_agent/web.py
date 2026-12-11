@@ -22,7 +22,7 @@ from ironm_agent import imports, weather
 from ironm_agent import profile as profiles
 from ironm_agent.brief import cheer, hero_line, today_brief, weekly_review
 from ironm_agent.casefile import Snapshot, risks
-from ironm_agent.exercise_images import gif_for, images_for, ironm_for
+from ironm_agent.exercise_images import gif_for, images_for, ironm_for, part_covers
 from ironm_agent.exercise_names import english, says
 from ironm_agent.exercises import EQUIPMENT, NOTE, PARTS, library
 from ironm_agent.healthdata import read_all
@@ -211,6 +211,7 @@ async def get_exercises(user_id: str = Depends(_verify())) -> dict[str, Any]:
         "parts": PARTS,
         "equipment": EQUIPMENT,
         "note": NOTE,
+        "covers": part_covers(),  # 部位卡封面（§405）
         "exercises": [
             {
                 **x.model_dump(),

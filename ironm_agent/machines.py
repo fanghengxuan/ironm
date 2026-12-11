@@ -24,6 +24,14 @@ MACHINES_PATH = Path(__file__).with_name("machines.yaml")
 SURE = 0.6  # 最像的那个把握低于这个，说认不准
 
 
+class Point(ContractModel):
+    """器械图上标成橙色的一处（§406）：叫什么、怎么调或怎么操作、在图里的位置（横、竖，占图宽高的比例）。"""
+
+    name: str
+    how: str
+    at: tuple[float, float]
+
+
 class Machine(ContractModel):
     id: str = Field(pattern=r"^[a-z0-9-]+$")
     name: str
@@ -33,6 +41,8 @@ class Machine(ContractModel):
     setup: tuple[str, ...] = Field(min_length=1)
     careful: tuple[str, ...] = Field(min_length=1)
     moves: tuple[str, ...] = Field(min_length=1)  # 动作库里的编号，第一个是主要动作
+    use: tuple[str, ...] = ()  # 怎么用（§406）：上机、做一次的要领、做完放回下机
+    points: tuple[Point, ...] = ()  # 图上标号，顺序就是 ①②③
 
 
 class MachineFile(ContractModel):

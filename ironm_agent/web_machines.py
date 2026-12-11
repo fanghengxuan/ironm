@@ -8,7 +8,7 @@ from typing import Any
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 
 from ironm_agent import machines as mc
-from ironm_agent.exercise_images import gif_for, images_for, ironm_for
+from ironm_agent.exercise_images import gif_for, images_for, ironm_for, machine_picture
 from ironm_agent.exercises import library
 from ironm_agent.meals import MAX_PHOTO_BYTES
 from ironm_agent.user_models import OWN_FAILED
@@ -32,7 +32,7 @@ def _picture(move_ids: tuple[str, ...]) -> dict[str, Any] | None:
 async def get_machines(user_id: str = Depends(_verify())) -> dict[str, Any]:
     names = {x.id: x.name for x in library().exercises}
     return {"machines": [
-        {**m.model_dump(), "moves": [{"id": i, "name": names[i]} for i in m.moves], "picture": _picture(m.moves)}
+        {**m.model_dump(), "moves": [{"id": i, "name": names[i]} for i in m.moves], "picture": machine_picture(m.id) or _picture(m.moves)}  # 先用器械自己的图（§406）
         for m in mc.machines()
     ]}  # fmt: skip
 

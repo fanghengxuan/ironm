@@ -109,6 +109,28 @@ def ironm_for(exercise_id: str) -> dict[str, Any] | None:
     return {"gif": gif, "frames": [f["url"] for f in frames], "cover": frames[2], "follow": _follow().get(exercise_id)}
 
 
+# 图鉴部位卡（§405）：IronM 自己画的部位图，文件名 part-<key>-ironm.webp
+PART_KEYS = {"腿臀": "legs", "胸": "chest", "背": "back", "肩": "shoulders", "手臂": "arms",
+             "核心": "core", "全身": "fullbody", "有氧": "cardio", "拉伸放松": "stretch"}  # fmt: skip
+
+
+def part_covers() -> dict[str, dict[str, Any]]:
+    """每个部位的封面图（本机下好了的才有）。"""
+    names = {part: f"part-{key}-ironm.webp" for part, key in PART_KEYS.items()}
+    return {part: _own(n) for part, n in names.items() if (image_dir() / n).is_file()}
+
+
+def machine_picture(machine_id: str) -> dict[str, Any] | None:
+    """器械自己的图（§406）：只有器械、要调的地方标橙色；本机没有返回 None。"""
+    n = f"machine-{machine_id}-ironm.webp"
+    return _own(n) if FILE_NAME.match(n) and (image_dir() / n).is_file() else None
+
+
+def _own(n: str) -> dict[str, Any]:
+    # 图片缓存一天：地址带文件修改时间，重画后换了地址就不会继续显示旧图
+    return {"url": f"{URL}{n}?v={int((image_dir() / n).stat().st_mtime)}", "author": OWN, "own": True}
+
+
 def image_path(name: str) -> Path | None:
     if not FILE_NAME.match(name):
         return None
