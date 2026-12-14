@@ -106,12 +106,30 @@ def read_wav(data: bytes) -> tuple[int, Any]:
     if channels > 1:
         samples = samples.reshape(-1, channels).mean(axis=1)
     samples /= 32768.0
+    return rate, _checked(rate, samples)
+
+
+def _checked(rate: int, samples: Any) -> Any:
+    """太长拒；太短、太静当没听到。"""
     seconds = len(samples) / rate
     if seconds > MAX_SECONDS + 1:
         raise AsrError("录音太长了，一段最长 60 秒")
     if seconds < MIN_SECONDS or (len(samples) and float(abs(samples).max()) < SILENT_PEAK) or not len(samples):
         raise NotHeard("没听清，再说一次")
-    return rate, samples
+    return samples
+
+
+def read_compressed(path: Path) -> tuple[int, Any]:
+    """手机录的 m4a / aac / webm / 3gpp（§368）→ (16000, 单声道浮点数组)。复用视频转文字的解码。"""
+    from ironm_agent import video_text
+
+    try:
+        samples = video_text.decode_audio(path)
+    except video_text.NoSpeech:
+        raise NotHeard("没听清，再说一次") from None
+    except video_text.VideoError as e:
+        raise AsrError("录音格式不对") from e
+    return video_text.RATE, _checked(video_text.RATE, samples)
 
 
 @cache
@@ -135,7 +153,11 @@ def fix_words(text: str) -> str:
 
 def transcribe(data: bytes) -> str:
     """一段 WAV → 文字（带标点、纠过健身词）。同步、吃 CPU：调用方放到线程里跑。"""
-    rate, samples = read_wav(data)
+    return recognize(*read_wav(data))
+
+
+def recognize(rate: int, samples: Any) -> str:
+    """采样 → 文字；WAV 和手机录音共用。"""
     rec = _get_recognizer()
     stream = rec.create_stream()
     stream.accept_waveform(rate, samples)

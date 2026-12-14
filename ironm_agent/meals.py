@@ -12,6 +12,7 @@ from __future__ import annotations
 import base64
 import json
 import logging
+import re
 import uuid
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
@@ -79,6 +80,10 @@ class FoodLine(BaseModel):
     est100: Macros | None = None  # 库里没有时模型估的每 100 克
     dish: bool = False  # 菜品（有油量可改）
     macros: Macros
+    # 按份记（§360）：一份叫什么、多少克，按份估的还是称过的；以前的记录没有
+    unit: str = Field(default="", max_length=6)
+    unit_g: float = Field(default=0, ge=0, le=3000)
+    how: Literal["", "按份", "称重"] = ""
 
 
 def food_line(
@@ -87,8 +92,11 @@ def food_line(
     oil: str = "正常",
     food_id: str | None = None,
     est100: Macros | None = None,
+    how: str = "",
+    unit: str = "份",
+    unit_g: float = 0,
 ) -> FoodLine:
-    """按食物库算一样食物；库里找不到又没有估值时报 KeyError。"""
+    """按食物库算一样食物；库里找不到又没有估值时报 KeyError。unit、unit_g 只给库里没有的用（库里的按库）。"""
     from ironm_agent.foods import by_id, find
 
     food = by_id().get(food_id) if food_id else find(name)
@@ -97,14 +105,21 @@ def food_line(
     if food is not None:
         n = food.nutrition(grams, oil)
         m = Macros(kcal=n.kcal, protein_g=n.protein_g, carbs_g=n.carbs_g, fat_g=n.fat_g).rounded()
-        return FoodLine(name=food.name, grams=grams, oil=oil if food.dish else "正常",
-                        food_id=food.id, dish=food.dish, macros=m)  # fmt: skip
+        return FoodLine(name=food.name, grams=grams, oil=oil if food.dish else "正常", food_id=food.id,
+                        dish=food.dish, macros=m, unit=food.unit, unit_g=food.unit_g, how=how)  # fmt: skip
     if est100 is None:
         raise KeyError(name)
+    return est_line(name, grams, est100, how, unit, unit_g)
+
+
+def est_line(name: str, grams: float, est100: Macros, how: str = "", unit: str = "份", unit_g: float = 0) -> FoodLine:
+    """库里没有的一样：按估的每 100 克算，不再到库里找。"""
+    grams = round(float(grams))
     k = grams / 100
     m = Macros(kcal=est100.kcal * k, protein_g=est100.protein_g * k, carbs_g=est100.carbs_g * k,
                fat_g=est100.fat_g * k).rounded()  # fmt: skip
-    return FoodLine(name=name[:30], grams=grams, oil="正常", est100=est100, macros=m)
+    return FoodLine(name=name[:30], grams=grams, oil="正常", est100=est100, macros=m,
+                    unit=unit, unit_g=round(unit_g, 1), how=how)  # fmt: skip
 
 
 def sum_lines(lines: Sequence[FoodLine]) -> Macros:
@@ -164,15 +179,35 @@ def meal_from(kind: MealKind, name: str, lines: Sequence[FoodLine], **extra: Any
 
 # ---- 估算 -----------------------------------------------------------------------------------
 
-_ESTIMATE = """你是健身管家 IronM，根据用户拍的照片和描述，说出这一餐有哪些食物、各多少。
+_ESTIMATE = """你是健身管家 IronM，根据用户拍的照片和描述，说出这一餐吃了哪几样、各多少。
 
 做法：
-1. 认出每一样食物，写常见的叫法（米饭、番茄炒蛋、鸡胸肉），估吃下去的克数；描述里说的量（比如"吃了一半"）优先于照片。
-2. 炒菜、外卖菜写油量：少油、正常、多油；看不出就写正常。不用你算热量，系统按食物库算。
-3. 每样再给一个每 100 克的营养估值（per100），库里查不到时才用。
-4. 拿不准的地方写进 note，比如"看不出用了多少油"；照片里不是食物或看不清时，confidence 写"低"并在 note 里说明。
+1. 一道菜记一行，按整道菜认（扬州炒饭、宫保鸡丁、牛肉面），不要拆成米饭、鸡蛋、肉、油这些原料；分开盛的才各记一行（一碗米饭、一杯饮料、一个水果）。
+2. 名字尽量用下面库里的叫法；认不出具体是哪道时写最接近的常见菜名。菜名带"饭"的（扬州炒饭、卤肉饭、黄焖鸡米饭）已经含米饭，不另记米饭。
+3. 分量：库里按个、块、杯这类记的，在 count 写几个（可以写 0.5）；按份、碗、盘记的，在 portion 写小份、一份、大份（一份是一个人一顿的常见量），吃了一半写半份。描述里说的量（"吃了一半"）优先于照片。
+4. 每行再写 grams（你看到的这一样大约多少克）和 per100（每 100 克营养，炒菜连油算），库里没有这道菜时用。
+5. 炒菜、外卖菜写油量：少油、正常、多油；看不出就写正常。不用你算热量，系统按食物库算。
+6. 拿不准的地方写进 note；照片里不是食物或看不清时，confidence 写"低"并在 note 里说明。
 
-只输出 JSON：{"name": "这一餐的简短名字", "foods": [{"name": "米饭", "grams": 150, "oil": "正常", "per100": {"kcal": 130, "protein_g": 2.7, "carbs_g": 28, "fat_g": 0.3}}], "confidence": "低/中/高", "note": "拿不准的地方"}"""
+库里的叫法（按什么记）：
+〔库〕
+
+只输出 JSON：{"name": "这一餐的简短名字", "foods": [{"name": "扬州炒饭", "portion": "一份", "grams": 350, "oil": "正常", "per100": {"kcal": 185, "protein_g": 6, "carbs_g": 26, "fat_g": 6.5}}, {"name": "茶叶蛋", "count": 2, "grams": 100, "per100": {"kcal": 150, "protein_g": 12.5, "carbs_g": 2, "fat_g": 10}}], "confidence": "低/中/高", "note": "拿不准的地方"}"""
+_RAW = re.compile(r"[（(][^）)]*生")  # 生的原料不给：照片里是做好的
+COUNTED = frozenset({"个", "块", "根", "片", "只", "串", "条", "张", "颗", "瓣", "段", "杯", "盒", "罐", "瓶", "包", "小包", "勺", "把",
+                     "袋", "粒", "枚", "支", "听"})  # 论个记；页面 app.js 里有同一份
+TIERS = {"小": 0.7, "一": 1.0, "大": 1.4, "半": 0.5}  # 小份、一份、大份（§360）；吃了一半的写半份
+
+
+@cache
+def _prompt() -> str:
+    from ironm_agent.foods import foods
+
+    by_unit: dict[str, list[str]] = {}
+    for f in foods():
+        if not f.exact and not _RAW.search(f.name):
+            by_unit.setdefault(f.unit, []).append(f.name)
+    return _ESTIMATE.replace("〔库〕", "\n".join(f"按{u}：{'、'.join(ns)}" for u, ns in by_unit.items()))
 
 
 async def estimate(
@@ -184,7 +219,7 @@ async def estimate(
     try:
         reply = await llm.chat(
             "expert",
-            [{"role": "system", "content": _ESTIMATE}, {"role": "user", "content": content}],
+            [{"role": "system", "content": _prompt()}, {"role": "user", "content": content}],
             json_mode=True,
         )
     except ModelUnavailable:
@@ -213,23 +248,51 @@ async def estimate(
         return None
 
 
+def _num(v: Any) -> float:
+    try:
+        return max(0.0, float(v or 0))
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def _servings(x: Mapping[str, Any], unit: str) -> float | None:
+    """模型给的分量（§360）→ 一份的几倍；没给能用的时 None（照旧用它估的克数）。"""
+    count, portion = _num(x.get("count")), str(x.get("portion") or "")
+    if unit == "克":
+        return None
+    if unit in COUNTED:
+        return min(20.0, max(0.5, round(count * 2) / 2)) if count else None
+    if portion[:1] in TIERS:
+        return TIERS[portion[:1]]
+    # 按碗按份的只信 3 以内（两碗饭）：更大的多半是在数个数（12 个饺子）
+    return round(count * 2) / 2 if 0 < count <= 3 else None
+
+
 def _lines(raw: Any) -> list[FoodLine]:
-    """模型给的逐样食物 → 按库算好的；克数不合理、库里没有又没给估值的跳过。"""
+    """模型给的逐样食物 → 按库算好的：库里有的按份算克数，没有的按它估的克数和每 100 克；不合理的跳过。"""
+    from ironm_agent.foods import _BRACKET, find
+
     out: list[FoodLine] = []
     for x in raw if isinstance(raw, list) else []:
         if not isinstance(x, dict) or not str(x.get("name") or "").strip():
             continue
+        name, oil, grams = str(x["name"]), str(x.get("oil") or "正常"), _num(x.get("grams"))
         try:
-            grams = float(x.get("grams") or 0)
-            est = (
-                Macros.model_validate(x["per100"]).reconciled()[0]
-                if isinstance(x.get("per100"), dict)
-                else None
-            )
-            if 0 < grams <= 3000:
-                out.append(
-                    food_line(str(x["name"]), grams, str(x.get("oil") or "正常"), est100=est)
-                )
+            est = Macros.model_validate(x["per100"]).reconciled()[0] if isinstance(x.get("per100"), dict) else None
+            food = find(name)
+            bare = _BRACKET.sub("", name).strip()
+            if food is not None and not food.dish and est is not None and all(_BRACKET.sub("", w).strip() != bare for w in (food.name, *food.aka)):
+                food = None  # 库里没有的菜只是名字里带着一样原料（外婆菜炒肉末→猪肉末）：整道按估值算，不落到单样原料（§360）
+            if food is not None:
+                n = _servings(x, food.unit)
+                grams = min(3000.0, n * food.unit_g) if n else grams
+                if 0 < grams <= 3000:
+                    out.append(food_line(name, grams, oil, food_id=food.id, how="按份" if n else ""))
+                continue
+            counted = _num(x.get("count")) > 0
+            n = _servings(x, "个" if counted else "份")
+            if est is not None and 0 < grams <= 3000:
+                out.append(est_line(name, grams, est, "按份" if n else "", "个" if counted else "份", min(3000.0, grams / n if n else grams)))
         except (KeyError, ValueError, ValidationError):
             continue
     return out[:12]

@@ -23,7 +23,7 @@ from typing import Any, Protocol
 import yaml
 
 from ironm_agent.ddl import run_ddl
-from ironm_agent.exercise_images import images_for
+from ironm_agent.exercise_images import images_for, ironm_for
 from ironm_agent.exercises import library
 from ironm_agent.rank_images import image_for
 from ironm_agent.tier import (
@@ -712,17 +712,23 @@ def disclaimer(board: str) -> str:
     )
 
 
+def _move_image(key: str) -> str | None:
+    """动作的配图：有 IronM 动作图用它的封面（§387，同动作库小图），没有才用原来的图。"""
+    if own := ironm_for(key):
+        return str(own["cover"]["url"])
+    imgs = images_for(key)
+    return imgs[0]["url"] if imgs else None
+
+
 def with_images(rows: list[dict[str, Any]], board: str = "move") -> None:
     """配图（§80）：动作用动作库的图；训练计划用它第一个动作的图；起步条目用 Commons 的图；用户加的没有。
     image 是地址，credit 是署名（作者、许可、来源）。"""
     for r in rows:
         r["image"], r["credit"] = None, None
         if board == "move" and not r["custom"]:
-            imgs = images_for(r["key"])
-            r["image"] = imgs[0]["url"] if imgs else None
+            r["image"] = _move_image(r["key"])
         elif board == "plan":
-            imgs = images_for(plan_cover(r["key"]))
-            r["image"] = imgs[0]["url"] if imgs else None
+            r["image"] = _move_image(plan_cover(r["key"]))
         elif im := image_for(r["key"]):
             r["image"], r["credit"] = im["url"], im
 

@@ -94,7 +94,7 @@ exercises:
   - id: deadlift
     name: 杠铃硬拉
     part: 腿臀
-    muscles: 臀大肌、大腿后侧、竖脊肌、背阔肌
+    muscles: 臀大肌、大腿后侧、竖脊肌、股四头肌、背阔肌  # 12-04 按出处改（§351）：https://exrx.net/WeightExercises/GluteusMaximus/BBDeadlift
     equipment: [杠铃]
     level: 进阶
     steps:
@@ -519,7 +519,7 @@ exercises:
   - id: burpee
     name: 波比跳
     part: 全身
-    muscles: 全身、心肺
+    muscles: 股四头肌、臀大肌、胸大肌、肱三头肌、心肺  # 12-04 按出处改（§351）：https://www.nasm.org/resource-center/exercise-library/squat-thrust-burpees
     equipment: [自重]
     level: 进阶
     steps:
@@ -622,7 +622,7 @@ exercises:
   - id: sumo-deadlift
     name: 壶铃相扑硬拉
     part: 腿臀
-    muscles: 臀大肌、大腿内侧、腘绳肌
+    muscles: 臀大肌、大腿内侧、股四头肌、腘绳肌  # 12-04 按出处改（§351）：Escamilla 2002 肌电研究 PMID 11932579（相扑式股内外侧肌高于传统式）
     equipment: [壶铃, 哑铃]
     level: 入门
     steps:
@@ -1209,7 +1209,7 @@ exercises:
   - id: hammer-curl
     name: 锤式弯举
     part: 手臂
-    muscles: 肱二头肌、前臂
+    muscles: 肱桡肌、肱肌、肱二头肌  # 12-04 按出处改（§351）：https://exrx.net/WeightExercises/Brachioradialis/DBHammerCurl
     equipment: [哑铃]
     level: 入门
     steps:
@@ -1243,7 +1243,7 @@ exercises:
   - id: preacher-curl
     name: 牧师凳弯举
     part: 手臂
-    muscles: 肱二头肌
+    muscles: 肱肌、肱二头肌、肱桡肌  # 12-04 按出处改（§351）：https://exrx.net/WeightExercises/Brachialis/BBPreacherCurl
     equipment: [杠铃, 哑铃, 器械]
     level: 入门
     steps:
@@ -1362,7 +1362,7 @@ exercises:
   - id: lying-leg-raise
     name: 仰卧举腿
     part: 核心
-    muscles: 腹直肌下部
+    muscles: 髂腰肌、腹直肌  # 12-04 按出处改（§351）：https://exrx.net/WeightExercises/HipFlexors/BWLyingLegRaiseFloor（腹直肌稳定骨盆）
     equipment: [自重]
     level: 入门
     steps:
@@ -1453,7 +1453,7 @@ exercises:
     name: 平板支撑交替拍肩
     sides: true
     part: 核心
-    muscles: 腹直肌、腹斜肌
+    muscles: 腹直肌、腹斜肌、三角肌前束、胸大肌  # 12-04 按出处改（§351）：https://weighttraining.guide/exercises/shoulder-tap-push-up/（近似动作）
     equipment: [自重]
     level: 入门
     common: false
@@ -1508,7 +1508,7 @@ exercises:
   - id: high-knees
     name: 原地高抬腿
     part: 有氧
-    muscles: 全身
+    muscles: 髂腰肌、股四头肌、小腿、心肺  # 12-04 按出处改（§351）：https://www.exercise.com/exercises/high-knee-run/
     equipment: [自重]
     level: 入门
     steps:
@@ -1526,7 +1526,7 @@ exercises:
     name: 跪姿髋屈肌拉伸
     sides: true
     part: 拉伸放松
-    muscles: 大腿前侧上部、髋前侧
+    muscles: 髂腰肌、股直肌  # 12-04 按出处改（§351）：https://exrx.net/Stretches/HipFlexors/PCHipFlexor
     equipment: [自重]
     level: 入门
     steps:
@@ -1615,7 +1615,7 @@ exercises:
   - id: knee-to-chest
     name: 仰卧抱膝
     part: 拉伸放松
-    muscles: 下背、臀部
+    muscles: 臀大肌、下背  # 12-04 按出处改（§351）：https://exrx.net/Stretches/GluteusMaximus/Lying
     equipment: [自重]
     level: 入门
     steps:
@@ -1704,7 +1704,7 @@ exercises:
   - id: prone-pulldown
     name: 俯卧超人下拉
     part: 背
-    muscles: 背阔肌、中下斜方肌
+    muscles: 背阔肌、中下斜方肌、竖脊肌  # 12-04 按出处改（§351）：https://weighttraining.guide/exercises/superman-exercise/（俯卧抬胸部分）
     equipment: [自重]
     level: 入门
     common: false
@@ -1722,7 +1722,7 @@ exercises:
   - id: prone-y-raise
     name: 俯卧 Y 字举
     part: 肩
-    muscles: 三角肌后束、中下斜方肌
+    muscles: 中下斜方肌、三角肌后束  # 12-04 按出处改（§351）：Ekstrom 2003 肌电研究 PMID 12774999（俯卧举臂过头，下斜方肌最高）
     equipment: [自重, 哑铃]
     level: 入门
     common: false
@@ -1842,7 +1842,7 @@ exercises:
   - id: mountain-climber
     name: 登山跑
     part: 全身
-    muscles: 腹肌、髋前侧、肩、心肺
+    muscles: 髂腰肌、腹直肌、三角肌前束、心肺  # 12-04 按出处改（§351）：https://exrx.net/WeightExercises/HipFlexors/STMountainClimber
     equipment: [自重]
     level: 入门
     timed: true
@@ -2542,7 +2542,7 @@ exercises:
   - id: kettlebell-sumo-high-pull
     name: 壶铃相扑高拉
     part: 背
-    muscles: 斜方肌、三角肌、臀大肌
+    muscles: 臀大肌、斜方肌、三角肌、腘绳肌、股四头肌  # 12-04 按出处改（§351）：https://fitnessvolt.com/kettlebell-sumo-high-pull/
     equipment: [壶铃]
     level: 进阶
     common: false
@@ -2706,7 +2706,7 @@ exercises:
     name: 壶铃单臂借力推举
     sides: true
     part: 肩
-    muscles: 三角肌前束、肱三头肌
+    muscles: 三角肌前束、肱三头肌、股四头肌、臀大肌  # 12-04 按出处改（§351）：https://www.liftosaur.com/exercises/kettlebell-push-press
     equipment: [壶铃]
     level: 进阶
     common: false
@@ -2854,7 +2854,7 @@ exercises:
     name: 哑铃集中弯举
     sides: true
     part: 手臂
-    muscles: 肱二头肌
+    muscles: 肱肌、肱二头肌、肱桡肌  # 12-04 按出处改（§351）：https://exrx.net/WeightExercises/Brachialis/DBConcentrationCurl（大众说法以二头肌为主，照 ExRx）
     equipment: [哑铃]
     level: 入门
     common: false
@@ -3126,7 +3126,7 @@ exercises:
   - id: decline-sit-up
     name: 下斜仰卧起坐
     part: 核心
-    muscles: 腹直肌、髂腰肌
+    muscles: 髂腰肌、腹直肌  # 12-04 按出处改（§351）：https://exrx.net/WeightExercises/HipFlexors/WtDeclineSitup
     equipment: [器械]
     level: 进阶
     common: false
@@ -3256,7 +3256,7 @@ exercises:
   - id: bench-knee-tuck
     name: 坐姿收腹举腿
     part: 核心
-    muscles: 腹直肌、髂腰肌
+    muscles: 髂腰肌、腹直肌  # 12-04 按出处改（§351）：https://exrx.net/WeightExercises/HipFlexors/BWSeatedLegRaise
     equipment: [自重]
     level: 入门
     common: false
@@ -3331,7 +3331,7 @@ exercises:
   - id: farmers-walk
     name: 农夫行走
     part: 全身
-    muscles: 前臂、斜方肌、核心
+    muscles: 前臂、斜方肌、核心、臀腿  # 12-04 按出处改（§351）：https://weighttraining.guide/exercises/dumbbell-farmers-walk
     equipment: [哑铃, 壶铃]
     level: 入门
     timed: true
@@ -3423,7 +3423,7 @@ exercises:
   - id: barbell-clean-press
     name: 杠铃上搏推举
     part: 全身
-    muscles: 臀、大腿后侧、肩、上背
+    muscles: 臀、大腿后侧、股四头肌、肩、上背、肱三头肌  # 12-04 按出处改（§351）：https://www.muscleandstrength.com/exercises/clean-press.html
     equipment: [杠铃]
     level: 进阶
     common: false
@@ -3442,7 +3442,7 @@ exercises:
   - id: kettlebell-hang-clean
     name: 壶铃悬垂上搏
     part: 全身
-    muscles: 臀、大腿后侧、核心、前臂
+    muscles: 臀、大腿后侧、股四头肌、核心、前臂  # 12-04 按出处改（§351）：https://www.muscleandstrength.com/node/49582
     equipment: [壶铃]
     level: 进阶
     common: false
@@ -3778,7 +3778,7 @@ exercises:
     name: 站姿体侧拉伸
     sides: true
     part: 拉伸放松
-    muscles: 体侧、侧腰、背部两侧
+    muscles: 背阔肌、腹斜肌  # 12-04 按出处改（§351）：https://exrx.net/Stretches/LatissimusDorsi/StandingSideReach
     equipment: [自重]
     level: 入门
     timed: true

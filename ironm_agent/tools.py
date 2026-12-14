@@ -24,7 +24,7 @@ from ironm_agent.roles import RoleSpec
 _log = logging.getLogger("ironm_agent.tools")
 _OUTCOME: ContextVar[str] = ContextVar("tool_outcome", default="ok")
 # 页面上的进度（§165）：每开始一步告诉页面在做什么；没列的用工具清单里的名字
-NOT_CITABLE = frozenset({"read_chat", "load_skill", "app_help", "recall_memory"})  # 不是查到的事实（§256）
+NOT_CITABLE = frozenset({"read_chat", "load_skill", "recall_memory"})  # 不是查到的事实（§256）；App 用法里的方案数量这类是系统事实，算出处（§359 需求 20.12，题库 N01）
 
 STEP_NAMES = {
     "search_knowledge": "查资料", "search_exercises": "查动作", "query_health_indicators": "看你的健康数据",
@@ -537,6 +537,10 @@ class Toolbox:
             _log.warning("medical knowledge failed: error_type=%s", type(e).__name__)
             self._outcome = "error"
             return "这次没能查到医学资料。"
+
+    def sources_for(self, sentence: str) -> list[Entry]:
+        """按回答里的一句话在依据库里找最像的几条（§359：代码给没标出处的数找出处），不算查询次数、不调用模型。"""
+        return self.kb.search(sentence, self.spec.kb_domains, k=5) if self.spec.kb_domains else []
 
     def _knowledge(self, query: str) -> str:
         self.evidence.knowledge_queries += 1

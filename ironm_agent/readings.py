@@ -69,6 +69,9 @@ class ReadingBook:
 
     async def add(self, user_id: str, kind: str, value: float, day: date) -> int:
         k = KINDS[kind]
+        # 同线上：一天一项只留一个，删掉（不再有效）的不算（§400）
+        if any(r["kind"] == kind and r["day"] == day.isoformat() and r["active"] for r in self.rows.get(user_id, [])):
+            return 0
         self.rows.setdefault(user_id, []).append({"id": self.next_id, "kind": kind, "name": k.names[0],
             "value": value, "unit": k.unit, "day": day.isoformat(), "manual": True, "active": True})  # fmt: skip
         self.next_id += 1
@@ -113,7 +116,9 @@ class MirobodyReadings:
                                    unit_text=k.unit, note_text=SOURCE)  # fmt: skip
         prov = observations.Provenance(observations.MODALITY_MANUAL, "api", "api:iron-m",
                                        source_class=series.SOURCE_MANUAL)  # fmt: skip
-        report = await observations.ingest(str(user_id), [draft], prov, user_tz=tz)
+        # 同 mirobody 自己的手动记录：本人重新记，删掉的那条不再占着这一天（§400）；还在的那条照样挡住
+        report = await observations.ingest(str(user_id), [draft], prov, user_tz=tz,
+                                           on_conflict=observations.ON_CONFLICT_REASSERT)
         inserted = int(report.inserted)
         _log.info("reading added: kind=%s inserted=%d", kind, inserted)
         return inserted

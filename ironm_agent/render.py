@@ -8,11 +8,13 @@ from __future__ import annotations
 
 import json
 import re
+from collections.abc import Sequence
 from datetime import datetime, timedelta
+from functools import cache
 from typing import Any
 
 from ironm_agent.answer_format import drop_said
-from ironm_agent.checks import EXPERIENCE, plain
+from ironm_agent.checks import plain
 from ironm_agent.compose import Composed
 from ironm_agent.experts import Consultation
 from ironm_agent.safety.replies import ReplySection
@@ -85,20 +87,107 @@ def shown(detail: str) -> str:
     return detail
 
 
-def sources_text(composed: Composed) -> str:
-    """这条回答用到的资料、计算、个人数据和经验部分；放在可展开的“依据与来源”里。"""
+REFS_SHOWN = 3  # 资料最多列几条（§413）
+LONG = 40  # 一条超过这么长就只写名字（账单、化验、档案、查到的整段）
+
+
+def _ref(e: Any) -> str:
+    """资料写短：中文标题加机构或第一作者、年份（§413），不写英文全名；标题里有年份的不重复。"""
+    if getattr(e, "review", "") == "web":  # 联网查的：照留"未审"和网址，追问时讲得出机构和网址
+        return str(e.cite_label()).split("〕", 1)[1]
+    pub = str(e.publisher).strip()
+    who = re.split(r"[（(，、]", pub, maxsplit=1)[0].strip()  # 括号、逗号前面那段：机构或第一作者
+    if pub[len(who):].startswith("、") and not who.endswith("等"):
+        who += " 等"
+    tail = "，".join(x for x in (who, "" if str(e.year) in e.title else str(e.year)) if x)
+    return f"{e.title}（{tail}）" if tail else e.title
+
+
+def _calc(detail: str) -> str:
+    """计算写短：结果，有数字算式的带上算式；不写用了哪些数据、依据哪份资料；大块只写名字（§413）。"""
+    parts = [x.strip() for x in shown(detail).split("。") if x.strip()]
+    head = parts[0] if parts else ""
+    label, sep, value = head.partition("：")
+    if label == "计算":  # 这一轮算的式子：只留式子和结果
+        return re.sub(r"（式子里.*?）$", "", value).strip()
+    metric = any(x.startswith("计算：") for x in parts[1:])  # 指标：结果再长也照写
+    if not metric and (not sep or len(head) > LONG):
+        return "" if label.strip() in _lookups() else label.strip()  # 查了什么的整段结果不列，大块只写名字
+    how = next((x.removeprefix("计算：") for x in parts[1:] if x.startswith("计算：")), "")
+    return f"{head}（{how}）" if re.search(r"\d.*=|=.*\d", how) else head  # 是带数的等式才写算式
+
+
+_PCT = re.compile(r"\d\s*[%％]")
+_MINE = re.compile(r"〔C\d+〕|\[r\d+\]|〔(?:算|估)")  # 他的数据、算出来的、估的
+_REF = re.compile(r"〔K\d+〕")
+_NUM_LINE = re.compile(r"^(\d+)\.\s*")
+
+
+def split_research(text: str) -> tuple[str, tuple[str, ...]]:
+    """只引了资料又带百分比的句子挪出正文，放进依据与来源（§417）；他的数据、算出来的数、说他的（有"你"）、第一句照留。"""
+    moved: list[str] = []
+    lines: list[str] = []
+    first = True
+    for line in text.split("\n"):
+        num = _NUM_LINE.match(line)
+        body = line[num.end():] if num else line
+        keep = []
+        for sent in re.split(r"(?<=[。！？!?])", body):
+            if not sent.strip():
+                continue
+            if not first and _PCT.search(sent) and _REF.search(sent) and not _MINE.search(sent) and "你" not in sent:
+                moved.append(plain(sent).strip())
+            else:
+                keep.append(sent)
+            first = False
+        if keep:
+            lines.append((num.group(0) if num else "") + "".join(keep))
+        elif not line.strip():
+            lines.append(line)
+    if not moved:
+        return text, ()
+    n = 0
+    for i, line in enumerate(lines):  # 删了编号的一条，后面的顺着重编
+        if (m := _NUM_LINE.match(line)) is not None:
+            n += 1
+            lines[i] = f"{n}. " + line[m.end():]
+    return "\n".join(lines), tuple(moved)
+
+
+_AVG = re.compile(r"(?:最近\s*)?7\s*天平均")
+_NO_RECORD = re.compile(r"没有[^。，；]{0,6}记录|没记录|没记")
+
+
+def say_missing(text: str, facts: Sequence[str]) -> str:
+    """昨晚没有睡眠记录、给的是 7 天平均时，回答用了平均却没说没有记录：在平均前补半句（§208、§417）。"""
+    sleep_missing = any(x.startswith("睡眠：昨晚没有记录") for x in facts)
+    if not sleep_missing or _NO_RECORD.search(text) or not _AVG.search(text):
+        return text
+    return _AVG.sub(lambda m: "昨晚没有睡眠记录，" + m.group(0), text, count=1)
+
+
+@cache
+def _lookups() -> frozenset[str]:
+    """工具查回来的整段结果的名字（查资料、看趋势……）：只写名字他看不出什么，不列。"""
+    from ironm_agent.tool_catalog import CATALOG
+    from ironm_agent.tools import STEP_NAMES
+
+    return frozenset({*STEP_NAMES.values(), *(x.title for x in CATALOG), "查一下"})
+
+
+def sources_text(composed: Composed, moved: Sequence[str] = ()) -> str:
+    """这条回答真用到的资料、计算和他的数据，每条一行、写短；放在可展开的"依据与来源"里（§413）。
+    moved 是从正文挪出来的资料里的数（§417）。"""
     parts: list[str] = []
     if composed.rows:
-        parts.append("你的数据：\n" + "\n".join(f"- {desc}" for _, desc in composed.rows))
-    if composed.calcs:
-        parts.append("计算：\n" + "\n".join(f"- {shown(detail)}" for _, detail in composed.calcs))
+        parts.append("你的数据：\n" + "\n".join(f"- {desc}" for desc in dict.fromkeys(d for _, d in composed.rows)))
+    calcs = [x for x in dict.fromkeys(_calc(d) for _, d in composed.calcs) if x]
+    if calcs:
+        parts.append("计算：\n" + "\n".join(f"- {x}" for x in calcs))
     if composed.entries:
-        parts.append(
-            "资料：\n"
-            + "\n".join(f"- {e.cite_label().split('〕', 1)[1]}" for e in composed.entries)
-        )
-    if EXPERIENCE in composed.text:
-        parts.append("经验：部分建议来自教练的专业经验，依据库里暂时没有对应的资料。")
+        parts.append("资料：\n" + "\n".join(f"- {_ref(e)}" for e in composed.entries[:REFS_SHOWN]))
+    if moved:
+        parts.append("资料里的数：\n" + "\n".join(f"- {x}" for x in moved))
     return "\n\n".join(parts)
 
 

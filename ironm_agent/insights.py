@@ -291,14 +291,25 @@ def observations(
                                trend.data))  # fmt: skip
     done = [x for x in logs if x.done]
     this_week = sum(1 for x in done if today - timedelta(days=WEEK - 1) <= x.day <= today)
+    # 最近 7 天之前有几个整周的记录（最多三周）：不满三周还按三周除，平均会偏低，说成"比平时多"（§409 A11）
+    weeks = min(BEFORE // WEEK, -(-((today - min(x.day for x in done)).days - (WEEK - 1)) // WEEK)) if done else 0
     earlier = sum(
         1
         for x in done
-        if today - timedelta(days=WEEK + BEFORE - 1) <= x.day < today - timedelta(days=WEEK - 1)
+        if today - timedelta(days=WEEK * (weeks + 1) - 1) <= x.day < today - timedelta(days=WEEK - 1)
     )
-    if done:
+    if done and weeks > 0:
+        avg = earlier / weeks
+        since = today - timedelta(days=WEEK - 1)
+        # 写明起止、比较由代码下结论：模型会改按"这周"（周一起）数，再照搬多少（§383 "2 次比平均 2 次还多"）
+        than = "和平时差不多" if abs(this_week - avg) < 0.5 else ("比平时多" if this_week > avg else "比平时少")
+        monday = today - timedelta(days=today.weekday())
+        week = sum(1 for x in done if monday <= x.day <= today)
+        # 两个数挨着写：只写 7 天的数时模型还会把它说成"这周练了 3 次"（12-09 题库 A03、A05、S01c，§391）
+        mine = "" if week == this_week else f"其中这周（周一起）{week} 次；"
         out.append(Observation("training", "训练次数",
-                               f"最近 7 天练了 {this_week} 次，前三周平均每周 {_f(earlier / (BEFORE / WEEK))} 次",
+                               f"最近 7 天（{since.month}月{since.day}日–{today.month}月{today.day}日）练了 {this_week} 次，"
+                               f"{mine}前{'一二三'[weeks - 1]}周平均每周 {_f(avg)} 次，{than}（多少是拿 7 天的数比的；说「这周」练了几次用周一起的数）",
                                data="最近 4 周的训练记录"))  # fmt: skip
     out += [Observation("illness", "生病", x) for x in illness]
     out += [Observation("event", "近期", e) for e in events]

@@ -159,7 +159,7 @@ def facts(
     """编好号的事实（F1…）和这些事实用到的资料编号；extra 是以前调整的效果和阶段事实（§89）。"""
     from ironm_agent.adjust_ref import load_ratio, part_lines, reference
     from ironm_agent.casefile import readiness
-    from ironm_agent.illness import active, ago
+    from ironm_agent.illness import active, ago, today_mode
     from ironm_agent.protools.movement import JOINT_NAMES
     from ironm_agent.protools.patterns import training_patterns
 
@@ -192,8 +192,9 @@ def facts(
         lines.append(load.line())
     lines += [f"按部位：{x}" for x in part_lines(inp.logs, today)]
     sick = any(True for _ in active(inp.illness, today))
+    back = today_mode(inp.illness, today, trained_since={x.day for x in inp.logs if x.done})  # 病后（§401）
     ref = reference(snap.readings.sleep_hours, snap.readings.resting_hr, inp.logs, today, sick=sick,
-                    said_sleep=said[0] if said is not None else None)  # fmt: skip
+                    said_sleep=said[0] if said is not None else None, ill=back)  # fmt: skip
     if ref is not None:  # 参考成数（§334 需求 3）：模型可以不按，要写原因
         lines.append(ref.line())
     for m in snap.metrics:
@@ -475,7 +476,7 @@ async def _call(
         review.done.remove(old)
         if old.type == "propose":
             await deps.training.cancel(user_id, str(old.value.get("draft")), reason="replaced")
-    review.done.append(done)
+    review.done.append(done.model_copy(update={"at": datetime.now(UTC)}))  # §395
     _log.info("review tool: tool=%s result=ok", name)
     if done.type == "propose":
         return f"已存成计划预览，等他确认：{done.title}"
@@ -583,13 +584,14 @@ async def _apply(
         if isinstance(ratio, int | float) and not isinstance(ratio, bool) and RATIO_MIN <= float(ratio) <= RATIO_MAX:
             r = round(float(ratio), 2)
             from ironm_agent.adjust_ref import reference
-            from ironm_agent.illness import active
+            from ironm_agent.illness import active, today_mode
 
             said = _said_sleep(inp)
             # 和给模型看的参考同一个算法：正在生病时参考是休息，按几成练也记下偏了多少（12-02 审查）
             ref = reference(inp.snapshot.readings.sleep_hours, inp.snapshot.readings.resting_hr, inp.logs, today,
                             sick=any(True for _ in active(inp.illness, today)),
-                            said_sleep=said[0] if said is not None else None)  # fmt: skip
+                            said_sleep=said[0] if said is not None else None,
+                            ill=today_mode(inp.illness, today, trained_since={x.day for x in inp.logs if x.done}))  # fmt: skip
             off = ({"ref": "休息" if ref.rest else f"{ref.low:g}-{ref.high:g}", "off": ref.off(r)}
                    if ref is not None else {})  # fmt: skip
             session = inp.plan.session_on(today) if inp.plan is not None else None

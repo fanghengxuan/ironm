@@ -2698,3 +2698,240 @@ entries:
     keywords: [尿酸, 痛风, 嘌呤, 高尿酸, 啤酒, 海鲜]
     url: https://doi.org/10.1002/acr.24180
     review: claude_draft
+
+  - id: K132
+    domains: [training, exercise]
+    title: "改体态：力量练习有效，拉伸无效；上背和颈部有效，腰和骨盆没效果"
+    source: "Effects of Stretching or Strengthening Exercise on Spinal and Lumbopelvic Posture: A Systematic Review with Meta-Analysis（Sports Med Open 10:65）"
+    publisher: "Warneke、Lohmann、Wilke"
+    year: 2024
+    level: systematic_review
+    population: "23 项对照试验、969 名健康人"
+    summary: "长期力量练习能明显改善体态，主要在胸椎和颈椎；一次性和长期的拉伸都没有改善体态，力量练习优于拉伸；腰椎和骨盆区域的力量练习没有明显效果。证据确定性中等。"
+    points:
+      - text: "一次性拉伸和长期拉伸都没有改变体态。"
+        where: "Abstract（Results）"
+      - text: "长期力量练习带来较大的体态改善，并且优于拉伸。"
+        where: "Abstract（Results）"
+      - text: "分部位看，力量练习对胸椎和颈椎有效，对腰椎和骨盆区域没有明显效果；拉伸在各部位都无效。"
+        where: "Abstract（Results）"
+      - text: "中等确定性的证据不支持用拉伸处理所谓的肌肉失衡，应以针对薄弱肌肉的力量练习为主。"
+        where: "Abstract（Conclusion）"
+    keywords: ["体态", "圆肩", "驼背", "头前伸", "富贵包", "骨盆前倾", "矫正", "拉伸", "力量练习", "肌肉失衡"]
+    url: https://doi.org/10.1186/s40798-024-00733-5
+    review: claude_draft
+
+  - id: K133
+    domains: [training, safety]
+    title: "没有不舒服的年轻人里，大多数本来就骨盆前倾"
+    source: "Assessment of the degree of pelvic tilt within a normal asymptomatic population（Man Ther 16(6):646–648）"
+    publisher: "Herrington"
+    year: 2011
+    level: study
+    population: "120 名无症状健康人（男 65、女 55，平均 23.8 岁）"
+    summary: "用触诊测量仪量髂前上棘到髂后上棘连线的角度，无症状年轻人里 85% 的男性、75% 的女性是骨盆前倾，中立的只有男 9%、女 18%；骨盆前倾在没有不舒服的人里是常见情况。"
+    points:
+      - text: "120 名无症状健康人中，85% 的男性和 75% 的女性呈骨盆前倾。"
+        where: "Abstract"
+      - text: "后倾的男性 6%、女性 7%；中立的男性 9%、女性 18%。"
+        where: "Abstract"
+      - text: "男性左右两侧骨盆角度的差别小于测量误差，很可能只是测量误差。"
+        where: "Abstract"
+    keywords: ["骨盆前倾", "骨盆后倾", "骨盆", "体态", "正常吗", "矫正"]
+    url: https://doi.org/10.1016/j.math.2011.04.006
+    review: claude_draft
+
+  - id: K134
+    domains: [training, recovery]
+    title: "上交叉体态的矫正训练：角度改善明显，疼痛和功能的改善不确定"
+    source: "Corrective exercises strongly improve posture but fail to produce consistent clinical or functional benefits in patients with upper crossed syndrome: a systematic review and meta-analysis of randomized controlled trials（BMC Sports Sci Med Rehabil）"
+    publisher: "Khorramroo、Rostami、Bafrouei"
+    year: 2026
+    level: systematic_review
+    population: "28 项随机对照试验、901 名上交叉体态（头前伸、圆肩、上背后凸）的人"
+    summary: "矫正训练能明显改善头前伸角、肩前伸角和上背后凸角；但对疼痛、功能、肌肉力量和平衡的效果没有定论；角度改了能不能带来持久的症状改善不确定，作者认为还需要长期随访来确认。"
+    points:
+      - text: "矫正训练明显改善了头前伸角、肩前伸角和上背后凸角，各研究之间差异较大。"
+        where: "Abstract（Results）"
+      - text: "对肌肉激活、功能、平衡和疼痛的效果没有定论。"
+        where: "Abstract（Results）"
+      - text: "体态角度的改善能否转化为症状缓解和功能改善并不确定；需要包含长期随访的研究来确认体态改善能否带来持久的获益。"
+        where: "Abstract（Conclusion）"
+    keywords: ["圆肩", "驼背", "头前伸", "富贵包", "上交叉", "矫正", "体态", "脖子疼", "肩膀疼", "多久"]
+    url: https://doi.org/10.1186/s13102-026-01707-8
+    review: claude_draft
+
+  - id: K135
+    domains: [safety, training]
+    title: "\"标准体态\"（耳、肩、髋、膝、踝一条竖线）没有依据，拿来判断容易误判"
+    source: "The standard posture is a myth: a scoping review（J Rehabil Med 56:jrm41899）"
+    publisher: "Barra-López"
+    year: 2024
+    level: review
+    population: "6 篇文章和 3 本书（成年人站姿）"
+    summary: "体态评估常用的 Kendall 手册\"标准体态\"没有给出依据，追溯到 19 世纪早期一项以不用肌肉也能静止站立为目标的工作，含解剖学上的误解；它和实际的重心线、舒服的站姿、年龄性别种族带来的自然差别都不符；用它判断体态缺陷没有依据，可能把很多人误判为有问题，老人尤其如此。"
+    points:
+      - text: "Kendall 手册里的标准体态没有给出参考文献；同样的姿势最早见于 19 世纪早期一项目标不现实、含解剖学误解的工作。"
+        where: "Abstract（Results）"
+      - text: "所谓的理想对线和实际的重心线、舒服的站姿、因年龄性别种族产生的自然代偿都不相符。"
+        where: "Abstract（Results）"
+      - text: "用这个标准判断体态缺陷没有现有证据支持，可能产生大量假阳性，老人尤其如此。"
+        where: "Abstract（Conclusion）"
+    keywords: ["标准体态", "铅垂线", "一条线", "体态", "怎么判断", "体态评估", "是不是有问题"]
+    url: https://doi.org/10.2340/jrm.v56.41899
+    review: claude_draft
+
+  # §362（12-09）：回答要用的常识数补进依据库；子任务对照原文（摘要或全文）核实，见 spec/review_log.md
+  - id: K136
+    domains: [nutrition]
+    title: "三餐能量怎么分：早、晚各约 30%，午餐约 40%"
+    source: "体重管理指导原则（2024 年版）"
+    publisher: "国家卫生健康委"
+    year: 2024
+    level: guideline
+    population: "成年人（体重管理与维持）"
+    summary: "维持健康体重时，三餐的能量分配和间隔要合理，一般早餐、晚餐各占全天能量的 30%，午餐占 40%。"
+    points:
+      - text: "三餐的能量分配和间隔要合理，一般早餐、晚餐各占 30%，午餐占 40%。"
+        where: "四、健康体重的管理与维持（二）合理膳食"
+    keywords: ["三餐", "早餐吃多少", "午饭吃多少", "晚餐吃多少", "一顿吃多少", "热量分配"]
+    url: https://www.nhc.gov.cn/ylyjs/zcwj/202412/75cb79c171c94def9e768193e65484f7/files/1736390749000_59785.pdf
+    review: claude_draft
+
+  - id: K137
+    domains: [safety, data]
+    title: "在家自测血压：先安静坐 5 分钟，早晚各测 2 次，连测 7 天取平均"
+    source: "Measurement of Blood Pressure in Humans: A Scientific Statement From the American Heart Association（Hypertension 73(5):e35–e66）"
+    publisher: "美国心脏协会（AHA），Muntner 等"
+    year: 2019
+    level: consensus
+    population: "成年人"
+    summary: "测前排空膀胱、安静坐至少 5 分钟，背有靠、脚放平、袖带绑在裸臂上、手臂放在桌上；早晚各测 2 次、间隔至少 1 分钟；连续 7 天以上取全部读数的平均。"
+    points:
+      - text: "测前排空膀胱，安静坐至少 5 分钟，不说话、不看手机。"
+        where: "Table 9（Guidance for Conducting HBPM）"
+      - text: "背有靠，双脚平放、不交叉腿；袖带绑在裸臂、肘窝上方；手臂放在桌面上。"
+        where: "Table 9"
+      - text: "早上（吃降压药前）、晚上（睡前）各测 2 次，两次至少间隔 1 分钟。"
+        where: "Table 9"
+      - text: "最好连续测 7 天以上（28 次读数），至少 3 天（12 次），取全部读数的平均。"
+        where: "Table 9"
+      - text: "测前至少 30 分钟不喝咖啡、不运动、不吸烟。"
+        where: "Table 5（Office measurement）"
+    keywords: ["测血压", "量血压", "血压怎么测", "家里测血压", "血压计", "坐多久"]
+    url: https://doi.org/10.1161/HYP.0000000000000087
+    review: claude_draft
+
+  - id: K138
+    domains: [recovery, training]
+    title: "连续几晚睡得少，主要影响深蹲、硬拉这类多关节动作"
+    source: "Inadequate sleep and muscle strength: Implications for resistance training（J Sci Med Sport 21(9):959–968）"
+    publisher: "Knowles、Drinkwater、Urwin、Lamon、Aisbett"
+    year: 2018
+    level: systematic_review
+    population: "17 项研究，质量为中或弱"
+    summary: "一夜不睡对力量练习影响不大；连续几晚睡得少，会降低多关节动作的力量，单关节动作基本不受影响。只有方向，没有给出下降多少。"
+    points:
+      - text: "一整夜不睡，对力量练习时的肌肉力量影响很小。"
+        where: "Abstract（Results）"
+      - text: "连续几晚睡眠不足，可能降低多关节动作的力量，单关节动作不受影响。"
+        where: "Abstract（Results）"
+    keywords: ["没睡好", "睡得少", "熬夜", "深蹲", "硬拉", "今天还练吗", "状态差"]
+    url: https://doi.org/10.1016/j.jsams.2018.01.012
+    review: claude_draft
+
+  - id: K139
+    domains: [recovery, training]
+    title: "连续少睡后，同样重量觉得更累、下肢杠铃速度变慢"
+    source: "Sustained Sleep Restriction Reduces Resistance Exercise Quality and Quantity in Females（Med Sci Sports Exerc 54(12):2167–2177）"
+    publisher: "Knowles、Drinkwater、Roberts 等"
+    year: 2022
+    level: rct
+    population: "10 名有力量训练基础的女性（18–35 岁），随机交叉"
+    summary: "连续 9 晚每晚只在床 5 小时，总训练量几乎不变，但下肢复合动作变慢、同样重量更费力；上肢不受影响。"
+    points:
+      - text: "连续 9 晚每晚在床 5 小时与至少 7 小时相比，训练总量只下降不到 1%。"
+        where: "Abstract（Results）"
+      - text: "下肢复合动作每组平均速度最多慢 15%，上肢复合动作没有变慢。"
+        where: "Abstract（Results）"
+      - text: "同样相对重量下，整次训练的主观用力高约 11%。"
+        where: "Abstract（Results）"
+    keywords: ["没睡好", "睡得少", "缺觉", "感觉更累", "下肢", "状态差"]
+    url: https://doi.org/10.1249/MSS.0000000000003000
+    review: claude_draft
+
+  - id: K140
+    domains: [training, recovery, data]
+    title: "力量训练按心率变异性推迟一天练，长期效果和固定隔天练差不多"
+    source: "Effect of individualized resistance training prescription with heart rate variability on individual muscle hypertrophy and strength responses（Eur J Sport Sci 19(8):1092–1100）"
+    publisher: "De Oliveira、Ugrinowitsch、Kingsley 等"
+    year: 2019
+    level: rct
+    population: "20 名年轻男性"
+    summary: "一组只在晨起心率变异性回到自己的基线时才练，否则再等 24 小时；另一组固定每 48 小时练一次。两组力量和肌肉增长没有差别。"
+    points:
+      - text: "心率变异性没回到基线就推迟 24 小时再练，对照组每 48 小时练一次。"
+        where: "Abstract（Methods）"
+      - text: "两组最大力量和肌肉横截面积的提高没有显著差别（肌肉横截面积都提高约 16%）。"
+        where: "Abstract（Results）"
+    keywords: ["心率变异性", "HRV", "今天练不练", "推迟", "恢复没好", "状态差"]
+    url: https://doi.org/10.1080/17461391.2019.1572227
+    review: claude_draft
+
+  - id: K141
+    domains: [data, recovery, training]
+    title: "力量训练里怎么用心率变异性：和自己的一周平均比，偏低就改轻练或休息"
+    source: "Heart Rate Variability Applications in Strength and Conditioning: A Narrative Review（J Funct Morphol Kinesiol 9(2):93）"
+    publisher: "Addleman、Lackey、DeBlauw、Hajduczok"
+    year: 2024
+    level: review
+    population: "力量与体能训练人群（叙述性综述）"
+    summary: "心率变异性只和自己的基线比，看 7 天滚动平均；在正常波动范围内照常练，超出就改低强度、休息或恢复活动。没有给出该减多少。"
+    points:
+      - text: "每次在同一时间、同一姿势、安静时测，最好测满 5 分钟；不套用人群正常值。"
+        where: "Table 1"
+      - text: "在自己的正常范围内照常练；超出范围时改成低强度训练、休息或恢复活动。"
+        where: "Section 6"
+      - text: "不要因为心率变异性的小变化就推翻整个计划。"
+        where: "Table 1；Section 8"
+    keywords: ["心率变异性", "HRV", "偏低", "基线", "今天练不练", "状态差", "降强度"]
+    url: https://doi.org/10.3390/jfmk9020093
+    review: claude_draft
+
+  - id: K142
+    domains: [training, exercise]
+    title: "力量训练前热身：专项热身最关键，接近大重量的少量热身组可能更好"
+    source: "The effect of warm-up in resistance training and strength performance: a systematic review（Motricidade 17(1):87–94）"
+    publisher: "Ribeiro、Pereira、Neves、Marinho、Marques、Neiva"
+    year: 2021
+    level: systematic_review
+    population: "11 项研究，有训练的成年人"
+    summary: "多数研究里不同热身方式差别不大；较重的少次数专项热身组，可能提高随后的力量和次数。研究小、证据弱。"
+    points:
+      - text: "多数研究没有发现不同热身方式在最大力量和次数上的差别。"
+        where: "Results；Discussion"
+      - text: "用 80–90% 最大重量做 1–5 次的热身组，可能提高随后的力量表现。"
+        where: "Results"
+      - text: "有效的研究里，热身到正式组之间休息 3–10 分钟。"
+        where: "Discussion"
+    keywords: ["热身", "热身组", "怎么热身", "热身多久", "大重量前"]
+    url: https://doi.org/10.6063/motricidade.21143
+    review: claude_draft
+
+  - id: K143
+    domains: [recovery]
+    title: "练后放松活动对恢复帮助不大，做的话 30 分钟以内、低到中等强度"
+    source: "Do We Need a Cool-Down After Exercise? A Narrative Review（Sports Med 48(7):1575–1595）"
+    publisher: "Van Hooren、Peake"
+    year: 2018
+    level: review
+    population: "运动人群"
+    summary: "练后主动放松对第二天的表现、酸痛和多数恢复指标基本无效，也没坏处；如果做，短于约 30 分钟、强度低到中等。"
+    points:
+      - text: "主动放松对多数恢复指标（酸痛、肌肉损伤指标等）基本无效。"
+        where: "Abstract"
+      - text: "如果做，时长短于约 30 分钟，强度低到中等，冲击小。"
+        where: "Conclusions and Practical Applications"
+    keywords: ["放松", "主动恢复", "练后有氧", "休息日", "恢复"]
+    url: https://doi.org/10.1007/s40279-018-0916-2
+    review: claude_draft

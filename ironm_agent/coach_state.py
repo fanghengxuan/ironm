@@ -128,6 +128,7 @@ class Done(BaseModel):
         default_factory=dict
     )  # today: ratio / rest；plan: draft；kcal: before、after
     undone: bool = False  # 他说了"不用这样调"
+    at: datetime | None = None  # 什么时候定的（§395：聊天中途改的，对话里要知道）
     appeared: date | None = None  # 哪天提的（§182）；旧数据没有，按那次复盘的日子算
     expires: date | None = None  # 哪天起不再挂着（不含这天）：默认 7 天，带预览的跟着预览的有效期
 

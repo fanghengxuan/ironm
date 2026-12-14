@@ -96,8 +96,9 @@ export const RULES = [
     measure: "耸到最高时耳朵到肩的高度，和开始时放松站着比", when: "每一下的最高点", limit: 0.75, bad: "还剩开始时的 75% 以上",
     why: "重量太重或者在赶次数", source: LIB("哑铃耸肩", "要点「直上直下」"), threshold: "〔经验〕" },  // §221 第二批
   { id: "swing", kinds: ["curl"], view: "side", name: "身体借力", cue: "身体别晃", short: "身体晃", rank: 1,
-    measure: "肩—髋连线前后摆动的幅度", when: "这一下全程", limit: 12, bad: "前后摆动超过 12°",
-    why: "重量太重，用身体甩起来", source: LIB("哑铃弯举", "常见错误「身体后仰借力」、锤式弯举等的常见错误「身体前后晃借力」"), threshold: "〔经验〕" },
+    measure: "肩—髋连线前后摆动的幅度", when: "这一下全程", limit: 30, rise: 8, bad: "比这一组前 3 次多摆 8° 以上，或本身超过 30°",
+    why: "重量太重，用身体甩起来", source: LIB("哑铃弯举", "常见错误「身体后仰借力」、锤式弯举等的常见错误「身体前后晃借力」"),
+    threshold: "8° 沿用弯举研究写定的门槛；30°〔经验〕：网上视频里严格的几次本身摆 10–20°（§380）" },
   { id: "elbowDrift", kinds: ["curl"], view: "side", name: "大臂往前跑", cue: "大臂夹紧", short: "大臂前移", rank: 2,
     measure: "肩—肘连线和竖直方向的夹角", when: "弯起过程中，连续 4 帧", limit: 30, bad: "超过 30°",
     why: "肩膀前侧帮着抬，或者重量太重", source: LIB("哑铃弯举", "常见错误「手肘向前移」、要点「上臂不前后移动」"), threshold: "〔经验〕：弯到顶时大臂本来会往前一点，留了余量" },
@@ -193,6 +194,24 @@ export const SET_IDLE_MS = 12000;  // 做过之后停着不动这么久，算这
 export const AWAY_MS = 5000;       // 做过之后人离开画面这么久，算这一组结束
 const PLANK_OFF_MS = 1500;         // 平板支撑离开撑的姿势这么久，算这一组结束
 const READY_FRAMES = 15;           // 摆好、稳定这么多帧才开始
+const ANY_VIEW = ["curl"];         // 从哪拍都数次数，只在侧面拍时判那几条（§377）
+// §380：一组结束时回头修剪头尾：和相邻一次隔得超过平常间隔的这么多倍（且超过这么多毫秒）；末一下还看弯得是不是比平常浅这么多度
+// （力竭时的半程、放下器械都在末尾；开头几下关节点常量浅，B460 真的两下量成 76°，所以开头不看深浅）
+const TRIM = ["curl"], TRIM_FAR = 20, TRIM_GAP = 2, TRIM_GAP_MIN = 3000;
+const mid = (a) => { const s = [...a].sort((x, y) => x - y); return s[(s.length - 1) >> 1]; };
+// log：这一组每一下 { t: 完成时刻, far: 最远到了哪 }；low：停着时数值低（离开时变大）。返回去掉的序号（从 0 起）
+export function trimEdges(log, low = false) {
+  const k = log.map((_, i) => i), dropped = [];
+  while (k.length > 3) {  // 3 次以下的组不修剪
+    const far = mid(k.map((i) => log[i].far)), shallow = (i) => (low ? -1 : 1) * (log[i].far - far) > TRIM_FAR;
+    const iv = k.slice(1).map((i, j) => log[i].t - log[k[j]].t);
+    const lone = (gap, rest) => gap > TRIM_GAP_MIN && gap > TRIM_GAP * mid(rest);
+    if (lone(iv[0], iv.slice(1, 4))) dropped.push(k.shift());
+    else if (shallow(k.at(-1)) || lone(iv.at(-1), iv.slice(-4, -1))) dropped.push(k.pop());
+    else break;
+  }
+  return dropped.sort((a, b) => a - b);
+}
 
 // 一组的总结："8 个，第 5、6 个没蹲够"（只说最要紧的那一种问题）
 export function summary(reps, faultsByRep) {
@@ -228,6 +247,7 @@ function kinds(g) {
   const spread = (r) => (r.hi ?? 0) - (r.lo ?? 0);
   const drop = (j, r, t) => { if (r.t0 == null) r.t0 = t; const el = elbow(j); if (el < r.minElbow) { r.minElbow = el; r.tMin = t; } };
   const dropSec = (r) => (r.tMin - r.t0) / 1000;
+  const swung = (r) => { const d = r.hi - r.lo, b = g.base(); return d > RULE.swing.limit || (b != null && d - b > RULE.swing.rise); };
   const run = (r, key, bad) => { r[key + "Run"] = bad ? r[key + "Run"] + 1 : 0; if (r[key + "Run"] >= 4) r[key] = true; };  // 连续 4 帧才算
   return {
     ...Object.fromEntries([["pushup", "a"], ["kneepush", "k"]].map(([k, end]) => [k, {  // 跪姿的身体直线量到膝（§220）
@@ -425,8 +445,10 @@ function kinds(g) {
     },
     // ---- §221 第二批 ----
     // 弯举：肘弯起再放直算一个；身体摆动看肩—髋连线带方向的角度（往前往后都算）
+    // §377：正面、斜着拍也数次数；借力、大臂前移只在侧面拍时判
+    // §380：借力看比这一组前 3 次多摆了多少（越做越甩），或本身摆得很大（整组都在甩）
     curl: {
-      view: "side", need: ["s", "e", "w", "h"], rest: "high", enter: 120, back: 150,
+      view: "any", need: ["s", "e", "w", "h"], rest: "high", enter: 120, back: 150,
       ready: (j) => elbow(j) > 150 && lean(j.s, j.h) < 20,
       metric: elbow,
       start: () => ({ minElbow: 180, lo: Infinity, hi: -Infinity, driftRun: 0, drift: false }),
@@ -436,9 +458,10 @@ function kinds(g) {
         r.lo = Math.min(r.lo, tilt); r.hi = Math.max(r.hi, tilt);
         run(r, "drift", lean(j.e, j.s) > RULE.elbowDrift.limit);
       },
-      live: (r) => [r.hi - r.lo > RULE.swing.limit && "swing", r.drift && "elbowDrift"],
-      judge: (r) => [r.hi - r.lo > RULE.swing.limit && "swing", r.drift && "elbowDrift"],
-      detail: (r) => `肘最低 ${Math.round(r.minElbow)}°，身体摆了 ${Math.round(r.hi - r.lo)}°`,
+      amount: (r) => r.hi - r.lo,
+      live: (r) => g.side() ? [swung(r) && "swing", r.drift && "elbowDrift"] : [],
+      judge: (r) => g.side() ? [swung(r) && "swing", r.drift && "elbowDrift"] : [],
+      detail: (r) => g.side() ? `肘最低 ${Math.round(r.minElbow)}°，身体摆了 ${Math.round(r.hi - r.lo)}°` : `肘最低 ${Math.round(r.minElbow)}°`,
     },
     // 凳上、双杠臂屈伸：撑直 → 屈肘下去 → 撑直；肩比肘低算下太深
     dip: {
@@ -595,13 +618,14 @@ export function createAnalyser({ width, height, move = "自重深蹲" }) {
     return (cross >= 0 ? 1 : -1) * (180 - ang(s, h, a));
   };
   const HOLD = kind === "plank" || kind === "sideplank";  // 计时的：数姿势对的秒数
-  const K = ["squat", "jumpsquat", "raise", "shrugs"].includes(kind) || HOLD ? null : kinds({ ang, lean, dist, horiz, line, W, H })[kind];
+  const K = ["squat", "jumpsquat", "raise", "shrugs"].includes(kind) || HOLD ? null : kinds({ ang, lean, dist, horiz, line, W, H, side: () => S.view === "side",
+    base: () => (S.amounts.length >= 3 ? mid(S.amounts.slice(0, 3)) : null) })[kind];
   let S;
   const fresh = (keepView = false) => {
     S = { reps: 0, phase: "up", rep: null, faults: [], view: keepView ? S.view : null, started: keepView ? S.started : false,
       ready: 0, viewVote: null, standLeg: null, standHeel: null, standHipY: null, smooth: null, valgusRun: 0,
       lastRepAt: 0, lastSeen: 0, lastStatus: "", ear: keepView ? S.ear : null, peak: null,
-      hold: 0, holdFrom: null, offSince: null, holdCounts: kind === "sideplank" ? { hipDrop: 0 } : { sag: 0, pike: 0 }, sagRun: 0, pikeRun: 0, inFault: null, lastTick: 0 };
+      log: [], amounts: [], hold: 0, holdFrom: null, offSince: null, holdCounts: kind === "sideplank" ? { hipDrop: 0 } : { sag: 0, pike: 0 }, sagRun: 0, pikeRun: 0, inFault: null, lastTick: 0 };
   };
   fresh();
   const smooth = (lm) => {  // 指数平滑，减少抖动
@@ -615,13 +639,19 @@ export function createAnalyser({ width, height, move = "自重深蹲" }) {
     if (HOLD) {
       const seconds = Math.round(S.hold);
       if (seconds) out.push({ type: "set", seconds, counts: { ...S.holdCounts }, text: holdSummary(seconds, S.holdCounts) });
-    } else if (S.reps) out.push({ type: "set", reps: S.reps, faults: S.faults.slice(), text: summary(S.reps, S.faults) });
+    } else if (S.reps) {
+      const drop = TRIM.includes(kind) ? trimEdges(S.log, K.rest === "low") : [];  // §380
+      const reps = S.reps - drop.length, faults = S.faults.filter((_, i) => !drop.includes(i));
+      out.push({ type: "set", reps, faults, dropped: drop.map((i) => i + 1), text: summary(reps, faults) });
+    }
     fresh(true);
   };
   const finishRep = (out, faults, detail, t) => {
     S.phase = "up"; S.reps += 1; S.lastRepAt = t;
     faults = faults.filter(Boolean).sort((a, b) => RULE[a].rank - RULE[b].rank);
     S.faults.push(faults);
+    if (K?.amount) S.amounts.push(K.amount(S.rep));
+    S.log.push({ t, far: S.rep?.far });
     out.push({ type: "rep", n: S.reps, faults, detail });
   };
   // 过程中说口令（§223）：一下里同一个问题只说一次，几个一起出现先说最要紧的；看不清的那一下不说
@@ -683,13 +713,13 @@ export function createAnalyser({ width, height, move = "自重深蹲" }) {
     }
     if (!S.started) {
       // 侧平板支撑对着镜头侧撑时两肩上下叠着，看起来像正面：不限从哪拍（§220）
-      if (kind !== "sideplank" && vote !== (front ? "front" : "side")) { S.ready = 0; status(out, front ? "正对手机，别侧着、别斜着" : "侧对手机，别正对、别斜着"); return out; }
+      if (kind !== "sideplank" && !ANY_VIEW.includes(kind) && vote !== (front ? "front" : "side")) { S.ready = 0; status(out, front ? "正对手机，别侧着、别斜着" : "侧对手机，别正对、别斜着"); return out; }
       const set = HOLD ? horiz(j.s, j.a) < 35 : K.ready(j);
       S.ready = set ? S.ready + 1 : 0;
       if (S.ready < READY_FRAMES) { status(out, set ? "摆好别动，马上开始" : HOLD ? "撑好再开始" : "摆好起始姿势"); return out; }
       S.started = true; S.view = vote;
       out.push({ type: "start", view: vote });
-      status(out, "开始吧");
+      status(out, !ANY_VIEW.includes(kind) ? "开始吧" : vote === "side" ? "侧面：看借力、大臂" : "只数次数，侧面拍才看借力");
     }
     if (HOLD) return plank(j, t, out);
     cycle(j, t, out);
@@ -1007,7 +1037,14 @@ export function createRecorder(move) {
       else if (e.type === "start") { r.started = true; r.view = e.view; }
       else if (e.type === "rep") r.reps.push({ n: r.reps.length + 1, at, faults: e.faults, detail: e.detail });
       else if (e.type === "cue") r.cues.push({ id: e.id, at });
-      else if (e.type === "set") r.sets.push({ ...e, at });
+      else if (e.type === "set") {
+        if (e.dropped?.length) {  // §380：这组头尾修剪掉的那几下不算
+          const base = r.reps.length - e.reps - e.dropped.length;
+          r.reps = r.reps.filter((_, i) => !e.dropped.includes(i - base + 1));
+          r.reps.forEach((x, i) => { x.n = i + 1; });
+        }
+        r.sets.push({ ...e, at });
+      }
     }
   };
   return {
@@ -1036,6 +1073,11 @@ export function videoReport(r) {
     const good = r.reps.filter((x) => !x.faults.length).map((x) => x.n);
     if (good.length && good.length < r.reps.length) lines.push(`没查出问题的：第 ${good.join("、")} 个`);
     ids = [...new Set(r.reps.flatMap((x) => x.faults))];
+  }
+  const kind = MOVES[r.move];
+  if (ANY_VIEW.includes(kind) && r.view && r.view !== "side") {
+    const unseen = RULES.filter((x) => x.kinds.includes(kind) && x.view === "side").map((x) => x.name);
+    lines.push(`这次从${VIEW_ZH[r.view]}拍，看不出${unseen.join("、")}，要看请侧面拍`);
   }
   if (ids.length) {
     lines.push("这些问题怎么算的：");

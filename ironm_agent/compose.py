@@ -1,7 +1,7 @@
 """管家的回答发出前的核对和改写（单 Agent，10-28 起不再有多位角色的整合）。
 
 - 核对逐句进行（checks.check_text）：出处、数字、个人数据；再按约束规则核对。
-- 核对不通过时带着原因改写一次；仍不通过就 repair（对不上的个人数据句删掉，其余改标〔经验〕）。
+- 核对不通过时带着原因改写一次；仍不通过就 repair（对不上的数所在的那一小段删掉、判断留下，§273、§359）。
 """
 
 from __future__ import annotations
@@ -25,6 +25,7 @@ from ironm_agent.kb import Entry
 from ironm_agent.llm import LLM, ModelUnavailable
 from ironm_agent.memory_view import Recall
 from ironm_agent.numbers import written_numbers
+from ironm_agent.spoken import TRAINING
 
 _KB_REF = KB_REF
 
@@ -40,6 +41,7 @@ class Composed:
     fixed: bool = False  # 改写后仍不过关，末尾补了固定的限制
     checks: tuple[str, ...] = ()  # 核对第一次发现的问题类别（运行框架用，spec [2026-10-23] §31）
     repaired: bool = False  # 改写后仍不通过，被规则修正
+    dropped_training: bool = False  # 规则修正删掉了组数次数：安全核对要知道（§359 需求 20.2）
 
 
 type Constraints = Callable[[str], list[Violation]]
@@ -193,10 +195,12 @@ async def revise(
     answer, problems = shield.restore(_TAGS.sub("", _ECHO.sub("", reply.content.strip())).strip())
     problems += review(answer, support=ev.support, entries=ev.entries, question=question,
                        calcs=ev.calcs, experience=said)  # fmt: skip
+    before = answer
     if problems:
         answer = repair(answer, support=ev.support, entries=ev.entries, question=question,
                         calcs=ev.calcs, experience=said)  # fmt: skip
     if answer.strip():
         composed = _composed(answer, ev.entries, ev.calcs, ev.rows, rewrites=1)
-        composed = replace(composed, checks=tuple(problem_kinds(problems)), repaired=bool(problems))
+        dropped = bool(problems) and bool(TRAINING.search(before)) and not TRAINING.search(answer)
+        composed = replace(composed, checks=tuple(problem_kinds(problems)), repaired=bool(problems), dropped_training=dropped)
     return _settle(composed, constraints, found, annotate)

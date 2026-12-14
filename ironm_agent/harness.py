@@ -485,8 +485,10 @@ def system_summary(turns: Sequence[Turn]) -> dict[str, Any]:
 
 def checks_summary(turns: Sequence[Turn]) -> dict[str, dict[str, Any]]:
     """数字核对按模型汇总（§333 需求 2）：答了几轮、核了多少个数，退回、硬改各占几轮，
-    硬改删掉和改标经验的、代码自动标经验的、菜单热量代码改的各多少，格式不对的几轮。只有计数，没有内容。"""
+    硬改删掉和改标经验的、代码自动标经验的（§359 起不再有）、菜单热量代码改的、代码到依据库里补上出处的（§359）各多少，
+    格式不对的几轮。只有计数，没有内容。"""
     by: dict[str, Counter[str]] = defaultdict(Counter)
+    patch_ms: dict[str, list[int]] = defaultdict(list)
     for t in turns:
         for x in t.trace.get("experts") or []:
             c = by[str(t.trace.get("model") or "未记")]
@@ -497,8 +499,11 @@ def checks_summary(turns: Sequence[Turn]) -> dict[str, dict[str, Any]]:
             c["fixed"] += bool(x.get("fixed")) and not fmt and not x.get("repaired")
             c["repaired"] += bool(x.get("repaired"))
             c["lookup"] += bool(x.get("lookup"))
-            for k in ("repair_dropped", "repair_relabeled", "auto_exp", "kcal_fixed"):
+            for k in ("repair_dropped", "repair_relabeled", "auto_exp", "kcal_fixed", "kb_cited"):
                 c[k] += int(x.get(k) or 0)
+            c["loose"] += sum(int(v) for v in (x.get("loose_src") or {}).values())  # 第一稿对不上的数（§362 需求 6）
+            if x.get("patch_ms") is not None:
+                patch_ms[str(t.trace.get("model") or "未记")].append(int(x["patch_ms"]))
             for kind in x.get("checks") or []:
                 c["kind:" + str(kind)] += 1
     out: dict[str, dict[str, Any]] = {}
@@ -509,8 +514,10 @@ def checks_summary(turns: Sequence[Turn]) -> dict[str, dict[str, Any]]:
             "fixed_per100": _per100(c["fixed"], n), "repaired_per100": _per100(c["repaired"], n),
             "lookup_per100": _per100(c["lookup"], n), "format_fail": c["format_fail"],
             "dropped_per100_nums": _per100(c["repair_dropped"], nums), "relabeled": c["repair_relabeled"],
-            "auto_exp": c["auto_exp"], "kcal_fixed": c["kcal_fixed"],
+            "auto_exp": c["auto_exp"], "kcal_fixed": c["kcal_fixed"], "kb_cited": c["kb_cited"],
             "kinds": {k[5:]: v for k, v in c.items() if k.startswith("kind:")},
+            "sourced_pct": round(100 * (1 - c["loose"] / nums), 1) if nums else None,
+            "patch_ms_median": int(statistics.median(patch_ms[model])) if patch_ms[model] else None,
         }  # fmt: skip
     return out
 

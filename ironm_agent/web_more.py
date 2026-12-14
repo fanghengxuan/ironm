@@ -633,6 +633,9 @@ class ConfirmLine(BaseModel):
     oil: str = "正常"
     food_id: str | None = Field(default=None, max_length=40)
     est100: Macros | None = None
+    how: Literal["", "按份", "称重"] = ""  # 按份估的还是称过的（§360）
+    unit: str = Field(default="", max_length=6)  # 库里没有的：一份叫什么、多少克（库里的按库）
+    unit_g: float = Field(default=0, ge=0, le=3000)
 
 
 class ConfirmIn(BaseModel):
@@ -680,11 +683,12 @@ async def confirm_meal(
     lines = []
     for x in body.foods:
         if x.food_id and x.food_id in mine:
-            lines.append(own_line(mine[x.food_id].name, x.grams, mine[x.food_id].macros()))
+            own = mine[x.food_id]
+            lines.append(own_line(own.name, x.grams, own.macros(), own.unit, own.unit_g, x.how))
         elif x.food_id and x.food_id in lib:
-            lines.append(food_line(x.name, x.grams, x.oil, food_id=x.food_id))
+            lines.append(food_line(x.name, x.grams, x.oil, food_id=x.food_id, how=x.how))
         elif x.est100 is not None:
-            lines.append(own_line(x.name, x.grams, x.est100))
+            lines.append(own_line(x.name, x.grams, x.est100, x.unit or "份", x.unit_g, x.how))
         else:
             raise HTTPException(422, f"「{x.name}」算不出营养，删掉或从库里加")
     extra = {"confidence": body.confidence, "said": said.strip()[:120], "at": meal_at(at),
@@ -1619,7 +1623,7 @@ async def add_reading(
 ) -> dict[str, Any]:
     from ironm_agent.readings import OutOfRange, check
 
-    _reading_kind(body.kind)
+    k = _reading_kind(body.kind)
     day = body.day or date.today()
     if day > date.today() or (date.today() - day).days > 365:
         raise HTTPException(422, "日期只能是今天或一年以内")
@@ -1627,8 +1631,10 @@ async def add_reading(
         check(body.kind, body.value)
     except OutOfRange as e:
         raise HTTPException(422, str(e)) from e
-    if await store.add(user_id, body.kind, body.value, day) < 1:
-        raise HTTPException(409, "同一天已经记过同样的数，没有重复写入")
+    if await store.add(user_id, body.kind, body.value, day) < 1:  # 一天一项只留一个：说清楚记过多少、怎么改（§400）
+        had = next((r for r in await store.recent(user_id, body.kind, limit=20) if r.get("day") == day.isoformat()), None)
+        value = f"（{float(had['value']):g} {k.shown}）" if had else ""
+        raise HTTPException(409, f"这天已经记过{k.title}{value}，一天只记一个；要改就点那条的「改」")
     coach_later(user_id, "记数据")
     return {"ok": True, "rows": await store.recent(user_id, body.kind)}
 

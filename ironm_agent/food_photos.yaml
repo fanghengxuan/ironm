@@ -172,6 +172,385 @@ queries:
   food:jianbing: jianbing
   food:egg-pancake: jidan guanbing
   food:pork-congee: century egg and pork congee
+  # §356（12-07）为配方补的原料：先不配图，页面用色块
+  food:glutinous-rice:
+  food:vermicelli:
+  food:wonton-wrapper:
+  food:roast-duck:
+  food:char-siu:
+  food:chicken-thigh-skin:
+  food:pork-trotter:
+  food:spareribs:
+  food:chinese-sausage:
+  food:sausage:
+  food:ham:
+  food:quail-egg:
+  food:blood-curd:
+  food:meatball:
+  food:beef-tripe:
+  food:snail-meat:
+  food:tofu-skin:
+  food:red-bean-paste:
+  food:fried-tofu:
+  food:daikon:
+  food:garlic:
+  food:ginger:
+  food:scallion:
+  food:pickles:
+  food:red-dates:
+  food:raisins:
+  food:soy-sauce:
+  food:vinegar:
+  food:salt:
+  food:starch:
+  food:bean-sauce:
+  food:ketchup:
+  food:chili-powder:
+  food:hotpot-base:
+  food:cooking-wine:
+  food:broth:
+  # §356（12-07）补的菜：照片从收集的中餐实拍里每道挑一张
+  food:claypot-rice: "File:Beef and pork ribs claypot rice.JPG"
+  food:yangzhou-fried-rice: "File:1 1 riz cantoneses janv 2024.jpg"
+  food:trotter-rice: "File:Longjiang pork knuckle rice at A Sein Teochew Restaurant, Beijing (20220116132546).jpg"
+  food:charsiu-rice: "File:20261103 171909 Taichung four treasures roasted pork rice.jpg"
+  food:roast-duck-rice: "File:9 pieces of roast duck at Plum Blossom Room 20230125.jpg"
+  food:hainan-chicken-rice: "File:(So-called?) Hainan-style Chicken Rice in Bangkok (48881306971).jpg"
+  food:zongzi: "File:20260810 Zongzi in Seng Kei Congee, Rua dos Cules.jpg"
+  food:babao-rice: "File:Ba Bao Fan by kawanet at Din Tai Fung, Taipei.jpg"
+  food:braised-beef-noodles: "File:Taiwanese Beef Noodle Soup.jpg"
+  food:zhajiang-noodles: "File:Billyzhajiang1.jpg"
+  food:dandan-noodles: "File:Chilli Cool, Bloomsbury, London (4318451172).jpg"
+  food:hot-dry-noodles: "File:3 wuhan local food.JPG"
+  food:knife-cut-noodles: "File:DaoXiaoMian at Laoling 2025.jpg"
+  food:youpo-noodles: "File:Spicy Cumin Lamb Hand-Ripped Noodles in Soup- biangbiang wide, hand-ripped noodles, topped with sauteed spicy cumin lamb, in lamb broth.jpg"
+  food:chongqing-noodles: "File:Chongqing Xiaomian with fried eggs.jpg"
+  food:cold-noodles: "File:Cold noodles at Xinchuan (20170622163023).jpg"
+  food:wonton-noodles: "File:Bami haeng pet yang kio.JPG"
+  food:laghman: "File:Dolan Uyghur handmade noodles Adelaide.jpg"
+  food:luosifen: "File:LIuzhou Spicy Snail Noodles (Luosifen) and youtiao at Guilin Classic Rice Noodles (9923827643).jpg"
+  food:guilin-rice-noodles: "File:Guilin mifan.jpg"
+  food:crossing-bridge-noodles: "File:Crossing Bridge Rice-noodles in Xiangqi Yuan, Mengzi 2.jpg"
+  food:suanlafen: "File:Shengjianbao and Suanlafen at Yang's Dumpling Suzhou Center-20220709.jpg"
+  food:beef-chow-fun: "File:Beefchowfoon.jpg"
+  food:cheung-fun: "File:2015 0410 Rice noodle rolls.jpg"
+  food:liangpi: "File:2014.08.23.124131 Noodles Weijei Huguosi Street Bejing.jpg"
+  food:duck-blood-soup: "File:Duck blood and green bean noodle Soup 2010.JPG"
+  food:mala-xiangguo: "File:Ma La Xiang Guo.jpg"
+  food:hotpot: "File:6931543972128 .pic hd.jpg"
+  food:maocai: "File:传奇冒菜 2.jpg"
+  food:chuanchuan: "File:Beijing, China (24358326178).jpg"
+  food:oden: "File:2016-02-06 Oden-おでん・関東煮 DSCF8725.JPG"
+  food:sweet-sour-ribs: "File:HK CWB 銅鑼灣 Causeway Bay 溫莎大廈 Windsor House mall shop 稻香酒家 Tao Heung Restaurant 糖醋排骨 Sweet and Sour Ribs September 2022 Px3 01.jpg"
+  food:sweet-sour-tenderloin: "File:Sweet and sour pork tenderloin on Z99 (20260107181920).jpg"
+  food:gulou-pork: "File:Cuisine of China 0007.JPG"
+  food:lurou-rice:  # 挑过，没有看得清的卤肉饭照片
+  # §357（12-08）为配方补的原料：先不配图，页面用色块
+  food:flatbread:
+  food:chicken-wing-raw:
+  food:pork-intestine:
+  food:century-egg:
+  food:chicken-bone-in-raw:
+  food:duck-bone-in-raw:
+  food:scallop-raw:
+  food:crayfish-shell:
+  food:fish-head-raw:
+  food:shrimp-shell-raw:
+  food:bitter-melon:
+  food:garlic-scape:
+  food:bamboo-shoot:
+  food:laver-dry:
+  food:oyster-sauce:
+  food:water:
+  # §357（12-08）补的菜、面点、小吃：没收照片，页面用色块
+  food:xiaolongbao:
+  food:shengjianbao:
+  food:huajuan:
+  food:guotie:
+  food:wonton-soup:
+  food:shou-zhua-bing:
+  food:scallion-pancake:
+  food:douhua:
+  food:shumai:
+  food:roujiamo:
+  food:cifantuan:
+  food:tangyuan:
+  food:chinese-spring-roll:
+  food:har-gow:
+  food:char-siu-bao:
+  food:turnip-cake:
+  food:chicken-feet-dim-sum:
+  food:egg-tart-hong-kong:
+  food:chuan-lamb-skewers:
+  food:stinky-tofu:
+  food:taiwanese-fried-chicken:
+  food:kao-leng-mian:
+  food:roasted-sweet-potato-street:
+  food:tanghulu:
+  food:mooncake:
+  food:duck-neck:
+  food:lou-mei:
+  food:lap-mei-fan:
+  food:yangchun-noodles:
+  food:saozi-noodles:
+  food:scallion-oil-noodles:
+  food:jingjiang-shredded-pork:
+  food:dry-fried-green-beans:
+  food:stir-fried-bok-choy:
+  food:lettuce-oyster-sauce:
+  food:hand-torn-cabbage:
+  food:moo-shu-pork:
+  food:guo-bao-rou:
+  food:cumin-lamb:
+  food:hunan-stir-fried-pork-with-chili:
+  food:ants-climbing-a-tree:
+  food:chinese-chive-scrambled-egg:
+  food:bitter-melon-egg-stir-fry:
+  food:chinese-bacon-stir-fry:
+  food:shuizhu-pork:
+  food:laziji:
+  food:cola-chicken-wings:
+  food:dongpo-pork:
+  food:mei-cai-kou-rou:
+  food:duo-jiao-yu-tou:
+  food:maoxuewang:
+  food:kou-shui-ji:
+  food:white-cut-chicken:
+  food:dapanji:
+  food:three-cup-chicken:
+  food:beer-duck:
+  food:peking-duck:
+  food:cantonese-roast-goose:
+  food:braised-fish-chinese:
+  food:braised-prawns-chinese:
+  food:mala-crayfish:
+  food:scallops-garlic-vermicelli:
+  food:fuqi-feipian:
+  food:choy-sum:
+  food:chinese-steamed-egg:
+  food:century-egg-tofu:
+  food:hot-and-sour-soup:
+  food:seaweed-egg-drop-soup:
+  food:tomato-egg-drop-soup:
+  food:pork-rib-corn-soup:
+  food:winter-melon-soup:
+  food:old-duck-soup:
+  food:hulatang:
+  food:yangrou-paomo:
+  food:buddha-jumps-over-the-wall:
+  food:wood-ear-salad:
+  # §358（12-08）为配方补的原料：先不配图，页面用色块
+  food:crucian-carp-raw:
+  food:common-carp-raw:
+  food:hairtail-raw:
+  food:mandarin-fish-raw:
+  food:jellyfish-raw:
+  food:pork-liver:
+  food:pork-kidney:
+  food:lily-bulb:
+  food:bacon:
+  # §358（12-08）按 DFoodTJ 表补的菜、成品：没收照片，页面用色块
+  food:braised-goose:
+  food:soy-braised-duck:
+  food:buckwheat-mantou:
+  food:sea-cucumber:
+  food:vegetable-bun:
+  food:multigrain-rice:
+  food:taro:
+  food:pumpkin-cake:
+  food:fruit-salad:
+  food:croissant:
+  food:sandwich:
+  food:luncheon-meat:
+  food:braised-egg:
+  food:chicken-skewer:
+  food:kimchi:
+  food:bacon-enoki-roll:
+  food:milk-pudding:
+  food:pickled-vegetables:
+  food:sesame-paste-dessert:
+  food:abalone:
+  food:fried-egg:
+  food:chive-pocket:
+  food:rice-crust:
+  food:vegetable-salad:
+  food:mashed-potato:
+  food:french-fries:
+  food:fried-lotus-sandwich:
+  food:braised-gizzard:
+  food:braised-pig-ear:
+  food:pickled-chicken-feet:
+  food:braised-chicken-feet:
+  food:cheese-shrimp-balls:
+  food:mantis-shrimp:
+  food:oyster-meat:
+  food:crab-shell:
+  food:eel-raw:
+  food:home-egg-pancake:
+  food:potato-egg-pancake:
+  food:sesame-flatbread:
+  food:purple-potato-mantou:
+  food:pizza:
+  food:kimbap:
+  food:cookies:
+  food:double-skin-milk:
+  food:egg-pudding:
+  food:grilled-ribs:
+  food:crab-roe-salad:
+  food:baked-sweet-potato-cheese:
+  food:fish-skin-dumpling:
+  food:fruit-ice-jelly:
+  food:salt-crisp-mushroom:
+  food:floss-cake:
+  food:pickled-pepper-fish-skin:
+  food:grilled-beef-ribs:
+  food:fried-rice-cake:
+  food:salt-pepper-pork-strips:
+  food:crispy-pigeon:
+  food:cheese-baked-prawns:
+  food:baked-bolognese:
+  food:taro-ball-sago:
+  food:garlic-chicken-feet:
+  food:fried-pork-chop:
+  food:lettuce-stem-pork:
+  food:stir-fried-bean-sprouts:
+  food:steamed-chicken:
+  food:cucumber-pork:
+  food:braised-pork-chop:
+  food:eggplant-minced-pork:
+  food:carrot-braised-ribs:
+  food:stir-fried-zucchini:
+  food:scallion-oil-winter-melon:
+  food:water-bamboo-pork:
+  food:shepherds-purse-meatballs:
+  food:white-cut-duck:
+  food:radish-braised-pork:
+  food:stir-fried-cauliflower:
+  food:steamed-meatballs:
+  food:stir-fried-shrimp:
+  food:stuffed-green-pepper:
+  food:green-pepper-pork:
+  food:mushroom-steamed-chicken:
+  food:garlic-water-spinach:
+  food:stir-fried-sweet-potato-leaves:
+  food:stir-fried-celery:
+  food:wood-ear-pork:
+  food:stir-fried-snow-peas:
+  food:stir-fried-long-beans:
+  food:tomato-pork-slices:
+  food:tofu-knot-braised-pork:
+  food:stir-fried-luffa:
+  food:cabbage-meatballs:
+  food:stir-fried-amaranth:
+  food:stir-fried-lotus-root:
+  food:braised-crucian-carp:
+  food:scallion-oil-radish:
+  food:beef-hot-pepper:
+  food:black-bean-steamed-ribs:
+  food:stir-fried-mushrooms:
+  food:onion-pork:
+  food:scrambled-eggs:
+  food:baby-cabbage-in-broth:
+  food:steamed-ribs-rice-powder:
+  food:celery-dried-tofu:
+  food:black-pepper-beef:
+  food:braised-water-bamboo:
+  food:braised-beef:
+  food:stir-fried-yam:
+  food:cucumber-eggs:
+  food:carrot-salad:
+  food:dried-tofu-pork:
+  food:corn-pine-nuts:
+  food:stir-fried-bitter-melon:
+  food:broccoli-oyster-sauce:
+  food:king-oyster-mushroom:
+  food:pan-fried-tofu:
+  food:scallion-lamb:
+  food:tomato-salad:
+  food:pickled-greens-bamboo-pork:
+  food:sweet-sour-carp:
+  food:stir-fried-okra:
+  food:green-beans-pork:
+  food:pan-fried-potato:
+  food:potato-green-beans:
+  food:garlic-eggplant:
+  food:stir-fried-broad-beans:
+  food:kelp-salad:
+  food:candied-yam:
+  food:stuffed-bitter-melon:
+  food:yuba-salad:
+  food:mushroom-greens:
+  food:salt-pepper-mushrooms:
+  food:celery-lily:
+  food:chive-dried-tofu:
+  food:soy-sauce-chicken:
+  food:stir-fried-kidney:
+  food:pork-vermicelli-stew:
+  food:braised-trotters:
+  food:tripe-salad:
+  food:squirrel-fish:
+  food:braised-hairtail:
+  food:pan-fried-hairtail:
+  food:shrimp-broccoli:
+  food:spicy-shrimp:
+  food:garlic-vermicelli-shrimp:
+  food:jellyfish-salad:
+  food:foil-baked-tofu:
+  food:luffa-eggs:
+  food:snow-peas-cured-pork:
+  food:fresh-pepper-fish:
+  food:onion-eggs:
+  food:dry-pot-duck:
+  food:kimchi-pork-belly:
+  food:dry-pot-bullfrog:
+  food:sesame-green-beans:
+  food:crab-rice-cakes:
+  food:teppan-egg-tofu:
+  food:grilled-eggplant:
+  food:sour-soup-beef:
+  food:chopped-chili-century-egg:
+  food:gai-lan-beef:
+  food:lamb-pot:
+  food:grilled-fish:
+  food:stir-fried-cabbage:
+  food:tomato-egg-noodles:
+  food:bolognese:
+  food:tomato-sauce-noodles:
+  food:tomato-pasta:
+  food:carbonara:
+  food:pickled-cabbage-pork-noodles:
+  food:omurice:
+  food:bibimbap:
+  food:ham-fried-rice:
+  food:sausage-fried-rice:
+  food:salmon-fried-rice:
+  food:grilled-meat-rice:
+  food:braised-pork-rice-bowl:
+  food:plain-winter-melon-soup:
+  food:radish-rib-soup:
+  food:white-fungus-soup:
+  food:cabbage-soup:
+  food:black-chicken-soup:
+  food:west-lake-beef-soup:
+  food:kelp-tofu-soup:
+  food:spinach-liver-soup:
+  food:borscht:
+  food:miso-soup:
+  food:crucian-tofu-soup:
+  food:dough-drop-soup:
+  food:kelp-rib-soup:
+  food:lotus-rib-soup:
+  food:curry-beef-vermicelli:
+  food:rock-sugar-pear:
+  food:papaya-fungus-soup:
+  food:oat-porridge:
+  food:black-rice-porridge:
+  food:mung-bean-porridge:
+  food:sweet-potato-porridge:
+  food:pumpkin-porridge:
+  food:beef-congee:
+  # §360（12-08）黄焖鸡米饭单独成一道：先不配图
+  food:braised-chicken-rice:
   # 推荐食谱
   recipe:oat-egg-breakfast: "File:Banana oatmeal.jpg"
   recipe:greek-yogurt-bowl: "File:Yogurt fruit bowl.jpg"

@@ -309,7 +309,7 @@ def summary_line(eps: Sequence[Episode], today: date, within: int = 2) -> str:
     if not done:
         return ""
     e = max(done, key=lambda x: x.ended or x.started)
-    return f"生病：{e.what()}{ago(e.ended or e.started, today)}好了"
+    return f"生病：{e.what()}{ago(e.ended or e.started, today)}都好了，现在没有症状"  # §395：说成"还在咳嗽"过
 
 
 def merge(eps: Sequence[Episode], symptoms: list[str], level: Level, today: date) -> Episode:

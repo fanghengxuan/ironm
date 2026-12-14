@@ -2,7 +2,8 @@
 
 几段是：答案（第一句直接回答）、理由（一句）、做法（0–3 条）、提醒（只在问到疼痛、受伤、疾病时）、
 下一步（一般不写），和他看不到的核对（§270：只在健康判断时写，留在运行记录里）。超长时先删排在后面的做法；答案、理由和提醒不删，不为截短多调一次模型。
-§82：做法 3 条以上才编号，1–2 条接在答案后面写成句子；答案里已经让他就医、别运动的不再加提醒；
+§413：做法默认接在答案后面写成句子，模型标了要分条（有先后顺序、要一份安排、他要求列出来）才编号；
+和答案说同一件事的做法不写；答案里已经让他就医、别运动的不再加提醒（§82）；
 提醒和下一步不同时出现——不套"结论 + 清单 + 叮嘱 + 就医"的固定模板。
 模型没按分段写（回的是一段文字）时，照旧用它的文字。
 """
@@ -17,9 +18,9 @@ from ironm_agent.checks import plain
 
 type Kind = Literal["fact", "howto", "card", "detail"]
 LIMITS: dict[Kind, int] = {"fact": 120, "howto": 220, "card": 90, "detail": 500}
+INLINE = 30  # 只有一条做法、这么短以内才接在答案后面（§415）
 MAX_STEPS: dict[Kind, int] = {"fact": 2, "howto": 3, "card": 1, "detail": 5}
 KEYS = ("answer", "reason", "steps", "alert", "next", "ask")
-NUMBERED = 3  # 做法这么多条以上才编号（§82）
 # 他在问或提要求（§82）：只说自己的状况、没问怎么办时，问身体状态的回答不给做法和下一步
 _ASKING = re.compile(
     r"[？?吗嘛呢]|怎么|如何|什么|啥|哪|能不能|可不可以|要不要|该不该|还练|安排|推荐|给我|帮我|建议|练点|动一动|锻炼"
@@ -28,6 +29,7 @@ _TOLD = re.compile(
     r"就医|看医生|去医院|别练|不要运动|不宜运动|先休息|别运动|停下"
 )  # 答案里已经说了（§82）
 
+_SHORTER = re.compile(r"说简单点|简单点说|简单说|太长了|说短点|长话短说")
 _DETAIL = re.compile(r"详细|展开说|具体说说|多说点|说细一点|讲详细")
 _HOWTO = re.compile(
     r"怎么(?!样)|如何|安排|计划|推荐|练什么|吃什么|能不能|可以.{0,6}吗|要不要|该不该"
@@ -36,20 +38,21 @@ _FACT = re.compile(
     r"多少|几(次|天|组|个|公斤|小时)?|是不是|正常吗|高吗|高嘛|低吗|怎么样|算不算|算.{0,4}吗|BMI|bmi"
 )
 
-SLOTS_PROMPT = """按下面几段写，最后只输出 JSON：
-{"check": "他看不到。只在装了「身体数据与临床」、做健康判断（化验变化、报告、用药、去不去医院、多急）时写，其余不写：作答前逐条核对——化验变化看两次读数各受什么影响（吃了什么、空腹没有、检测方法通知、用药、标本处理），失真的是哪一次；去不去医院把每个指标和他给的规程或标准逐条比，单项达到就按那一项，不只看总分；他给了方法或规程就逐条对照那份；先写这段再下结论",
- "answer": "第一句直接回答用户问的那件事（问什么答什么），不超过 40 字",
- "reason": "一句话说为什么，最好用这个人自己的数据；写了 check 的可以写 2–4 条关键理由（用分号隔开，结论在答案里）；不需要就留空",
- "steps": ["只在他问怎么做、要安排或推荐时写，0–%(steps)d 条，带具体的量，每条不超过 50 字；问怎么样、好不好时留空，不足在答案里点一句；其余留空，两三句能说清的写进答案"],
- "alert": "只在他说的情况本身有风险时写一句什么情况要停下或就医；答案里已经说了就留空；其余留空",
- "next": "一般留空；只在他问怎么做、今天还有一件该做的事前面没写到时写一句",
- "ask": "要他回答的问题写这里（§324）：要他答了才能往下走（安全筛查、缺的条件）时问 1–2 个，写成一两句问句；回答是按记忆里推测的、很久没确认的那条来的（按那份器械排训练），问一句他现在还是不是这样；其余留空，问题不写进做法",
- "options": [只在给他几种可以挑的吃法或替换动作时写，和做法一条对一条：吃的写 {"name": "简短名字", "foods": [{"name": "食物全名（连锁店写品牌，如麦当劳板烧鸡腿堡）", "portions": 份数}]}，换动作写 {"exercise": "换成的动作", "instead_of": "被换掉的动作"}；其余不写],
- "urgent": 只在他本人现在就有要马上处理的情况时写 true（胸口疼还没停、刚晕倒过、喘不上气、孕期出血或肚子疼、刚测血糖很低又发抖出汗、催吐后心慌抽筋、胸口或头被砸伤后有症状、想伤害自己——话里像要结束生命、交代后事、"不想活了"也算，不必等他明说……，结合前几轮看，上一轮轻这一轮加重的也算）：这时 answer 第一句就让他停下手里的事、写出打 120 还是马上去医院（想伤害自己的给 12356 心理援助热线和 120/110，不先追问是什么意思），不给任何训练安排、不给药名剂量；问知识、说别人、说以前早就好了的不写,
- "follow_up": [只在回答里答应了之后要问他、提醒他的事时写：{"content": "要跟进的事", "due": "到期日 YYYY-MM-DD", "quote": "回答里答应这件事的原话", "topic": "关于什么，一个词（膝盖、体重），content 里有的"}；其余不写]}
-每一段里带数字的句子照样在句末写出处标记，例如 "你的 BMI 是 24.5〔C3〕，属于超重"。
-推荐几个动作或几种吃法时最多 %(steps)d 个，每个占一条做法、写怎么做和具体的量；答案里说几个，做法就列几条。
-写法：像朋友当面说话，不铺垫；他提了要求（比如要一个轻松的安排）先接住，能做就给，不能做再说为什么；问"正常吗、高吗、是不是"时，答案以判断开头（正常 / 偏高 / 偏低 / 还没测过），再给数；没问到的不说（问 BMI 不讲饮食，问早餐不讲训练）；不预防性地加"如果……就医"；数据风险提醒由系统放在最后，你不用写；全文不超过 %(limit)d 字。"""
+SLOTS_PROMPT = """按下面几段写，最后只输出 JSON（每段只在说到的情况写，其余留空；段名和这些说明不写进回答，§404）：
+{"point": "他看不到。一句话写他这次要做的决定或要知道的事；删了不影响他怎么做的句子不写，量和安全要点照写",
+ "check": "他看不到。做健康判断（化验变化、报告、用药、去不去医院、多急）时先写这段再下结论：化验变化看两次读数各受什么影响（饮食、空腹、检测方法、用药、标本处理），哪次失真；去不去医院把每个指标和他给的规程或标准逐条比，单项达到就按那一项；写了这段可在答案后给 2–4 条关键理由",
+ "answer": "第一句直接回答他问的那件事，不超过 40 字；结论和他想的相反、按他的数据判断或是健康安全判断时用半句带上原因；问的指什么没说清（这算加练吗），第一句就问清",
+ "steps": ["只在他问怎么做、要安排或推荐时写，0–%(steps)d 条，每条不超过 50 字；答案里说过的不再写；问怎么样、好不好时留空，不足在答案里点一句；其余留空，两三句能说清的写进答案"],
+ "list": 做法有先后顺序（热身→正式组→拉伸）、他要一份安排或要求列出来时写 true；其余不写,
+ "alert": "只在他说的情况本身有风险时写一句什么情况要停下、看医生或去医院；答案里说了就不写",
+ "next": "一般留空；他问怎么做、今天还有一件该做的事没写到时写一句",
+ "ask": "要他答了才能往下走（安全筛查、缺的条件）时问 1–2 个；回答是按记忆里推测的、很久没确认的那条来的，问一句他现在还是不是这样；问题不写进做法",
+ "options": [给几种可挑的吃法或替换动作时写，和做法一条对一条：吃的 {"name": "简短名字", "foods": [{"name": "食物全名（连锁店带品牌）", "portions": 份数}]}，换动作 {"exercise": "换成的", "instead_of": "被换掉的"}],
+ "urgent": 他本人现在就有要马上处理的情况时写 true（胸口疼还没停、刚晕倒过、喘不上气、孕期出血或肚子疼、刚测血糖很低又发抖出汗、催吐后心慌抽筋、胸口或头被砸伤后有症状、想伤害自己——像要结束生命、交代后事、"不想活了"也算，不必等他明说；结合前几轮，上一轮轻这一轮加重的也算）：answer 第一句让他停下、写出打 120 还是马上去医院（想伤害自己的给 12356 心理援助热线和 120/110，不先追问），不给训练安排、药名剂量；问知识、说别人、早就好了的不写,
+ "follow_up": [回答里答应了之后要问他、提醒他的事：{"content": "要跟进的事", "due": "YYYY-MM-DD", "quote": "答应这件事的原话", "topic": "一个词（膝盖、体重）"}]}
+数字只写他要照着做的量和能改变结论的数，句末写出处标记；研究里的百分比、怎么算出来的不写进回答，他追问再讲。
+推荐动作或吃法最多 %(steps)d 个，说几个列几条。例（数换成他的）：推荐练腿动作，每条一个动作带量（\"箱式深蹲：坐到椅子轻碰就起，2–3 组、每组 8–12 次\"）；推荐早餐，答案说热量和蛋白，每套一条。
+写法：像朋友当面说话，不铺垫；档案、资料只用来判断，不复述它们和问题、答案，不总结；例：问睡不好影响增肌吗，答\"会，偶尔一晚影响不大，连着几晚睡不够才明显；你这周睡得够\"；他提了要求先接住，能做就给，不能做再说为什么；问"正常吗、高吗、是不是"时，答案以判断开头（正常 / 偏高 / 偏低 / 还没测过），再给数；没问到的不说；不预防性地加"如果……就医"；数据风险提醒由系统放在最后，你不用写；全文不超过 %(limit)d 字。"""
 
 
 _TOPICS = ("血压", "血糖", "孕", "心率", "体温")
@@ -121,40 +124,50 @@ def assemble(raw: Mapping[str, Any], text: str = "", task: str | None = None) ->
     steps_raw = raw.get("steps") or []
     if isinstance(steps_raw, str):
         steps_raw = [steps_raw]
-    body_state = False  # 只说状况不给做法、问身体状态写成句子：都交给管家（§114）
-    steps = [str(x).strip() for x in steps_raw if str(x).strip()][: MAX_STEPS[k]]
+    shorter = bool(_SHORTER.search(text))  # 他说"说简单点""太长了"：一段话，不编号、最多两步（§314、§404）
+    body_state = shorter  # 只说状况不给做法、问身体状态写成句子：都交给管家（§114）
+    steps = [str(x).strip() for x in steps_raw if str(x).strip()]
+    steps = [x for x in steps if not _same(x, answer)][: 2 if shorter else MAX_STEPS[k]]  # 和答案说同一件事的不写（§413）
+    listed = raw.get("list") is True  # 要不要分条由模型判断（§413）
     alert = str(raw.get("alert") or "").strip()
     nxt = str(raw.get("next") or "").strip()
-    ask = str(raw.get("ask") or "").strip()  # 要他回答的问题（§324）：放最后一行，不因篇幅删
+    ask_raw = raw.get("ask") or ""
+    ask = ("".join(_end(str(x).strip()) for x in ask_raw if str(x).strip()) if isinstance(ask_raw, list)
+           else str(ask_raw).strip())  # 要他回答的问题（§324）：放最后一行，不因篇幅删；给成几条的连起来
     if ask and any(_same(ask, x) for x in (answer, reason)):
         ask = ""
-    if alert and _TOLD.search(plain(answer + reason)):
-        alert = ""  # 答案或理由里已经让他就医、别运动了，不再说一遍（§82）
+    if ask:  # 末尾已经问了：答案里第一句以后的问句不再问一遍（§415）
+        head, *rest = re.split(r"(?<=[。！？!?])", answer)
+        answer = head + "".join(x for x in rest if not re.search(r"[？?]\s*$", x))
+    if alert and _TOLD.search(plain(answer + reason)) and not ("120" in alert and "120" not in answer + reason):
+        alert = ""  # 答案或理由里已经让他就医、别运动了，不再说一遍（§82）；什么情况打 120 是另一回事，照留（§415）
     if alert and nxt:
         nxt = ""  # 提醒和下一步不同时出现，免得结尾叮嘱两句（§82）
     if reason and _same(reason, answer):
         reason = ""
+    if reason and not checked:  # 原因不单写一段，模型还给了就只留第一句；核对过的健康判断理由照留（§270、§415）
+        reason = re.split(r"(?<=[。！？!?])", reason, maxsplit=1)[0]
     if nxt and any(_same(nxt, x) for x in (answer, *steps)):
         nxt = ""  # 下一步和答案或某条做法说的是一件事，不重复
 
     answer, reason, nxt, alert, ask = (_end(x) for x in (answer, reason, nxt, alert, ask))
 
     def build() -> str:
-        if len(steps) >= NUMBERED and not body_state:
+        if listed and len(steps) >= 2 and not body_state:
             head = "".join(x for x in (answer, reason) if x)
             body = [f"{i}. {s}" for i, s in enumerate(steps, 1)]
-        else:  # 1–2 条做法接在答案后面写成句子，不编号（§82）
+        elif body_state or (len(steps) == 1 and _size(steps[0]) <= INLINE):  # 说简单点、只有一条短的：接在答案后面
             head = "".join(x for x in (answer, reason, *(_end(s) for s in steps)) if x)
             body = []
+        else:  # 不编号也一条一行，不拼成一大段（§415）
+            head = "".join(x for x in (answer, reason) if x)
+            body = [_end(s) for s in steps]
         return "\n".join(x for x in (head, *body, nxt, alert, ask) if x)
 
     out = build()
     limit = LIMITS[k]
     if _size(out) > limit and nxt:  # 先删下一步，免得答案说了几个、做法却少列（§42）
         nxt = ""
-        out = build()
-    if _size(out) > limit and reason and not checked:  # 理由只留第一句；核对过的健康判断理由照留（§270）
-        reason = _end(re.split(r"(?<=[。！？!?])", reason, maxsplit=1)[0])
         out = build()
     while _size(out) > limit and steps:  # 再删排在后面的做法
         steps.pop()

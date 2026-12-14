@@ -540,6 +540,15 @@ async def upload_files(
     owner = await subject_for(user_id, target_user_id, write=True)
     if owner is None:
         return FileUploadResponse(code=403, msg="You cannot upload to that record.", data=[])
+    if file:
+        from fastapi.responses import JSONResponse
+        from mirobody.utils.config.llm import use_person_models
+
+        # Filing reads the upload with a model: the uploader's own, when the
+        # app routes per person, and none at all is said before a byte is kept.
+        refused = await use_person_models(str(user_id))
+        if refused:
+            return JSONResponse(status_code=428, content={"code": 428, "msg": refused, "detail": refused, "data": []})
 
     result = await upload_files_to_storage(files=files, user_id=owner, folder_prefix=folder)
     stored = result.get("data") or []

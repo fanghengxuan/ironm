@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import re
 from collections.abc import Iterable
 
@@ -85,8 +86,9 @@ def traced(
     """
     places = _decimals(value)
 
-    def same(x: float) -> bool:
-        return round(x, places) == value or abs(x - value) < 1e-9
+    def same(x: float) -> bool:  # 逢五进一和逢五取偶都认（112.5 写 112、113 都行，§359 需求 20.9）
+        up = math.floor(x * 10**places + 0.5 + 1e-9) / 10**places
+        return round(x, places) == value or abs(x - value) < 1e-9 or abs(up - value) < 1e-9
 
     data_pool = list(dict.fromkeys(data))
     coef_pool = list(dict.fromkeys(coefs))

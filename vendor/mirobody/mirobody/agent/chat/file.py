@@ -101,6 +101,11 @@ async def process_files_from_storage(
     """
     if not file_list:
         return 0
+    from mirobody.utils.config.llm import person_models_in_use, use_person_models
+
+    if not person_models_in_use():
+        # The extraction started below inherits this: the uploader's models.
+        await use_person_models(str(user_id))
     query_user_id = query_user_id or user_id
     try:
         foreign = await FileDbService.keys_held_by_others(

@@ -152,7 +152,7 @@ async def _strength(ctx: ToolContext, args: Mapping[str, Any]) -> Result:
     if target is not None:
         return load_for(
             target, rir if rir is not None else 2, max_kg=_num(args, "max_kg"), weight=weight, reps=reps,
-            step=_num(args, "step_kg") or 2.5,
+            step=_num(args, "step_kg") or 2.5, left=_int(args, "set_reserve"),
         )  # fmt: skip
     if weight is None or reps is None:
         return Result.note(
@@ -254,9 +254,20 @@ async def _lab_change(ctx: ToolContext, args: Mapping[str, Any]) -> Result:
 
 async def _diet_templates(ctx: ToolContext, args: Mapping[str, Any]) -> Result:
     """饮食方案库（§184）：不填 name 给目录，填了给那一份（有热量目标时按目标缩放份数）。"""
-    from ironm_agent.diet_library import diet_templates
+    from dataclasses import replace
 
-    return diet_templates(str(args.get("name") or ""), ctx.kcal_target)
+    from ironm_agent.diet_compose import plan_avoided
+    from ironm_agent.diet_library import by_id, diet_templates, named
+
+    name = str(args.get("name") or "").strip()
+    got = diet_templates(name, ctx.kcal_target)
+    avoid = [str(x) for x in args.get("avoid") or () if str(x).strip()][:12]
+    plan = (by_id(name) or named(name)) if name and avoid else None
+    if plan is not None and (bad := plan_avoided(plan, avoid)):  # 先告诉它哪几顿他不吃，别照着写（§394）
+        warn = (f"这份里有他不吃的：{bad}。不能照搬推荐，回答里也别写这几顿；他要的是一整天的吃法才用 compose_diet_plan "
+                "把这几顿换掉出卡片，只问某一顿吃什么就挑他能吃的直接说（§395）")
+        return replace(got, notes=(warn, *got.notes))
+    return got
 
 
 async def _chain_menu(ctx: ToolContext, args: Mapping[str, Any]) -> Result:
@@ -435,6 +446,10 @@ TOOLS: dict[str, ProTool] = {
                         "type": "integer",
                         "description": "做完还剩几次（0–4），默认 2",
                     },
+                    "set_reserve": {
+                        "type": "integer",
+                        "description": "最近那组做完还剩几次（感受 8 分约剩 2 次）；不知道不填，按和 reps_in_reserve 一样算",
+                    },
                     "max_kg": {"type": "number", "description": "已知的最大重量"},
                     "step_kg": {
                         "type": "number",
@@ -559,7 +574,7 @@ TOOLS: dict[str, ProTool] = {
             frozenset({"trainer", "general"}),
             "有氧按热量算时长（§193）：kind 选快走 walk、慢跑 jog、骑行 bike、椭圆机 elliptical、划船机 row、跳绳 rope，"
             "写每周想多消耗多少千卡 weekly_kcal（配每周几次 sessions）或每次多少 session_kcal，按代谢当量 × 他的体重算每次、"
-            "每周练多久；写 minutes 就反过来算一次多消耗多少。选哪种由你按他的伤病、器械、喜好定。力量训练不按动作凑热量。",
+            "每周练多久；写 minutes 就反过来算一次多消耗多少。选哪种由你按他的伤病、器械、喜好定；他没指定哪种时快走、慢跑、骑行各调一次，各说要练多久，数照这里交回的说（§402 B15）。力量训练不按动作凑热量。",
             _obj(
                 {
                     "kind": {"type": "string", "enum": ["walk", "jog", "bike", "elliptical", "row", "rope"]},
@@ -600,7 +615,9 @@ TOOLS: dict[str, ProTool] = {
             "60 岁以上、限时进食等），写明适合谁、谁要先问医生、热量和三大营养素怎么定、吃法要点、工作日和周末各四顿。"
             "要给他排饮食、他问有哪些饮食方案时先调它：什么都不填给目录；name 填方案编号或名字给那一份的内容，"
             "按他的热量目标算好每顿几份。推荐时说清参考的是哪一份；他要换就用 propose_diet_plan 出卡片，他确认才换（§190）。",
-            _obj({"name": {"type": "string", "description": "方案编号或名字，如“地中海”“控糖”；要目录时不填"}}),
+            _obj({"name": {"type": "string", "description": "方案编号或名字，如“地中海”“控糖”；要目录时不填"},
+                  "avoid": {"type": "array", "items": {"type": "string"},
+                            "description": "他说过、记忆里有的不吃、过敏、吃了不舒服的，如 [\"猪肉\", \"奶\"]；系统标出这份哪几顿有"}}),
             _diet_templates,
         ),
         ProTool(

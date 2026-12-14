@@ -147,6 +147,25 @@ def due(previous: Summary | None, turns: int) -> bool:
     return previous is None or turns - previous.turns >= EVERY
 
 
+def _drop_why(p: dict[str, Any], said: str, today: date) -> str:
+    """这条回访为什么不能记（§412）：空表示能记。_seen 是作答时在模型原来写的回答里找到了这句（回答后面被改过也算）。"""
+    content = str(p.get("content") or "").strip()
+    quote = norm(str(p.get("quote") or ""))
+    if not content or len(content) > MAX_CONTENT:
+        return "content"
+    if until_of(p.get("due"), today) is None:
+        return "due"
+    if len(quote) < 2 or not (quote in said or p.get("_seen") is True):
+        return "quote"
+    return ""
+
+
+def promise_drops(raw: Any, lines: Sequence[str], today: date) -> list[str]:
+    """扔掉的回访各是什么原因（运行记录只记原因类别，§412）。"""
+    said = norm("\n".join(lines))
+    return [w for p in (raw if isinstance(raw, list | tuple) else [])[:3] if isinstance(p, dict) and (w := _drop_why(p, said, today))]
+
+
 def promises(raw: Any, lines: Sequence[str], today: date, existing: Sequence[Item]) -> list[Change]:
     """摘要里答应的事 → 待跟进。原话要能在对话里找到；和还没到期的待跟进重复的不要。"""
     if not isinstance(raw, list):
@@ -156,16 +175,15 @@ def promises(raw: Any, lines: Sequence[str], today: date, existing: Sequence[Ite
     have = {norm(x.content) for x in live} | {x.key for x in live if x.key}
     out: list[Change] = []
     for p in raw[:3]:
-        if not isinstance(p, dict):
+        if not isinstance(p, dict) or _drop_why(p, said, today):
             continue
         content = str(p.get("content") or "").strip()
         quote = str(p.get("quote") or "").strip()
         day = until_of(p.get("due"), today)
-        if not content or len(content) > MAX_CONTENT or day is None:
-            continue
+        assert day is not None  # _drop_why 查过
         topic = topic_of(p, content, quote)  # 关于什么（§323）：和记忆里同主题的回访是同一件
         key = f"followup:{norm(topic)}" if topic else ""
-        if len(norm(quote)) < 2 or norm(quote) not in said or norm(content) in have or (key and key in have):
+        if norm(content) in have or (key and key in have):
             continue
         at = now()
         out.append(Change("insert", item=Item(new_id(), "followup", content, quote, "said", "active", at, at, None,

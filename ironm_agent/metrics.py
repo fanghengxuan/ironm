@@ -72,12 +72,11 @@ class Metric:
         return self.value is not None and not self.missing
 
 
-def per_meal_protein(weight_kg: float) -> tuple[int, int]:
-    """每餐蛋白质：每公斤体重 0.25–0.40 克，取整到 5 克，下限不少于 20 克（K09：每餐 20–40 克），
-    数据页和营养计算用同一份（§49：原来一处说 19–30、一处说 20–40）。"""
-    lo = max(20, 5 * round(0.25 * weight_kg / 5))
-    hi = max(lo + 5, 5 * round(0.40 * weight_kg / 5))
-    return lo, hi
+def per_meal_protein(day_lo: int, day_hi: int) -> tuple[int, int]:
+    """每餐蛋白质 = 每天的量分到 4 餐，取整到 5 克、不少于 20 克（K36：每餐 20–40 克）。
+    §391：原来按每公斤 0.25–0.40 克单算，72 公斤是每餐 20–30，4 餐加起来够不到每天 116–145。"""
+    lo = max(20, 5 * round(day_lo / 4 / 5))
+    return lo, max(lo, 5 * round(day_hi / 4 / 5))
 
 
 def missing(key: str, name: str, unit: str, *what: str, text: str = "") -> Metric:
@@ -374,9 +373,7 @@ def protein_target(weight: Point | None, p: Profile) -> Metric:
         name,
         float(a),
         unit,
-        "每天 {}–{} 克（{}），分到 3–4 餐，每餐约 {}–{} 克".format(
-            a, b, goal, *per_meal_protein(weight[1])
-        ),
+        "每天 {}–{} 克（{}），分到 4 餐，每餐约 {}–{} 克".format(a, b, goal, *per_meal_protein(a, b)),
         how=f"体重 {_fmt(weight[1])} 公斤 × {lo}–{hi} 克/公斤 = {a}–{b} 克",
         data=f"体重 {_fmt(weight[1])} 公斤（{weight[0].isoformat()}）",
         source="运动人群每天 1.4–2.0 克/公斤体重（国际运动营养学会立场声明，2017）",

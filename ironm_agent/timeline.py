@@ -130,6 +130,13 @@ def build(
     rows += body_rows(readings, start, today)
     rows.sort(key=lambda r: (r[0], r[1]))
     lines = [f"{_md(d)} {text}" for d, _, text in rows][-MAX_LINES:]
+    if done := {x.day for x in workouts if x.done}:  # 练了几次由代码数（§395：模型自己数过先说 4 次又说 3 次）
+        month, monday, week = today.replace(day=1), today - timedelta(days=today.weekday()), today - timedelta(days=6)
+        def n(lo: date) -> int:
+            return sum(1 for d in done if lo <= d <= today)
+
+        mon = f"这个月（{_md(month)}起）{n(month)} 天，" if start <= month else ""  # 往前看得不够远就不数这个月
+        lines.insert(0, f"（练了几天：{mon}这周（周一起）{n(monday)} 天，最近 7 天 {n(week)} 天；同一天练两次算一天）")
     blank = blank_days({d for d, _, _ in rows}, start, today) if blanks else ""
     if lines and blank:
         lines.append(f"（这几天什么记录都没有：{blank}。那几天的情况不知道，别当成没发生）")

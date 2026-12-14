@@ -1,5 +1,5 @@
 # 照片清单（spec [2026-10-23] §119、§126、§131），由 scripts/fetch_stock_images.py 生成，不要手改。
-# 照片来自 Unsplash / Pexels（免费许可），每张写明作者、许可和来源；页面上署名。图片文件在本机数据目录，不进仓库。
+# 照片来自 Unsplash / Pexels（免费许可），§356 补的中餐来自 Wikimedia Commons；每张写明作者、许可和来源；页面上署名。图片文件在本机数据目录，不进仓库。
 images:
   train:legs:
     file: train-legs.jpg
@@ -456,3 +456,275 @@ images:
     license: Unsplash License
     license_url: https://unsplash.com/license
     author: Alex Saks
+  food:claypot-rice:
+    file: food-claypot-rice.jpg
+    query: File:Beef and pork ribs claypot rice.JPG
+    source: https://thumb.wikimedia.org/wikipedia/commons/thumb/b/b1/Beef_and_pork_ribs_claypot_rice.JPG/330px-Beef_and_pork_ribs_claypot_rice.JPG?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail
+    page: https://commons.wikimedia.org/wiki/File:Beef_and_pork_ribs_claypot_rice.JPG
+    license: Public domain
+    license_url: ''
+    author: Abasaa
+  food:yangzhou-fried-rice:
+    file: food-yangzhou-fried-rice.jpg
+    query: File:1 1 riz cantoneses janv 2024.jpg
+    source: https://thumb.wikimedia.org/wikipedia/commons/thumb/9/97/1_1_riz_cantoneses_janv_2024.jpg/330px-1_1_riz_cantoneses_janv_2024.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail
+    page: https://commons.wikimedia.org/wiki/File:1_1_riz_cantoneses_janv_2024.jpg
+    license: CC0
+    license_url: http://creativecommons.org/publicdomain/zero/1.0/deed.en
+    author: Blackberrijack
+  food:trotter-rice:
+    file: food-trotter-rice.jpg
+    query: File:Longjiang pork knuckle rice at A Sein Teochew Restaurant, Beijing (20220116132546).jpg
+    source: https://thumb.wikimedia.org/wikipedia/commons/thumb/d/de/Longjiang_pork_knuckle_rice_at_A_Sein_Teochew_Restaurant%2C_Beijing_%2820220116132546%29.jpg/330px-Longjiang_pork_knuckle_rice_at_A_Sein_Teochew_Restaurant%2C_Beijing_%2820220116132546%29.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail
+    page: https://commons.wikimedia.org/wiki/File:Longjiang_pork_knuckle_rice_at_A_Sein_Teochew_Restaurant,_Beijing_(20220116132546).jpg
+    license: CC BY-SA 4.0
+    license_url: https://creativecommons.org/licenses/by-sa/4.0
+    author: N509FZ
+  food:charsiu-rice:
+    file: food-charsiu-rice.jpg
+    query: File:20261103 171909 Taichung four treasures roasted pork rice.jpg
+    source: https://thumb.wikimedia.org/wikipedia/commons/thumb/c/ce/20261103_171909_Taichung_four_treasures_roasted_pork_rice.jpg/330px-20261103_171909_Taichung_four_treasures_roasted_pork_rice.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail
+    page: https://commons.wikimedia.org/wiki/File:20261103_171909_Taichung_four_treasures_roasted_pork_rice.jpg
+    license: CC0
+    license_url: http://creativecommons.org/publicdomain/zero/1.0/deed.en
+    author: Saimmx
+  food:roast-duck-rice:
+    file: food-roast-duck-rice.jpg
+    query: File:9 pieces of roast duck at Plum Blossom Room 20230125.jpg
+    source: https://thumb.wikimedia.org/wikipedia/commons/thumb/3/31/9_pieces_of_roast_duck_at_Plum_Blossom_Room_20230125.jpg/330px-9_pieces_of_roast_duck_at_Plum_Blossom_Room_20230125.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail
+    page: https://commons.wikimedia.org/wiki/File:9_pieces_of_roast_duck_at_Plum_Blossom_Room_20230125.jpg
+    license: CC BY-SA 4.0
+    license_url: https://creativecommons.org/licenses/by-sa/4.0
+    author: Solomon203
+  food:hainan-chicken-rice:
+    file: food-hainan-chicken-rice.jpg
+    query: File:(So-called?) Hainan-style Chicken Rice in Bangkok (48881306971).jpg
+    source: https://thumb.wikimedia.org/wikipedia/commons/thumb/c/c7/%28So-called%3F%29_Hainan-style_Chicken_Rice_in_Bangkok_%2848881306971%29.jpg/330px-%28So-called%3F%29_Hainan-style_Chicken_Rice_in_Bangkok_%2848881306971%29.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail
+    page: https://commons.wikimedia.org/wiki/File:(So-called%3F)_Hainan-style_Chicken_Rice_in_Bangkok_(48881306971).jpg
+    license: CC BY 2.0
+    license_url: https://creativecommons.org/licenses/by/2.0
+    author: Vee Satayamas from Bangkok, Thailand
+  food:zongzi:
+    file: food-zongzi.jpg
+    query: File:20260810 Zongzi in Seng Kei Congee, Rua dos Cules.jpg
+    source: https://thumb.wikimedia.org/wikipedia/commons/thumb/f/fc/20260810_Zongzi_in_Seng_Kei_Congee%2C_Rua_dos_Cules.jpg/330px-20260810_Zongzi_in_Seng_Kei_Congee%2C_Rua_dos_Cules.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail
+    page: https://commons.wikimedia.org/wiki/File:20260810_Zongzi_in_Seng_Kei_Congee,_Rua_dos_Cules.jpg
+    license: CC BY-SA 4.0
+    license_url: https://creativecommons.org/licenses/by-sa/4.0
+    author: Yumeto
+  food:babao-rice:
+    file: food-babao-rice.jpg
+    query: File:Ba Bao Fan by kawanet at Din Tai Fung, Taipei.jpg
+    source: https://thumb.wikimedia.org/wikipedia/commons/thumb/6/64/Ba_Bao_Fan_by_kawanet_at_Din_Tai_Fung%2C_Taipei.jpg/330px-Ba_Bao_Fan_by_kawanet_at_Din_Tai_Fung%2C_Taipei.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail
+    page: https://commons.wikimedia.org/wiki/File:Ba_Bao_Fan_by_kawanet_at_Din_Tai_Fung,_Taipei.jpg
+    license: CC BY 2.0
+    license_url: https://creativecommons.org/licenses/by/2.0
+    author: kawanet
+  food:braised-beef-noodles:
+    file: food-braised-beef-noodles.jpg
+    query: File:Taiwanese Beef Noodle Soup.jpg
+    source: https://thumb.wikimedia.org/wikipedia/commons/thumb/d/d8/Taiwanese_Beef_Noodle_Soup.jpg/330px-Taiwanese_Beef_Noodle_Soup.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail
+    page: https://commons.wikimedia.org/wiki/File:Taiwanese_Beef_Noodle_Soup.jpg
+    license: CC BY-SA 4.0
+    license_url: https://creativecommons.org/licenses/by-sa/4.0
+    author: Jjj84206
+  food:zhajiang-noodles:
+    file: food-zhajiang-noodles.jpg
+    query: File:Billyzhajiang1.jpg
+    source: https://thumb.wikimedia.org/wikipedia/commons/thumb/a/aa/Billyzhajiang1.jpg/330px-Billyzhajiang1.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail
+    page: https://commons.wikimedia.org/wiki/File:Billyzhajiang1.jpg
+    license: CC BY-SA 3.0
+    license_url: https://creativecommons.org/licenses/by-sa/3.0
+    author: Archon6812
+  food:dandan-noodles:
+    file: food-dandan-noodles.jpg
+    query: File:Chilli Cool, Bloomsbury, London (4318451172).jpg
+    source: https://thumb.wikimedia.org/wikipedia/commons/thumb/c/cc/Chilli_Cool%2C_Bloomsbury%2C_London_%284318451172%29.jpg/330px-Chilli_Cool%2C_Bloomsbury%2C_London_%284318451172%29.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail
+    page: https://commons.wikimedia.org/wiki/File:Chilli_Cool,_Bloomsbury,_London_(4318451172).jpg
+    license: CC BY-SA 2.0
+    license_url: https://creativecommons.org/licenses/by-sa/2.0
+    author: Ewan Munro from London, UK
+  food:hot-dry-noodles:
+    file: food-hot-dry-noodles.jpg
+    query: File:3 wuhan local food.JPG
+    source: https://thumb.wikimedia.org/wikipedia/commons/thumb/a/ab/3_wuhan_local_food.JPG/330px-3_wuhan_local_food.JPG?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail
+    page: https://commons.wikimedia.org/wiki/File:3_wuhan_local_food.JPG
+    license: CC BY-SA 3.0
+    license_url: https://creativecommons.org/licenses/by-sa/3.0
+    author: Azload
+  food:knife-cut-noodles:
+    file: food-knife-cut-noodles.jpg
+    query: File:DaoXiaoMian at Laoling 2025.jpg
+    source: https://thumb.wikimedia.org/wikipedia/commons/thumb/2/28/DaoXiaoMian_at_Laoling_2025.jpg/330px-DaoXiaoMian_at_Laoling_2025.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail
+    page: https://commons.wikimedia.org/wiki/File:DaoXiaoMian_at_Laoling_2025.jpg
+    license: CC0
+    license_url: http://creativecommons.org/publicdomain/zero/1.0/deed.en
+    author: Suginami
+  food:youpo-noodles:
+    file: food-youpo-noodles.jpg
+    query: File:Spicy Cumin Lamb Hand-Ripped Noodles in Soup- biangbiang wide, hand-ripped noodles, topped with sauteed spicy cumin lamb, in lamb broth.jpg
+    source: https://thumb.wikimedia.org/wikipedia/commons/thumb/3/36/Spicy_Cumin_Lamb_Hand-Ripped_Noodles_in_Soup-_biangbiang_wide%2C_hand-ripped_noodles%2C_topped_with_sauteed_spicy_cumin_lamb%2C_in_lamb_broth.jpg/330px-Spicy_Cumin_Lamb_Hand-Ripped_Noodles_in_Soup-_biangbiang_wide%2C_hand-ripped_noodles%2C_topped_with_sauteed_spicy_cumin_lamb%2C_in_lamb_broth.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail
+    page: https://commons.wikimedia.org/wiki/File:Spicy_Cumin_Lamb_Hand-Ripped_Noodles_in_Soup-_biangbiang_wide,_hand-ripped_noodles,_topped_with_sauteed_spicy_cumin_lamb,_in_lamb_broth.jpg
+    license: CC BY 2.0
+    license_url: https://creativecommons.org/licenses/by/2.0
+    author: T.Tseng
+  food:chongqing-noodles:
+    file: food-chongqing-noodles.jpg
+    query: File:Chongqing Xiaomian with fried eggs.jpg
+    source: https://thumb.wikimedia.org/wikipedia/commons/thumb/4/4b/Chongqing_Xiaomian_with_fried_eggs.jpg/330px-Chongqing_Xiaomian_with_fried_eggs.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail
+    page: https://commons.wikimedia.org/wiki/File:Chongqing_Xiaomian_with_fried_eggs.jpg
+    license: CC BY-SA 4.0
+    license_url: https://creativecommons.org/licenses/by-sa/4.0
+    author: 王桁霽
+  food:cold-noodles:
+    file: food-cold-noodles.jpg
+    query: File:Cold noodles at Xinchuan (20170622163023).jpg
+    source: https://thumb.wikimedia.org/wikipedia/commons/thumb/a/ad/Cold_noodles_at_Xinchuan_%2820170622163023%29.jpg/330px-Cold_noodles_at_Xinchuan_%2820170622163023%29.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail
+    page: https://commons.wikimedia.org/wiki/File:Cold_noodles_at_Xinchuan_(20170622163023).jpg
+    license: CC BY-SA 4.0
+    license_url: https://creativecommons.org/licenses/by-sa/4.0
+    author: N509FZ
+  food:wonton-noodles:
+    file: food-wonton-noodles.jpg
+    query: File:Bami haeng pet yang kio.JPG
+    source: https://thumb.wikimedia.org/wikipedia/commons/thumb/7/7b/Bami_haeng_pet_yang_kio.JPG/330px-Bami_haeng_pet_yang_kio.JPG?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail
+    page: https://commons.wikimedia.org/wiki/File:Bami_haeng_pet_yang_kio.JPG
+    license: CC BY-SA 3.0
+    license_url: https://creativecommons.org/licenses/by-sa/3.0
+    author: Takeaway
+  food:laghman:
+    file: food-laghman.jpg
+    query: File:Dolan Uyghur handmade noodles Adelaide.jpg
+    source: https://thumb.wikimedia.org/wikipedia/commons/thumb/1/12/Dolan_Uyghur_handmade_noodles_Adelaide.jpg/330px-Dolan_Uyghur_handmade_noodles_Adelaide.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail
+    page: https://commons.wikimedia.org/wiki/File:Dolan_Uyghur_handmade_noodles_Adelaide.jpg
+    license: CC BY-SA 4.0
+    license_url: https://creativecommons.org/licenses/by-sa/4.0
+    author: Orderinchaos
+  food:luosifen:
+    file: food-luosifen.jpg
+    query: File:LIuzhou Spicy Snail Noodles (Luosifen) and youtiao at Guilin Classic Rice Noodles (9923827643).jpg
+    source: https://thumb.wikimedia.org/wikipedia/commons/thumb/1/19/LIuzhou_Spicy_Snail_Noodles_%28Luosifen%29_and_youtiao_at_Guilin_Classic_Rice_Noodles_%289923827643%29.jpg/330px-LIuzhou_Spicy_Snail_Noodles_%28Luosifen%29_and_youtiao_at_Guilin_Classic_Rice_Noodles_%289923827643%29.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail
+    page: https://commons.wikimedia.org/wiki/File:LIuzhou_Spicy_Snail_Noodles_(Luosifen)_and_youtiao_at_Guilin_Classic_Rice_Noodles_(9923827643).jpg
+    license: CC BY 2.0
+    license_url: https://creativecommons.org/licenses/by/2.0
+    author: Gary Stevens
+  food:guilin-rice-noodles:
+    file: food-guilin-rice-noodles.jpg
+    query: File:Guilin mifan.jpg
+    source: https://thumb.wikimedia.org/wikipedia/commons/thumb/4/49/Guilin_mifan.jpg/330px-Guilin_mifan.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail
+    page: https://commons.wikimedia.org/wiki/File:Guilin_mifan.jpg
+    license: CC0
+    license_url: http://creativecommons.org/publicdomain/zero/1.0/deed.en
+    author: Popo le Chien
+  food:crossing-bridge-noodles:
+    file: food-crossing-bridge-noodles.jpg
+    query: File:Crossing Bridge Rice-noodles in Xiangqi Yuan, Mengzi 2.jpg
+    source: https://thumb.wikimedia.org/wikipedia/commons/thumb/d/de/Crossing_Bridge_Rice-noodles_in_Xiangqi_Yuan%2C_Mengzi_2.jpg/330px-Crossing_Bridge_Rice-noodles_in_Xiangqi_Yuan%2C_Mengzi_2.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail
+    page: https://commons.wikimedia.org/wiki/File:Crossing_Bridge_Rice-noodles_in_Xiangqi_Yuan,_Mengzi_2.jpg
+    license: CC BY-SA 4.0
+    license_url: https://creativecommons.org/licenses/by-sa/4.0
+    author: 鹿苑
+  food:suanlafen:
+    file: food-suanlafen.jpg
+    query: File:Shengjianbao and Suanlafen at Yang's Dumpling Suzhou Center-20220709.jpg
+    source: https://thumb.wikimedia.org/wikipedia/commons/thumb/0/04/Shengjianbao_and_Suanlafen_at_Yang%27s_Dumpling_Suzhou_Center-20220709.jpg/330px-Shengjianbao_and_Suanlafen_at_Yang%27s_Dumpling_Suzhou_Center-20220709.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail
+    page: https://commons.wikimedia.org/wiki/File:Shengjianbao_and_Suanlafen_at_Yang%27s_Dumpling_Suzhou_Center-20220709.jpg
+    license: CC BY-SA 4.0
+    license_url: https://creativecommons.org/licenses/by-sa/4.0
+    author: Shwangtianyuan
+  food:beef-chow-fun:
+    file: food-beef-chow-fun.jpg
+    query: File:Beefchowfoon.jpg
+    source: https://thumb.wikimedia.org/wikipedia/commons/thumb/a/a0/Beefchowfoon.jpg/330px-Beefchowfoon.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail
+    page: https://commons.wikimedia.org/wiki/File:Beefchowfoon.jpg
+    license: CC BY-SA 2.0
+    license_url: https://creativecommons.org/licenses/by-sa/2.0
+    author: stu_spivack
+  food:cheung-fun:
+    file: food-cheung-fun.jpg
+    query: File:2015 0410 Rice noodle rolls.jpg
+    source: https://thumb.wikimedia.org/wikipedia/commons/thumb/2/2e/2015_0410_Rice_noodle_rolls.jpg/330px-2015_0410_Rice_noodle_rolls.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail
+    page: https://commons.wikimedia.org/wiki/File:2015_0410_Rice_noodle_rolls.jpg
+    license: CC BY-SA 4.0
+    license_url: https://creativecommons.org/licenses/by-sa/4.0
+    author: Takeaway
+  food:liangpi:
+    file: food-liangpi.jpg
+    query: File:2014.08.23.124131 Noodles Weijei Huguosi Street Bejing.jpg
+    source: https://thumb.wikimedia.org/wikipedia/commons/thumb/b/b3/2014.08.23.124131_Noodles_Weijei_Huguosi_Street_Bejing.jpg/330px-2014.08.23.124131_Noodles_Weijei_Huguosi_Street_Bejing.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail
+    page: https://commons.wikimedia.org/wiki/File:2014.08.23.124131_Noodles_Weijei_Huguosi_Street_Bejing.jpg
+    license: CC0
+    license_url: http://creativecommons.org/publicdomain/zero/1.0/deed.en
+    author: Hermann Luyken
+  food:duck-blood-soup:
+    file: food-duck-blood-soup.jpg
+    query: File:Duck blood and green bean noodle Soup 2010.JPG
+    source: https://thumb.wikimedia.org/wikipedia/commons/thumb/e/e7/Duck_blood_and_green_bean_noodle_Soup_2010.JPG/330px-Duck_blood_and_green_bean_noodle_Soup_2010.JPG?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail
+    page: https://commons.wikimedia.org/wiki/File:Duck_blood_and_green_bean_noodle_Soup_2010.JPG
+    license: CC BY-SA 3.0
+    license_url: https://creativecommons.org/licenses/by-sa/3.0
+    author: Berthe
+  food:mala-xiangguo:
+    file: food-mala-xiangguo.jpg
+    query: File:Ma La Xiang Guo.jpg
+    source: https://thumb.wikimedia.org/wikipedia/commons/thumb/6/67/Ma_La_Xiang_Guo.jpg/330px-Ma_La_Xiang_Guo.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail
+    page: https://commons.wikimedia.org/wiki/File:Ma_La_Xiang_Guo.jpg
+    license: CC BY-SA 4.0
+    license_url: https://creativecommons.org/licenses/by-sa/4.0
+    author: 我乃野云鹤
+  food:hotpot:
+    file: food-hotpot.jpg
+    query: File:6931543972128 .pic hd.jpg
+    source: https://thumb.wikimedia.org/wikipedia/commons/thumb/0/0a/6931543972128_.pic_hd.jpg/330px-6931543972128_.pic_hd.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail
+    page: https://commons.wikimedia.org/wiki/File:6931543972128_.pic_hd.jpg
+    license: CC BY-SA 4.0
+    license_url: https://creativecommons.org/licenses/by-sa/4.0
+    author: Tongxin Liu
+  food:maocai:
+    file: food-maocai.jpg
+    query: File:传奇冒菜 2.jpg
+    source: https://thumb.wikimedia.org/wikipedia/commons/thumb/b/b3/%E4%BC%A0%E5%A5%87%E5%86%92%E8%8F%9C_2.jpg/330px-%E4%BC%A0%E5%A5%87%E5%86%92%E8%8F%9C_2.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail
+    page: https://commons.wikimedia.org/wiki/File:%E4%BC%A0%E5%A5%87%E5%86%92%E8%8F%9C_2.jpg
+    license: CC0
+    license_url: http://creativecommons.org/publicdomain/zero/1.0/deed.en
+    author: Mx. Granger
+  food:chuanchuan:
+    file: food-chuanchuan.jpg
+    query: File:Beijing, China (24358326178).jpg
+    source: https://thumb.wikimedia.org/wikipedia/commons/thumb/6/65/Beijing%2C_China_%2824358326178%29.jpg/330px-Beijing%2C_China_%2824358326178%29.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail
+    page: https://commons.wikimedia.org/wiki/File:Beijing,_China_(24358326178).jpg
+    license: CC BY 2.0
+    license_url: https://creativecommons.org/licenses/by/2.0
+    author: Andrey Filippov 安德烈 from Moscow, Russia
+  food:oden:
+    file: food-oden.jpg
+    query: File:2016-02-06 Oden-おでん・関東煮 DSCF8725.JPG
+    source: https://thumb.wikimedia.org/wikipedia/commons/thumb/5/5d/2016-02-06_Oden-%E3%81%8A%E3%81%A7%E3%82%93%E3%83%BB%E9%96%A2%E6%9D%B1%E7%85%AE_DSCF8725.JPG/330px-2016-02-06_Oden-%E3%81%8A%E3%81%A7%E3%82%93%E3%83%BB%E9%96%A2%E6%9D%B1%E7%85%AE_DSCF8725.JPG?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail
+    page: https://commons.wikimedia.org/wiki/File:2016-02-06_Oden-%E3%81%8A%E3%81%A7%E3%82%93%E3%83%BB%E9%96%A2%E6%9D%B1%E7%85%AE_DSCF8725.JPG
+    license: CC BY-SA 4.0
+    license_url: https://creativecommons.org/licenses/by-sa/4.0
+    author: 松岡明芳
+  food:sweet-sour-ribs:
+    file: food-sweet-sour-ribs.jpg
+    query: File:HK CWB 銅鑼灣 Causeway Bay 溫莎大廈 Windsor House mall shop 稻香酒家 Tao Heung Restaurant 糖醋排骨 Sweet and Sour Ribs September 2022 Px3 01.jpg
+    source: https://thumb.wikimedia.org/wikipedia/commons/thumb/a/a6/HK_CWB_%E9%8A%85%E9%91%BC%E7%81%A3_Causeway_Bay_%E6%BA%AB%E8%8E%8E%E5%A4%A7%E5%BB%88_Windsor_House_mall_shop_%E7%A8%BB%E9%A6%99%E9%85%92%E5%AE%B6_Tao_Heung_Restaurant_%E7%B3%96%E9%86%8B%E6%8E%92%E9%AA%A8_Sweet_and_Sour_Ribs_September_2022_Px3_01.jpg/330px-HK_CWB_%E9%8A%85%E9%91%BC%E7%81%A3_Causeway_Bay_%E6%BA%AB%E8%8E%8E%E5%A4%A7%E5%BB%88_Windsor_House_mall_shop_%E7%A8%BB%E9%A6%99%E9%85%92%E5%AE%B6_Tao_Heung_Restaurant_%E7%B3%96%E9%86%8B%E6%8E%92%E9%AA%A8_Sweet_and_Sour_Ribs_September_2022_Px3_01.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail
+    page: https://commons.wikimedia.org/wiki/File:HK_CWB_%E9%8A%85%E9%91%BC%E7%81%A3_Causeway_Bay_%E6%BA%AB%E8%8E%8E%E5%A4%A7%E5%BB%88_Windsor_House_mall_shop_%E7%A8%BB%E9%A6%99%E9%85%92%E5%AE%B6_Tao_Heung_Restaurant_%E7%B3%96%E9%86%8B%E6%8E%92%E9%AA%A8_Sweet_and_Sour_Ribs_September_2022_Px3_01.jpg
+    license: CC BY-SA 4.0
+    license_url: https://creativecommons.org/licenses/by-sa/4.0
+    author: Liam Chucao Maixlld
+  food:sweet-sour-tenderloin:
+    file: food-sweet-sour-tenderloin.jpg
+    query: File:Sweet and sour pork tenderloin on Z99 (20260107181920).jpg
+    source: https://thumb.wikimedia.org/wikipedia/commons/thumb/a/ae/Sweet_and_sour_pork_tenderloin_on_Z99_%2820260107181920%29.jpg/330px-Sweet_and_sour_pork_tenderloin_on_Z99_%2820260107181920%29.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail
+    page: https://commons.wikimedia.org/wiki/File:Sweet_and_sour_pork_tenderloin_on_Z99_(20260107181920).jpg
+    license: CC BY-SA 4.0
+    license_url: https://creativecommons.org/licenses/by-sa/4.0
+    author: N509FZ
+  food:gulou-pork:
+    file: food-gulou-pork.jpg
+    query: File:Cuisine of China 0007.JPG
+    source: https://thumb.wikimedia.org/wikipedia/commons/thumb/e/e4/Cuisine_of_China_0007.JPG/330px-Cuisine_of_China_0007.JPG?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail
+    page: https://commons.wikimedia.org/wiki/File:Cuisine_of_China_0007.JPG
+    license: Public domain
+    license_url: ''
+    author: Brücke-Osteuropa

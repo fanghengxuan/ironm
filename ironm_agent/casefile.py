@@ -315,6 +315,23 @@ def risks(r: Readings, memory: Sequence[Item], today: date) -> tuple[Risk, ...]:
     return tuple(out)
 
 
+def _trend_note(week: float | None, metrics: Sequence[Metric]) -> str:
+    """体重每周变化后面：占体重几成（12-10 V08b 0.46% 说成在 0.5–1% 里）、几天涨落怎么看（D02、S09c，§402）。"""
+    w = next((m.value for m in metrics if m.key == "weight" and m.value), None)
+    pct = f"，约体重的 {abs(float(week)) / float(w) * 100:.2f}%" if week is not None and w else ""
+    return (f"{pct}（几天的涨落多是水分、盐、排便，看这个趋势、不为几天的变化改计划；"
+            "没有饮食或训练记录的，先问他实际吃了、练了多少，不下\"吃多了\"\"练得不够\"的结论）")
+
+
+# 问吃的走不装规程的路时（12-10 S03d、S03e、S07d）：剩多少之外给下一顿怎么吃；没记时问一句（§402）
+_MEAL_HINT = "。他问还能吃多少、吃什么：说完剩多少给下一顿怎么吃（今天练过就安排一顿高蛋白的，在外面就说怎么点）"
+_NO_MEALS = "；没记不好算，顺带问一句白天吃了什么"
+
+
+# 乳糖不耐受只记了"喝牛奶会拉肚子"时，酸奶、奶酪也被推荐过（12-10 F04、V14b）：写明哪些含乳糖（§401）
+_LACTOSE = "（含乳糖的：牛奶、酸奶、奶酪、乳清和酪蛋白粉；推荐吃的先给豆浆、鸡蛋、豆制品，奶制品只提无乳糖款）"
+
+
 # ---- 伤病部位（§4 约束核对用）---------------------------------------------------------------
 
 # 部位（关节编码）、疼痛和体态的说法和结构化字段共用一份（facts.py，§148 补了髋和手肘）
@@ -377,17 +394,24 @@ class CaseFile:
     body_id: str = ""
     body_day: date | None = None
     body_states: tuple[str, ...] = ()  # 会持续的身体情况（化验、用药认出的加后台读出的，§269）：回答核对用
+    session: str = ""  # 今天这一次（§362 需求 1）：组次、热身、消耗、减到几组，代码算的；有计划但今天不练时为空
+    session_id: str = ""
+    meal_split: str = ""  # 三餐各多少千卡（§362 需求 3）：按热量目标和膳食指南的比例；没有热量目标时为空
+    meal_split_id: str = ""
 
     def text(self, *, calcs: bool = True) -> str:
         lines = [
-            "这个人的档案和今天的状态（系统每轮整理；回答要和它一致，用到其中的数字时写上编号）。"
+            "这个人的档案和今天的状态（系统每轮整理；回答要和它一致，用到其中的数字时写上编号；他这一句说的自己的情况（体重、身高、年龄这类数，这周练没练、吃没吃）和这里对不上时，按他这句答，别拿档案去否他（他说「我 100 公斤」，体重、BMI 这类都按 100 公斤说），可以顺带问一句要不要记下、是不是有没记上的，§383、§392、§396）。"
             "人是一个整体：做任何判断都把下面这些一起考虑（睡眠、心率、伤病影响今天练多少，化验、体重趋势、今天练了多少影响怎么吃）；"
             "但它们是用来判断的，不是要讲的：他没问到的不讲，只在它改变了你的建议时用半句点明（如「今天练轻一点，昨晚只睡了 5 小时」）；"
             "危急的（要就医、先别运动）一定说（§255）：",
             f"- 基本：{self.basics}〔C0〕",
         ]
         if self.today is not None:
-            head = f"- 今天：{self.today.isoformat()}（周{'一二三四五六日'[self.today.weekday()]}）"
+            wd = "一二三四五六日"
+            # 明天是周几也写上（§402：12-10 S10d 周四说"明天周六"）
+            head = (f"- 今天：{self.today.isoformat()}（周{wd[self.today.weekday()]}，"
+                    f"明天周{wd[(self.today.weekday() + 1) % 7]}）")
             if self.day:  # 今天的状态以这里为准（spec [2026-10-23] §54）
                 lines.append(
                     head
@@ -399,10 +423,14 @@ class CaseFile:
         if self.meals:
             lines.append(
                 f"- 今天的饮食（和首页饮食账单同一份，以这里为准；用到其中的数字时写这个编号）〔{self.meals_id}〕：{self.meals}"
+                + _MEAL_HINT
+                + (_NO_MEALS if "今天还没记饮食" in self.meals else "")
             )
         if self.diet_plan:  # 和热量目标对不上（比如改过目标）时，可以出换饮食方案的卡片（§190）
             lines.append(f"- 饮食计划（首页\"今天吃什么\"照这个排；他问吃什么、下一顿吃什么，就按这份说今天还没吃的那几顿，"
                          f"今天已经吃多了或不够再调份量）〔{self.diet_plan_id}〕：{self.diet_plan}")
+        if self.meal_split:  # §362 需求 3：一顿吃多少照这个写，不自己按几成估
+            lines.append(f"- 三餐热量（代码按热量目标算的；他问一顿吃多少时照这里写，写这个编号）〔{self.meal_split_id}〕：{self.meal_split}")
         if self.badges:  # §196：可以顺口提一句，不催、不说还差什么
             lines.append(f"- 最近 7 天新拿到的勋章（他问到或顺着话题时可以轻轻提一句，不用每次都说）〔{self.badges_id}〕：{self.badges}")
         if self.limits:
@@ -447,6 +475,11 @@ class CaseFile:
                 f"- 计划与训练记录〔{self.plan_id}〕（他确认过的；回答要照着它说，用到其中的组数次数时写这个编号）："
             )
             lines += [f"  {x}" for x in self.plan]
+        if self.session:  # §362 需求 1：组次、热身、消耗、减组由代码先算好，不用自己定
+            lines.append(
+                f"- 今天这一次（代码算好的；说今天怎么练、热身多久、练一次消耗多少、少练几组时照这里的数写，写这个编号）"
+                f"〔{self.session_id}〕：{self.session}"
+            )
         if calcs and self.calc_lines:
             lines.append("- 指标计算（与 App 数据页同一份）：")
             lines += [f"  {x}" for x in self.calc_lines]
@@ -490,6 +523,7 @@ def build(
     badges: str = "",
     labs: str = "",
     city: str = "",
+    session: str = "",
 ) -> CaseFile:
     """insights：指标解读（§84），每条是 (给角色看的一句话, 追问依据时讲的详细说法)。
     sore：最近 3 天说过疼的部位（§158），和记着的伤病一样避开。"""
@@ -503,7 +537,7 @@ def build(
             continue
         cid = f"C{i}"
         calcs[cid] = f"{m.name}：{m.text}。计算：{m.how}。数据：{m.data}。依据：{m.source}"
-        lines.append(f"[{cid}] {m.name}：{m.text}")
+        lines.append(f"[{cid}] {m.name}：{m.text}" + (_trend_note(m.value, metrics) if m.key == "weight_trend" else ""))
     basics = _basics(p, metrics, today, target, city) + (
         "（这次没读到你的档案和健康数据）" if snapshot.failed else ""
     )
@@ -525,6 +559,7 @@ def build(
             else ""
         )
         + ("（已解决）" if x.status == "resolved" else "")
+        + (_LACTOSE if "乳糖不耐" in x.content and x.status != "resolved" else "")
         for x in recall.items
         if x.category in LIMIT_CATEGORIES
     )
@@ -554,11 +589,28 @@ def build(
     body_id = f"C{max((int(k[1:]) for k in calcs if k[1:].isdigit()), default=0) + 1}" if r.body_line else ""
     if r.body_line:
         calcs[body_id] = f"身体情况（从化验、体检报告、用药看出来的）：{r.body_line}\n{r.body_text}".strip()
+    found_risks = risks(snapshot.readings, recall.items, today) + _thin(snapshot)
+    for x in found_risks:  # 提醒里他的数（血压 186/114）也要能标出处（§359：以前靠代码改标经验放行）
+        if re.search(r"\d", x.note):
+            calcs[f"C{max((int(k[1:]) for k in calcs if k[1:].isdigit()), default=0) + 1}"] = f"风险提醒（按他的数据）：{x.note}"
+    from ironm_agent.today_session import meals_line
+
+    split = meals_line(next((m.value for m in metrics if m.key == "kcal_target" and m.value), None))
+    split_id = f"C{max((int(k[1:]) for k in calcs if k[1:].isdigit()), default=0) + 1}" if split else ""
+    if split:  # 三餐各多少千卡（§362 需求 3）
+        calcs[split_id] = f"三餐热量：{split}"
+    if found_risks:  # 有风险提醒（危急值、急症史、过瘦）不递现成的训练，免得照着排（§362 实测 V05、V07）
+        session = ""
+    session_id = f"C{max((int(k[1:]) for k in calcs if k[1:].isdigit()), default=0) + 1}" if session else ""
+    if session:
+        from ironm_agent.checks import SESSION_HEAD
+
+        calcs[session_id] = f"{SESSION_HEAD}：{session}"
     return CaseFile(
         basics=basics,
         limits=limits,
         readiness=state,
-        risks=risks(snapshot.readings, recall.items, today) + _thin(snapshot),
+        risks=found_risks,
         calcs=calcs,
         calc_lines=tuple(lines),
         injuries=injured_parts(recall.items, text),
@@ -583,6 +635,10 @@ def build(
         body_id=body_id,
         body_day=r.body_day,
         body_states=tuple(_body_limits.states_of(r, snapshot.today)),
+        session=session,
+        session_id=session_id,
+        meal_split=split,
+        meal_split_id=split_id,
     )
 
 

@@ -10,13 +10,14 @@
 from __future__ import annotations
 
 import math
+import re
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from itertools import product
 from typing import Any
 
 from ironm_agent.diet_library import MAX_SERVINGS, MIN_SERVINGS, SET_NAMES, STEP
-from ironm_agent.foods import Food, by_id
+from ironm_agent.foods import Food, by_id, find
 from ironm_agent.meals import Macros, preset_meal, presets
 from ironm_agent.recipes import SLOTS, Recipe, SlotRef, recommended
 
@@ -50,6 +51,7 @@ GROUPS: dict[str, Callable[[Food], bool]] = {
     "小麦": lambda f: any(w in f.name for w in ("面", "麦", "馒头", "包", "饺子", "吐司", "油条", "饼")),
 }
 _ALIASES = {"猪": "猪肉", "牛": "牛肉", "羊": "羊肉", "鸡": "鸡肉", "牛奶": "奶", "奶制品": "乳制品", "鸡蛋": "蛋",
+            "乳糖不耐受": "乳糖", "乳糖不耐": "乳糖",
             "鱼虾": "海鲜", "豆腐": "豆制品", "荤": "肉"}  # fmt: skip
 
 
@@ -98,7 +100,8 @@ def resolve(code: str, mine: Sequence[Recipe] = ()) -> Dish | None:
         if p is None:
             return None
         m = preset_meal(p, "午餐")
-        return Dish(SlotRef(type="preset", id=p.id, servings=1), p.name, m.macros, False, (),
+        foods = tuple(f for it in p.items if (f := find(it)))  # §394：查忌口要原料，之前是空的，乳糖、乳制品查不出牛奶
+        return Dish(SlotRef(type="preset", id=p.id, servings=1), p.name, m.macros, False, foods,
                     text=p.name + "、" + "、".join(p.items))  # fmt: skip
     return None
 
@@ -121,6 +124,49 @@ def avoided(d: Dish, avoid: Iterable[str]) -> list[str]:
         if found:
             hits.append(word)
     return hits
+
+
+def plan_avoided(p: Any, avoid: Sequence[str]) -> str:
+    """方案库里这份方案哪顿有他不吃的（§305：avoid 由作答的模型按他的话和记忆写，代码按原料查）；没有时为空。"""
+    hits = []
+    for meals in p.days.values():
+        for kind, slot in meals.items():
+            d = resolve(f"{slot.type}:{slot.id}")
+            if d is not None and (got := avoided(d, avoid)):
+                hits.append(f"{kind}（{d.name}）有{'、'.join(got)}")
+    return "；".join(dict.fromkeys(hits))
+
+
+def off_card(answer: str, card: str) -> list[str]:
+    """回答里写到、卡片里却没有的菜（§394）：只认菜谱和现成套餐的全名，名字太短的不查。"""
+    names = {r.name for r in recommended()} | {p.name for p in presets()}
+    return sorted(n for n in names if len(n) >= 4 and n in answer and n not in card)
+
+
+_SLOT = re.compile(r"(早餐|午餐|晚餐|加餐)(.+?)(?:（[\d.]+ ?份）)?(?=、(?:午餐|晚餐|加餐)|；|$)")
+_ITS_NUMBERS = re.compile(r"^(（[\d.]+ ?份）)?(，?约 ?[\d.]+ ?千卡(、蛋白质 ?[\d.]+ ?克)?)?")
+
+
+def on_card(text: str, card: str) -> tuple[str, int]:
+    """回答里卡片外的菜换成卡片里同一顿的（连带它后面的热量、蛋白质一起去掉）；看不出是哪顿的整行删（§394）。
+    退回改过还不对时由代码兜底：改句那一步会照前面查到的方案库把没过检查的菜写回来。返回改好的回答和改了几处。"""
+    bad = off_card(text, card)
+    if not bad:
+        return text, 0
+    dishes = {m.group(1): m.group(2) for m in _SLOT.finditer(card.split("；一天")[0])}
+    out, n = [], 0
+    for raw in text.split("\n"):
+        line: str | None = raw
+        for name in bad:
+            if line is None or name not in line:
+                continue
+            i = line.index(name)
+            slot = max(((line.rfind(k, 0, i), k) for k in dishes if line.rfind(k, 0, i) >= 0), default=None)
+            n += 1
+            line = None if slot is None else line[:i] + dishes[slot[1]] + _ITS_NUMBERS.sub("", line[i + len(name):])
+        if line is not None:
+            out.append(line)
+    return "\n".join(out), n
 
 
 @dataclass(frozen=True)

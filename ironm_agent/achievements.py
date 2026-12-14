@@ -219,9 +219,11 @@ def _streak(inp: Inputs) -> list[Badge]:
             best_run, end = run, m
     wsteps = (4, 8, 16)
     wtier = _tier(best_run, wsteps)
+    # 那一周最后一次训练的日子；用周日的话，连续到本周时会写成还没到的日子（§400）
+    reached = max((w.day for w in done if _monday(w.day) == end), default=None)
     wnxt = _next(best_run, wsteps) or (next((s for s in (26, 52) if best_run < s), None) if best_run >= 16 else None)
     out.append(Badge("streak:weeks", "streak", f"连续 {best_run} 周" if wtier else "连续每周都练", "calendar", wtier,
-                     f"{best_run} 周", (end + timedelta(days=6)) if (wtier and end) else None, "最长连续多少周，每周都练了",
+                     f"{best_run} 周", reached if wtier else None, "最长连续多少周，每周都练了",
                      f"连续 {wnxt} 周升一档" if wnxt else "", None if not wnxt else best_run / wnxt,
                      "按周算，每周练了一次以上就算；按天算容易断，断了也不扣"))  # fmt: skip
     months = Counter((w.day.year, w.day.month) for w in done)

@@ -267,7 +267,7 @@ def conversation_text(conv: Conversation, register: Callable[[str], str] | None 
             cid = register(f"推荐过的：{x}") if register else ""
             lines.append(f"- {x}" + (f"〔{cid}〕" if cid else ""))
         parts.append("最近两天推荐过的（不分哪个对话；他说都吃了、第几个、就这个时按编号对上，记一餐写编号；"
-                     "对不上或几种都说得通时问他一句，不要自己凑）：\n" + "\n".join(lines))
+                     "对不上或几种都说得通时问他一句，不要自己凑；编号他看不到，回答里说菜名不说编号，§402）：\n" + "\n".join(lines))
     return "\n".join(parts)
 
 

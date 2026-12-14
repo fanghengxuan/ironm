@@ -63,6 +63,7 @@ def main() -> None:
             sys.exit(f"IRONM_EXTRA_CONFIG 指向的文件不存在：{path}")
         files.append(str(path))
     print(f"AI 健身管家（iron-m，mirobody 底座）— http://{args.host}:{args.port}/iron/")
+    _own_models_for_base()
     asyncio.run(Server.start(yaml_files=files, fastapi_routers=[router]))
 
 
@@ -77,7 +78,17 @@ def serve_with(configs: list[str], host: str, port: int) -> None:
         sys.exit(f"配置文件不存在：{'、'.join(missing)}")
     listen = io.StringIO(f"HTTP_HOST: {json.dumps(host)}\nHTTP_PORT: {port}\nHTTP_SERVER_NAME: iron-m\n")
     print(f"AI 健身管家（iron-m，并入 mirobody）— http://{host}:{port}/iron/")
+    _own_models_for_base()
     asyncio.run(Server.start(yaml_files=[*configs, listen], fastapi_routers=[router]))
+
+
+def _own_models_for_base() -> None:
+    """底座识别化验单、随手记一条也用每个人自己的模型（§418），不用服务器配置的 key。"""
+    from mirobody.utils.config.llm import set_person_models
+
+    from ironm_agent.user_models import base_routes
+
+    set_person_models(base_routes)
 
 
 if __name__ == "__main__":

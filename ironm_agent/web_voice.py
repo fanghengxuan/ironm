@@ -1,6 +1,7 @@
 """问答语音输入的接口（spec [2026-10-23] §199）：网页录好一段 WAV 传上来，转成文字回给它填进输入框。
 
-录音只在内存里转、不落盘；文字不记日志，用户点发送后才和打字的消息一样存。
+WAV 只在内存里转、不落盘；手机录的 m4a 等（§368）解码要文件，写进临时文件、转完就删。
+文字不记日志，用户点发送后才和打字的消息一样存。
 同一个人同时只转一段；整台服务器同时最多转两段，免得把 CPU 占满。
 """
 
@@ -8,7 +9,10 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
+import tempfile
 import time
+from pathlib import Path
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
@@ -29,6 +33,19 @@ def _verify() -> Any:
 
 
 AUDIO_TYPES = {"audio/wav", "audio/x-wav", "audio/wave", "audio/vnd.wave"}
+# 手机 App 录的（§368）
+PHONE_TYPES = {"audio/mp4", "audio/m4a", "audio/x-m4a", "audio/aac", "audio/webm", "audio/3gpp"}
+
+
+def _phone(data: bytes) -> str:
+    """压缩格式：写临时文件给解码器读，转完不论成败都删。"""
+    fd, name = tempfile.mkstemp(suffix=".audio")
+    try:
+        with os.fdopen(fd, "wb") as f:
+            f.write(data)
+        return asr.recognize(*asr.read_compressed(Path(name)))
+    finally:
+        Path(name).unlink(missing_ok=True)
 
 
 @router.get("/iron/api/voice")
@@ -45,7 +62,8 @@ async def transcribe(
         raise HTTPException(503, "语音输入还没装好，先打字吧")
     if audio is None:
         raise HTTPException(422, "没收到录音")
-    if (audio.content_type or "").split(";")[0].strip().lower() not in AUDIO_TYPES:
+    kind = (audio.content_type or "").split(";")[0].strip().lower()
+    if kind not in AUDIO_TYPES | PHONE_TYPES:
         raise HTTPException(415, "录音格式不对")
     data = await audio.read(asr.MAX_BYTES + 1)
     if len(data) > asr.MAX_BYTES:
@@ -56,7 +74,7 @@ async def transcribe(
     started = time.monotonic()
     try:
         async with _slots:
-            text = await asyncio.to_thread(asr.transcribe, data)
+            text = await asyncio.to_thread(asr.transcribe if kind in AUDIO_TYPES else _phone, data)
     except asr.NotHeard as e:
         raise HTTPException(422, str(e)) from None
     except asr.AsrError as e:

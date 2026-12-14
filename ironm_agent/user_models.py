@@ -106,17 +106,18 @@ def check_url(provider: str, base_url: str) -> str:
     return base_url.strip().rstrip("/")
 
 
+def _extra(m: UserModel, model: str) -> dict[str, Any]:
+    if m.provider in PRESETS:
+        return dict(PRESETS[m.provider].extra_body or {})
+    # 自定义服务商（中转）：DeepSeek 模型和官方一样关思考（§294）；别家不认这个参数，不带
+    return dict(PRESETS["deepseek"].extra_body or {}) if "deepseek" in model.lower() else {}
+
+
 def config_for(m: UserModel) -> ModelsConfig:
     """他的模型配置：所有对话环节都用他的对话模型，看图用看图模型（没填用对话模型）。"""
-    def extra(model: str) -> dict[str, Any]:
-        if m.provider in PRESETS:
-            return dict(PRESETS[m.provider].extra_body or {})
-        # 自定义服务商（中转）：DeepSeek 模型和官方一样关思考（§294）；别家不认这个参数，不带
-        return dict(PRESETS["deepseek"].extra_body or {}) if "deepseek" in model.lower() else {}
-
     def stage(model: str) -> StageModel:
         return StageModel(base_url=m.base_url, model=model, api_key_env=KEY_ENV,
-                          extra_body=extra(model), timeout_s=45, max_retries=1)  # fmt: skip
+                          extra_body=_extra(m, model), timeout_s=45, max_retries=1)  # fmt: skip
 
     chat = stage(m.chat_model)
     return ModelsConfig(
@@ -214,6 +215,35 @@ async def own_config(
     """这个人自己填的模型的配置和密钥（对话链路自己建模型时用，§167）；没填返回 None，读不到设置时抛出。"""
     m = await (store or default_models()).get(user_id)
     return None if m is None else (config_for(m), {KEY_ENV: m.api_key})
+
+
+SETTINGS_UNREADABLE = "暂时读不到你的模型设置，稍后再试。"
+
+
+async def base_routes(user_id: str, store: ModelStore | None = None) -> dict[str, Any] | str:
+    """底座识别化验单、对话里的报告、随手记一条用这个人自己的模型（§418）：看图用看图模型（没填用对话模型），
+    读文字、抽指标用对话模型；没填或读不到设置返回给他看的一句话，底座就不识别，不拿服务器的 key 顶上。"""
+    from mirobody.utils.config.llm import RouteSpec
+
+    try:
+        m = await (store or default_models()).get(user_id)
+    except Exception as e:
+        _log.warning("user model unavailable for base: error_type=%s", type(e).__name__)
+        return SETTINGS_UNREADABLE
+    if m is None:
+        return NO_MODEL
+
+    def spec(model: str, image: bool) -> RouteSpec:
+        return RouteSpec(
+            alias="own", model=model, base_url=m.base_url, api_key_value=m.api_key,
+            # 底座按 OPENAI_API_KEY 这个名字决定用 max_completion_tokens；别家用 max_tokens
+            api_key_env="OPENAI_API_KEY" if m.provider == "openai" else KEY_ENV,
+            supports_image=True if image else None,
+            response_format="json_schema" if m.provider == "openai" else "json_object",
+            extra_body=_extra(m, model), timeout=120.0, max_retries=1,
+        )  # fmt: skip
+
+    return {"vision": spec(m.vision_model or m.chat_model, True), "text": spec(m.chat_model, False)}
 
 
 async def pick(user_id: str, store: ModelStore | None = None) -> LLM | None:

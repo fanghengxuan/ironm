@@ -266,6 +266,13 @@ async def log_sentence(
     owner = await subject_for(user_id, entry.target_user_id, write=True)
     if owner is None:
         return ErrorResponse(code=403, msg="You cannot write to that record.")
+    from mirobody.utils.config.llm import use_person_models
+
+    refused = await use_person_models(str(user_id))  # the writer's own model, when the app routes per person
+    if refused:
+        from fastapi.responses import JSONResponse
+
+        return JSONResponse(status_code=428, content={"code": 428, "msg": refused, "detail": refused})
     if not sentence.available():
         return ErrorResponse(code=503, msg="Reading a sentence needs a text model (UTILS_TEXT_MODEL). Log one entry instead.")
 

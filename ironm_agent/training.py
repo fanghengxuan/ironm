@@ -290,7 +290,7 @@ class WorkoutLog(_Model):
         """这次打卡记的状态（§105）：精力、睡眠、哪里酸。"""
         bits = [
             f"精力{FEELING_WORDS[self.energy]}" if self.energy else "",
-            f"昨晚睡得{FEELING_WORDS[self.slept]}" if self.slept else "",
+            f"前一晚睡得{FEELING_WORDS[self.slept]}" if self.slept else "",  # 列在最近记录里，"昨晚"会被当成今天的昨晚（§409）
             f"{'、'.join(self.sore)}酸" if self.sore else "",
         ]
         return "，".join(b for b in bits if b)
@@ -1153,9 +1153,10 @@ def week_of(
 
 
 def case_lines(
-    plan: Plan | None, logs: Sequence[WorkoutLog], today: date, since: date | None = None
+    plan: Plan | None, logs: Sequence[WorkoutLog], today: date, since: date | None = None,
+    history: Sequence[WorkoutLog] = (),
 ) -> list[str]:
-    """共享档案里的计划与最近 7 天的训练记录（规则，不调用模型）。"""
+    """共享档案里的计划与最近 7 天的训练记录（规则，不调用模型）。history：本月和前四周的记录，算次数比较用（§409）。"""
     out: list[str] = []
     if plan is None:
         out.append("当前计划：还没有（他要的话可以排一份）")
@@ -1172,15 +1173,32 @@ def case_lines(
         y = today - timedelta(days=1)
         ys = plan.session_on(y)
         trained = any(x.day == y and x.done is not False and not x.rest for x in logs)
+        why = next((REST_WORDS.get(x.rest, "") for x in logs if x.day == y and x.rest and not trained), "")
         plan_y = f"按计划：{ys.name}" if ys else "按计划：休息"
-        out.append(f"昨天（{weekday_name(y.isoweekday())}）{plan_y}，" + ("有训练记录" if trained else "没有训练记录"))
+        out.append(f"昨天（{weekday_name(y.isoweekday())}）{plan_y}，"
+                   + ("有训练记录" if trained else f"没练（{why}）" if why else "没有训练记录"))  # 记了原因写原因（§409 G10）
     recent = [x for x in logs if (today - x.day).days < 7]
     if recent:
         out.append("最近 7 天的训练记录：" + "；".join(x.line() for x in recent))
     if plan is not None:
         week = week_of(plan, logs, today, since).line()
         out.append(week + ("，已含今天这一次" if done_today is not None else ""))
+        out += count_lines(plan, history, today, since)
     return out
+
+
+def count_lines(plan: Plan, logs: Sequence[WorkoutLog], today: date, since: date | None = None) -> list[str]:
+    """本月练了几次、按计划截至今天应练几次（§409，Q06）。最近 7 天和平时比在身体情况的观察里（insights，§383）。
+    同一天练两次算一次；计划是这个月中间才用的，之前那几天不算应练，写明。"""
+    days = {x.day for x in logs if x.done and x.day <= today}
+    first = today.replace(day=1)
+    start = max(first, since) if since else first
+    due = sum(1 for i in range((today - start).days + 1) if plan.session_on(start + timedelta(days=i)))
+    month = sum(1 for d in days if d >= first)
+    short = f"，少 {due - month} 次" if due > month else ""
+    late = f"（这份计划 {start.month} 月 {start.day} 日起用，之前的不算应练）" if start > first else ""
+    return [f"本月（{today.month} 月 1 日起）练了 {month} 次，按计划截至今天应练 {due} 次{short}{late}"
+            "；他问练了几次就连应练几次一起说"]
 
 
 def today_done(logs: Sequence[WorkoutLog], today: date) -> str | None:

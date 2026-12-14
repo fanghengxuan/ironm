@@ -55,8 +55,10 @@ def load_for(
     weight: float | None = None,
     reps: int | None = None,
     step: float = 2.5,
+    left: int | None = None,
 ) -> Result:
-    """推重量：最大重量直接给出，或由一组的重量和次数先估出来；结果向下取到 step 的整数倍（偏保守）。"""
+    """推重量：最大重量直接给出，或由一组的重量和次数先估出来；结果向下取到 step 的整数倍（偏保守）。
+    left 是那一组做完还剩几次；不知道时按和这次要留的一样算，不当成做到力竭（§408 S08a）。"""
     if not 1 <= target_reps <= MAX_REPS:
         return Result.note(f"目标次数要在 1 到 {MAX_REPS} 次之间。")
     if not 0 <= rir <= MAX_RIR:
@@ -73,9 +75,10 @@ def load_for(
             return Result.note("需要最大重量，或者最近一组的重量和次数。")
         if problem := _check(weight, reps):
             return Result.note(problem)
-        max_kg = epley(weight, reps)
+        done = rir if left is None else max(0, left)
+        max_kg = epley(weight, reps + done)
         data.append(
-            f"最近一组 {_g(weight)} 公斤 × {reps} 次，按 Epley 估算最大重量 {max_kg:.1f} 公斤"
+            f"最近一组 {_g(weight)} 公斤 × {reps} 次（还剩约 {done} 次），按 Epley 估算最大重量 {max_kg:.1f} 公斤"
         )
     elif not 0 < max_kg <= 500:
         return Result.note("最大重量要在 0 到 500 公斤之间。")

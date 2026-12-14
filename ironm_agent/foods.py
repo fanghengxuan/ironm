@@ -50,6 +50,7 @@ class Food:
     parts: tuple[tuple[str, float], ...] = ()  # 菜品：原料 id 和克数
     oil: float = 0  # 菜品：正常油量（克）
     alcohol: bool = False
+    exact: bool = False  # 只按全名和叫法认：调料、配料不让"酱油炒饭""红枣粥"这类菜名按包含关系对上（§356）
 
     @property
     def dish(self) -> bool:
@@ -78,12 +79,14 @@ def foods(path: Path = FOODS_PATH) -> tuple[Food, ...]:
     for x in raw["foods"]:
         unit, g = x["unit"]
         out.append(Food(x["id"], x["name"], tuple(x.get("aka") or ()), x["cat"], unit, float(g),
-                        per100=Per100(*map(float, x["per100"])), alcohol=bool(x.get("alcohol"))))  # fmt: skip
+                        per100=Per100(*map(float, x["per100"])), alcohol=bool(x.get("alcohol")),
+                        exact=bool(x.get("exact"))))  # fmt: skip
     names = {f.name: f.id for f in out}
     for x in raw["dishes"]:
         parts = tuple((names[n], float(g)) for n, g in x["parts"].items())  # 原料名写错时这里报错
         total = sum(g for _, g in parts) + float(x["oil"])
-        out.append(Food(x["id"], x["name"], tuple(x.get("aka") or ()), x["cat"], x["unit"], total,
+        unit, g = (x["unit"], total) if isinstance(x["unit"], str) else x["unit"]  # 一份不是整盘时单写克数（§360）
+        out.append(Food(x["id"], x["name"], tuple(x.get("aka") or ()), x["cat"], unit, float(g),
                         parts=parts, oil=float(x["oil"])))  # fmt: skip
     ids = [f.id for f in out]
     words = [w for f in out for w in (f.name, *f.aka)]
@@ -121,8 +124,8 @@ def find(name: str) -> Food | None:
     loose = {_BRACKET.sub("", w): f for w, f in exact.items()}
     if bare in loose:
         return loose[bare]
-    hits = [(w, f) for w, f in loose.items() if len(w) >= 2 and w in bare]
-    return max(hits, key=lambda x: len(x[0]))[1] if hits else None
+    hits = [(w, f) for w, f in loose.items() if len(w) >= 2 and w in bare and not f.exact]
+    return max(hits, key=lambda x: (len(x[0]), x[1].dish))[1] if hits else None  # 一样长时取菜："牛肉炒面"是炒面不是牛肉
 
 
 def search(q: str, limit: int = 20) -> list[Food]:

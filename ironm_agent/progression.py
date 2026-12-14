@@ -10,7 +10,7 @@ from __future__ import annotations
 import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, timedelta
 from typing import Literal
 
 from pydantic import BaseModel, Field
@@ -226,13 +226,20 @@ def target_lines(
     today: date,
     decided: Mapping[str, Decided] | None = None,
 ) -> list[str]:
-    """共享档案里的下次目标：今天有训练只列今天的动作，否则列全部（最多 8 个）。"""
+    """共享档案里的下次目标：今天有训练只列今天的动作；今天不练列下一次要练的那天的（§383：以前按计划顺序
+    列全部、最多 8 个，四练的上肢 B 被截掉，模型拿上肢 A 的重量顶）；一周里都排不到才列全部。"""
     found = targets(plan, logs, decided)
     s = plan.session_on(today) if plan else None
+    which = ""
+    if s is None and plan is not None:
+        nxt = next(((d, x) for k in range(1, 8) if (x := plan.session_on(d := today + timedelta(days=k)))), None)
+        if nxt is not None:
+            s = nxt[1]
+            which = f"今天不练，下一次是周{'一二三四五六日'[nxt[0].weekday()]}的「{s.name}」；"
     names = [x.exercise for x in s.items] if s else list(found)
     shown = [found[n].line() for n in dict.fromkeys(names) if n in found][:8]
     return (
-        ["下次目标（管家练完后定的标了出来，其余照上次的重量和次数）：" + "；".join(shown)]
+        [f"下次目标（{which}管家练完后定的标了出来，其余照上次的重量和次数）：" + "；".join(shown)]
         if shown
         else []
     )

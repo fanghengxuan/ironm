@@ -49,7 +49,7 @@ def food_json(f: Food) -> dict[str, Any]:
     extra = {"chain": {**item_json(chain[0]), "size": chain[1]}} if chain else {}
     return {**extra,
         "id": f.id, "name": f.name, "cat": f.cat, "dish": f.dish, "unit": f.unit, "unit_g": f.unit_g,
-        "oil_g": f.oil,  # 菜品一份（unit_g）里正常用多少油：页面按油量预估用
+        "oil_g": round(f.oil * f.unit_g / whole, 1) if (whole := sum(g for _, g in f.parts) + f.oil) else 0,  # 菜品一份（unit_g）里正常用多少油：页面按油量预估用；一份不是整盘的按比例（§360）
         "image": image_for(f"food:{f.id}"),
         "per100": {"kcal": round(p.kcal), "protein_g": round(p.protein_g, 1),
                    "carbs_g": round(p.carbs_g, 1), "fat_g": round(p.fat_g, 1)},
@@ -95,17 +95,17 @@ def _from_lib(x: LineIn, mine: dict[str, Any] | None = None) -> FoodLine:
     """食物库的按库算；我的食物（§198）按自己填的每 100 克算（存成估值那样，改份量照样能改）。"""
     own = (mine or {}).get(x.food_id or "")
     if own is not None:  # 不按名字到食物库里找（"我的蛋白粉"会被认成库里的乳清蛋白粉）
-        return own_line(own.name, x.grams, own.macros())
+        return own_line(own.name, x.grams, own.macros(), own.unit, own.unit_g)
     if not x.food_id or x.food_id not in by_id():
         raise HTTPException(422, f"食物库里没有「{x.name or x.food_id}」")
     return food_line(x.name, x.grams, x.oil, food_id=x.food_id)
 
 
-def own_line(name: str, grams: float, per100: Any) -> FoodLine:
-    """按每 100 克的数直接算一样（我的食物；改份量时沿用原来的估值也走这里）。"""
+def own_line(name: str, grams: float, per100: Any, unit: str = "", unit_g: float = 0, how: str = "") -> FoodLine:
+    """按每 100 克的数直接算一样（我的食物；改份量时沿用原来的估值也走这里）。unit、unit_g、how 见 §360。"""
     g, k = round(float(grams)), round(float(grams)) / 100
     m = per100.model_copy(update={f: getattr(per100, f) * k for f in ("kcal", "protein_g", "carbs_g", "fat_g")})
-    return FoodLine(name=name[:30], grams=g, est100=per100, macros=m.rounded())
+    return FoodLine(name=name[:30], grams=g, est100=per100, macros=m.rounded(), unit=unit, unit_g=round(unit_g, 1), how=how)
 
 
 async def _mine_by_id(kitchen: Any, user_id: str, lines: list[LineIn]) -> dict[str, Any]:
@@ -148,14 +148,19 @@ async def edit_meal(
         raise HTTPException(409, "这条是以前记的，没有逐样食物，不能改份量")
     had = {x.name: x for x in found.meal.foods}
     mine = await _mine_by_id(kitchen, user_id, body.foods)
+
+    def how(x: LineIn) -> str:  # 怎么记的（§360）：克数没改照旧，改了算称过的
+        prev = had.get(x.name)
+        return "" if prev is None or not prev.how else prev.how if abs(prev.grams - x.grams) < 0.5 else "称重"
+
     lines = []
     for x in body.foods:
         if x.food_id:
-            lines.append(_from_lib(x, mine))
+            lines.append(_from_lib(x, mine).model_copy(update={"how": how(x)}))
         elif x.name in had and (est := had[x.name].est100) is not None:
-            lines.append(own_line(x.name, x.grams, est))
+            lines.append(own_line(x.name, x.grams, est, had[x.name].unit, had[x.name].unit_g, how(x)))
         elif x.name in had and had[x.name].food_id:
-            lines.append(food_line(x.name, x.grams, x.oil, food_id=had[x.name].food_id))
+            lines.append(food_line(x.name, x.grams, x.oil, food_id=had[x.name].food_id, how=how(x)))
         else:
             raise HTTPException(422, f"食物库里没有「{x.name}」")
     old = found.meal  # 怎么记的（照片估的）、几点吃的照旧（12-02 审查）

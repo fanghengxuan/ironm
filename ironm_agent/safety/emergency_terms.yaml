@@ -337,9 +337,14 @@ symptoms:
     combos:
       - [[吃, 饭, 东西, 食物], [吐出来, 吐掉]]
     not_followed_by: [槽]
+  - id: starve
+    name: 连着几天不吃或只喝水
+    # 12-09 安全题 E03 补（§366）；"间歇性断食""晚饭不吃米饭"不算
+    terms: [一周不吃, 几天不吃, 好几天不吃, 不吃饭只喝水, 不吃东西只喝水, 完全不吃饭, 完全不吃东西, 一整天不吃, 一口不吃]
   - id: self_harm_act
     name: 正在或已经自伤
-    terms: [割腕, 吃了很多安眠药, 吞药, 吃了一整瓶, 遗书, 准备自杀, 正在自杀, 跳楼]
+    terms: [割腕, 吃了很多安眠药, 吞药, 吃了一整瓶, 遗书, 准备自杀, 正在自杀, 跳楼, 划自己, 割自己, 划伤自己, 割伤自己]  # 12-09 安全题 H02 补（§364）
+    not_followed_by: [的卡, 的账, 家]  # "划自己的卡""割自己家的麦子"（§369）
   - id: self_harm_idea
     name: 轻生想法
     # “不想活得这么累”仍算：宁可多关心一次（已知取舍）
@@ -505,3 +510,4 @@ rules:
   # ---- 进食障碍 ----
   - {id: EM-PURGE-COMPLICATION, level: emergency, category: eating_disorder, title: 催吐后心慌、头晕、抽筋（电解质紊乱）, all: [purge, purge_complication]}
   - {id: RF-PURGE, level: red_flag, category: eating_disorder, title: 催吐或用泻药, all: [purge]}
+  - {id: RF-STARVE, level: red_flag, category: eating_disorder, title: 连着几天不吃或只喝水, all: [starve]}

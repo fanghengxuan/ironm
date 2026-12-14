@@ -68,6 +68,36 @@ def pains_of(raw: Any) -> list[dict[str, str]]:
     return out
 
 
+def keep_said(told: Mapping[str, Any], said: str) -> tuple[dict[str, Any], list[str]]:
+    """只留他话里有的（§412）：睡几小时、几分钟要有对得上的数，哪一侧要他说过（没说的那侧去掉、疼照记）。
+    返回留下的和去掉的项名。"""
+    from ironm_agent.facts import said_side
+    from ironm_agent.memory_extract import digits
+
+    nums = [float(x) for x in digits(said, chinese=True) if x.replace(".", "", 1).isdigit()]
+    # shortcut: 中文数字只认到整数（"六个半"认成 6、"七八个"认成 8），所以放宽到差 1 小时、5 分钟；要更严再换成专门的解析
+    out, dropped = dict(told), []
+    sleep = out.get("sleep")
+    if isinstance(sleep, int | float) and not isinstance(sleep, bool) and sleep and not any(abs(sleep - n) <= 1 for n in nums):
+        dropped.append("sleep")
+    minutes = out.get("minutes")
+    if isinstance(minutes, int | float) and not isinstance(minutes, bool):
+        ok = {*nums, *(n * 60 for n in nums)} | ({30.0, *(n * 60 + 30 for n in nums)} if "半" in said else set())
+        if not any(abs(minutes - x) <= 5 for x in ok):
+            dropped.append("minutes")
+    for k in dropped:
+        out.pop(k)
+    if isinstance(out.get("pain"), list):
+        pains = []
+        for one in out["pain"]:
+            if isinstance(one, Mapping) and one.get("side") and not said_side(str(one["side"]), said):
+                one = {k: v for k, v in one.items() if k != "side"}
+                dropped.append("side")
+            pains.append(one)
+        out["pain"] = pains
+    return out, dropped
+
+
 def _said_words(value: Any) -> str:
     """他说的那句话。模型照字段结构交成对象（{"type": "肚子疼", "description": ..}）时取里面的说明（§298）。"""
     if isinstance(value, Mapping):
@@ -169,5 +199,6 @@ async def read_text(user_id: str, text: str, day: date, where: str, deps: Any, l
             told.update({k: v for k, v in call.arguments.items() if v not in (None, "", [])})
     if not told:
         return Applied()
+    told, _ = keep_said(told, text)  # §412：模型从他这句里读出来的，也只留他说了的
     return await apply(user_id, told, illness=deps.illness, days=deps.day, pain=deps.pain, memory=deps.memory,
                        today=day)  # fmt: skip

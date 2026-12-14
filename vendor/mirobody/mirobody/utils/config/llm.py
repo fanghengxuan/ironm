@@ -46,7 +46,8 @@ import json
 import logging
 import os
 import re
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -241,6 +242,9 @@ class RouteSpec:
     ocr_prompts: dict[str, str] = field(default_factory=dict)   # OCR entries: {"text": ..., "tables": ...}
     timeout: float | None = None      # seconds per request; None = the SDK's 600
     max_retries: int | None = None    # None = the SDK's 2
+    #: The key itself, for a person's own model (`use_person_models`): set,
+    #: it is used instead of reading `api_key_env`. Never printed.
+    api_key_value: str = field(default="", repr=False, compare=False)
 
     @property
     def takes_json_object(self) -> bool:
@@ -250,6 +254,8 @@ class RouteSpec:
 
     @property
     def key(self) -> str:
+        if self.api_key_value:
+            return self.api_key_value
         return read_api_key(self.api_key_env) if self.api_key_env else ""
 
     @property
@@ -477,10 +483,58 @@ def _fits(surface: str, spec: RouteSpec) -> bool:
     return sees(spec)
 
 
+#: Per-person models. An app that embeds the server and lets each person
+#: bring their own model registers a hook (`set_person_models`); the places
+#: that read a person's upload or sentence call `use_person_models` with that
+#: person, and every utility surface in the task (and the tasks it starts)
+#: then routes to the person's entries instead of the server's. Unregistered,
+#: nothing changes. A surface the person's entries do not name resolves to
+#: None: the server's key is never used for that person.
+PersonRoutes = dict[str, RouteSpec]
+PersonHook = Callable[[str], Awaitable["PersonRoutes | str"]]
+_person_hook: PersonHook | None = None
+_person_routes: ContextVar[PersonRoutes | None] = ContextVar("mirobody_person_routes", default=None)
+
+
+def set_person_models(hook: PersonHook | None) -> None:
+    """Register the app's hook: user id -> `{surface: RouteSpec}` for a person
+    with their own model, or a sentence for the person saying why there is
+    none (not set up yet, settings unreadable). None unregisters."""
+    global _person_hook
+    _person_hook = hook
+
+
+async def use_person_models(user_id: str) -> str | None:
+    """Route this task's utility surfaces to `user_id`'s own models. Returns
+    None when they are in place (or no hook is registered), else the hook's
+    sentence; the surfaces then resolve to None rather than the server's."""
+    if _person_hook is None:
+        return None
+    try:
+        got = await _person_hook(str(user_id))
+    except Exception as e:
+        logger.error("person models unavailable: error_type=%s", type(e).__name__)
+        got = "Your model settings could not be read. Try again later."
+    if isinstance(got, dict) and got:
+        _person_routes.set(got)
+        return None
+    _person_routes.set({})
+    return got if isinstance(got, str) and got else "No model of your own is set up."
+
+
+def person_models_in_use() -> bool:
+    """Whether `use_person_models` has routed this task."""
+    return _person_routes.get() is not None
+
+
 def resolve_route(surface: str) -> RouteSpec | None:
     """The spec `surface` uses right now: the first candidate whose key is
     present and which the surface accepts (vision skips an entry that says
-    `supports_image: false`). None when there is none."""
+    `supports_image: false`). None when there is none. Inside
+    `use_person_models` it is the person's entry for the surface, or None."""
+    person = _person_routes.get()
+    if person is not None:
+        return person.get(surface)
     for candidate in route_candidates(surface):
         if isinstance(candidate, RouteSpec) and candidate.routable and _fits(surface, candidate):
             return candidate

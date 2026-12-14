@@ -137,12 +137,16 @@ def _baseline(points: Sequence[Point], today: date) -> float | None:
 
 def reference(
     sleep: Sequence[Point], resting_hr: Sequence[Point], logs: Sequence[WorkoutLog], today: date,
-    *, sick: bool = False, said_sleep: float | None = None,
+    *, sick: bool = False, said_sleep: float | None = None, ill: tuple[str, str] | None = None,
 ) -> Reference | None:  # fmt: skip
     """几个信号：昨晚睡眠（他说的优先，手环其次）、近 3 天静息心率比平时、训练负荷比。没有信号返回 None。"""
     if sick:
         return Reference(0, 0, ("正在生病",), rest=True)
-    strong: list[str] = []
+    # 病刚好（illness.today_mode，§401）：只写事实，按几成由区间给、管家定（§163）
+    back = {"rest": "发烧今天刚好", "ease": "病刚好、好了以后还没练过"}.get(ill[0], ill[1]) if ill is not None else ""
+    if ill is not None and ill[0] == "rest":
+        return Reference(0, 0, (back,), rest=True)
+    strong: list[str] = [back] if back else []
     mild: list[str] = []
     last = [(d, v) for d, v in sorted(sleep) if 0 <= (today - d).days <= 1]
     hours = said_sleep if said_sleep is not None else (last[-1][1] if last else None)

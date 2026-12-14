@@ -441,6 +441,15 @@ def equipment(items: Sequence[Any]) -> frozenset[Equipment] | None:
     return frozenset(found)
 
 
+def schedule_minutes(items: Sequence[Any]) -> int | None:
+    """他说过每次能练多少分钟（可练时间的字段，§150）：生效的里面最近的为准；没说过返回 None。"""
+    from ironm_agent.latest import current
+
+    rows = current([x for x in items if x.category == SCHEDULE and x.status == "active"])
+    got = [(x.created, m) for x in rows if isinstance(m := (getattr(x, "data", None) or {}).get("minutes"), int)]
+    return max(got, key=lambda t: t[0])[1] if got else None
+
+
 def gear_kg(items: Sequence[Any]) -> dict[str, float]:
     """他有的哑铃、壶铃、杠铃最重几公斤（§327）：表单填的、自己加的（"1kg哑铃"）、对话里说的。
     去健身房练的（只去或两边都去）不算：器械都有，不按家里的限；没说过返回空。后记的盖先记的。"""
