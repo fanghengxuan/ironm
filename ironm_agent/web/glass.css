@@ -1,0 +1,218 @@
+/* 和手机 App 同一个样子（spec §434）：漫画背景、深色玻璃、白字。放在 style.css 后面整体盖住；去掉这个文件就回到原来的样子。
+   红只给主按钮，警示用浅红字，选中用白底黑字。 */
+@font-face { font-family: IronNum; font-weight: 700; src: url(/iron/num-v1.ttf); unicode-range: U+0020-007E, U+2212; font-display: swap; }
+:root {
+  color-scheme: dark;
+  --bg: #0c0c0d; --surface: rgb(36 36 40 / 72%); --sunken: rgb(255 255 255 / 10%); --ink: #fff; --ink-2: #dedee2; --muted: #c2c2c8;
+  --line: rgb(255 255 255 / 14%); --line-hi: rgb(255 255 255 / 40%);
+  --accent: #fff; --accent-ink: #141416; --accent-text: #fff; --accent-soft: rgb(255 255 255 / 16%); --accent-glow: rgb(255 255 255 / 12%);
+  --fire: #e02a20; --fire-2: #d0211a; --amber: #dedee2; --rose: #ffb4aa; --heat: #ffb4aa; --heat-soft: rgb(255 110 95 / 20%);
+  --load-hot: #ff5145; --load-mid: rgb(240 60 50 / 72%); --load-low: rgb(240 60 50 / 42%); --load-ready: #dedee2; --load-none: rgb(255 255 255 / 24%);
+  --good: #fff; --good-soft: rgb(255 255 255 / 16%); --warn: #ffb4aa; --warn-soft: rgb(255 110 95 / 16%); --neutral-soft: rgb(255 255 255 / 12%);
+  --gold: #dedee2; --gold-2: #fff; --gold-soft: rgb(255 255 255 / 12%); --gold-line: rgb(255 255 255 / 24%); --violet: #9d9da6;
+  --wood: rgb(255 255 255 / 14%); --wood-dark: rgb(255 255 255 / 24%); --wood-light: rgb(255 255 255 / 10%); --plank: rgb(255 255 255 / 10%);
+  --hero: var(--surface); --hero-ink: #fff; --hero-muted: #c2c2c8; --hero-line: rgb(255 255 255 / 14%); --hero-accent: #fff;
+  --icon-bg: rgb(255 255 255 / 12%); --mus1: #ff5145; --mus2: #ffb4aa;
+  --metal: rgb(36 36 40 / 72%); --metal-ink: #fff; --metal-muted: #c2c2c8;
+  --shadow: none; --shadow-lg: 0 10px 40px rgb(0 0 0 / 50%); --radius: 28px; --radius-sm: 16px; --tabs-h: 76px;
+  --digits: IronNum, var(--font); --figs: IronNum, var(--font); --mono: IronNum, var(--font);
+  --red: #d0211a; --sheet: #232326; --dim: .36;
+  --edge: inset 0 0 0 1px rgb(255 255 255 / 13%), inset 0 1px 0 rgb(255 255 255 / 20%);
+}
+/* 背景：整张清楚，只压暗到白字认得清 */
+html { background: var(--bg); }
+body { background: none; color: var(--ink); }
+body::before { content: ""; position: fixed; inset: 0; z-index: -2; background: var(--wall, url(/iron/wall-manga-v1.webp)) 50% 0 / cover no-repeat; }
+body::after { content: ""; position: fixed; inset: 0; z-index: -1; pointer-events: none;
+  background: linear-gradient(rgb(8 8 9 / 45%), rgb(8 8 9 / 0) 22%, rgb(8 8 9 / 30%) 60%, rgb(8 8 9 / 55%)), rgb(8 8 9 / var(--dim)); }
+@media (min-width: 760px) { body::before { background-position: 50% 14%; } }
+.view > h1, .view > h2, .view > p, .page-h, .hb-head, .hb-sec, .section > h2, .sec-head, .me-group-h, .tl-back, .dz-head { text-shadow: 0 1px 6px rgb(0 0 0 / 85%); }
+
+/* 玻璃卡片 */
+.card.card, .tile, .move-card, .add, .add-mini, .he, .msg-coach { background: var(--surface); border: 0; border-radius: 24px; box-shadow: var(--edge); color: var(--ink); -webkit-backdrop-filter: blur(5px); backdrop-filter: blur(5px); }
+.card .card { -webkit-backdrop-filter: none; backdrop-filter: none; }
+
+/* 页头：没有标志条，字直接写在画上 */
+.bar.bar { background: linear-gradient(rgb(8 8 9 / 72%), rgb(8 8 9 / 0)); box-shadow: none; border: 0; border-radius: 0; color: #fff; }
+.bar.bar .bar-back { width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; color: #fff; background: rgb(44 44 48 / 78%); box-shadow: var(--edge); }
+.bar.bar .bar-back[hidden], .bar.bar .bar-bell[hidden], .bar.bar .bar-me[hidden] { display: none; }
+.bar.bar .bar-text { grid-column: 2; }
+.bar.bar .bar-right { grid-column: 3; }
+.bar.bar .bar-bell svg { color: #fff; }
+.bar.root .bar-title { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }  /* 五格首页不写页名，读屏仍念得到 */
+.bar.root .bar-hot { grid-column: 1 / 3; justify-self: start; }
+.view > .tl-back, .view > .page-head:has(> .link:only-child) { display: none; }  /* 返回在页头 */
+.bar.bar .bar-title { font-size: 17px; font-weight: 700; color: #fff; text-shadow: 0 1px 6px rgb(0 0 0 / 85%); }
+.bar.bar .bar-bell, .bar.bar .bar-me, .bar.bar .bar-hot { background: rgb(44 44 48 / 78%); box-shadow: var(--edge); color: #fff; border: 0; }
+
+/* 底栏：浮着的玻璃条，选中的垫一块亮的 */
+.tabs.tabs { background: none; border: 0; box-shadow: none; padding: 0 12px calc(10px + env(safe-area-inset-bottom, 0px)); -webkit-backdrop-filter: none; backdrop-filter: none; pointer-events: none; }
+.tabs.tabs .tabs-inner { pointer-events: auto; max-width: 520px; margin: 0 auto; padding: 5px; border-radius: 999px; background: rgb(44 44 48 / 88%); box-shadow: var(--edge), 0 10px 30px rgb(0 0 0 / 50%); -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); }
+.tabs.tabs a { min-height: 54px; justify-content: center; border-radius: 999px; color: #dedee2; }
+.tabs.tabs a::before { display: none; }
+.tabs.tabs a.on { background: rgb(255 255 255 / 20%); color: #fff; }
+.tabs.tabs a.on .ti, .tabs.tabs a .ti { color: inherit; background: none; box-shadow: none; }
+.tabs.tabs a:focus-visible { outline: 2px solid #fff; outline-offset: -3px; }
+
+/* 按钮：主按钮红，别的玻璃 */
+.btn.btn { border-radius: 999px; background: var(--red); color: #fff; box-shadow: inset 0 1px 0 rgb(255 255 255 / 34%), 0 8px 22px rgb(120 10 6 / 34%); letter-spacing: .02em; clip-path: none; }
+.btn.btn.ghost, .btn.btn.quiet { background: rgb(255 255 255 / 14%); color: #fff; box-shadow: var(--edge); }
+.btn.btn.danger { background: rgb(255 110 95 / 14%); color: var(--heat); box-shadow: var(--edge); }
+.btn.btn:focus-visible, .link:focus-visible, .card:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+
+/* 弹窗：不透明，底下的字不透出来 */
+.sheet-overlay.sheet-overlay { background: rgb(0 0 0 / 60%); }
+.sheet.sheet { --surface: rgb(255 255 255 / 9%); background: var(--sheet); border: 0; border-radius: 30px 30px 0 0; box-shadow: inset 0 1px 0 rgb(255 255 255 / 24%), 0 -20px 60px rgb(0 0 0 / 60%); color: #fff; }
+@media (min-width: 760px) { .sheet.sheet { border-radius: 30px; } }
+input, textarea, select { color: #fff; }
+::placeholder { color: #a9a9b1; opacity: 1; }
+select option { background: var(--sheet); color: #fff; }
+
+/* 白底上的字用黑字；红底上的字用白字 */
+.rec-days button.on, .rkf-mine.on, .rkf-chips button.on, .av-chip.on, .av-sn, .jx-steps li::before, .pk-seg button.on, .pk-round > span.pk-s3, .fw-n, .login .login-seg button.on { color: var(--accent-ink); }
+.av-chip.on i, .av-chip.on small { color: inherit; }
+.seg.seg a.on, .seg.seg button.on, .pill.pill.on, .st-chips .pill.on, .login .login-seg button.on, .rec-seg button.on { background: #fff; color: var(--accent-ink); box-shadow: none; border-color: transparent; }
+.pill.pill.on small, .pill.pill.on i, .seg.seg .on small { color: inherit; }
+.seg.seg, .rec-seg { background: rgb(44 44 48 / 78%); box-shadow: var(--edge); border: 0; }
+.rec-cal .cal-cell.lit.lv3, .fb-go { color: #fff; }
+.pv-week .pv-day, .pv-day .pv-bot b, .pv-day .pv-bot span { color: #fff; }
+.msg-user.msg-user { background: #fff; color: var(--accent-ink); }
+.msg-user.msg-user :is(time, small, .msg-time, .t) { color: #55555c; }
+.send.send, .lf-steps .step-btn:last-child { background: var(--red); color: #fff; }
+.composer.composer { background: none; border: 0; box-shadow: none; }
+
+/* 今天：先露背景，大字，七天，动作竖排，按钮停在底栏上面 */
+.hb { gap: 12px; }
+.hb-title.hb-title { margin: 72px 2px 0; font-size: 42px; line-height: 1.15; font-weight: 800; text-shadow: 0 2px 10px rgb(0 0 0 / 80%); }
+.hb-meta.hb-meta { display: block; margin: -4px 2px 0; font-size: 15px; color: #fff; text-shadow: 0 1px 6px rgb(0 0 0 / 85%); }
+.hb .quest-wx { margin: -6px 2px 0; text-shadow: 0 1px 6px rgb(0 0 0 / 85%); }
+.hb > .btn { align-self: stretch; }
+.card.wk7 { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 2px; padding: 5px; flex-direction: row; }
+.wk7 button { display: grid; justify-items: center; align-content: center; gap: 2px; min-height: 66px; padding: 4px 0; border: 0; border-radius: 18px; background: none; color: #fff; font: inherit; cursor: pointer; }
+.wk7 b { font-size: 18px; line-height: 1.1; }
+.wk7 small { font-size: 12px; color: var(--muted); }
+.wk7 .on { background: #fff; color: var(--accent-ink); }
+.wk7 .on small { color: #3c3c42; }
+.hb-sec.hb-sec { margin: 8px 2px -2px; align-items: center; }
+.card.hb-list { gap: 0; padding: 4px 14px; }
+.hb-list .hb-move { width: 100%; display: flex; flex-direction: row; align-items: center; gap: 12px; padding: 11px 0; border: 0; border-radius: 0; background: none; box-shadow: none; color: #fff; font: inherit; text-align: left; text-decoration: none; }
+.hb-list .hb-move + .hb-move { border-top: 1px solid var(--line); }
+button.hb-move { cursor: pointer; }
+.hb-list .hb-im { flex: none; width: 52px; height: 52px; margin: 0; border-radius: 14px; background: #fff; }
+.hb-list .hb-im.ic { background: var(--sunken); color: #fff; }
+.hb-list .hb-tx { flex: 1; min-width: 0; display: grid; gap: 2px; }
+.hb-list b { font-size: 16px; } .hb-list small { font-size: 13px; color: var(--muted); }
+.hb-list .kg-tag.kg-tag { flex: none; font-size: 16px; font-weight: 700; color: #fff; }
+.hb-list > .hb-move > svg { color: var(--muted); }
+.dock { position: sticky; bottom: calc(var(--tabs-h) + 8px + env(safe-area-inset-bottom, 0px)); z-index: 4; display: grid; grid-template-columns: 1.5fr 1fr; gap: 10px; margin-top: 4px; }
+.dock .btn.ghost, .dock .btn.btn.ghost { background: rgb(64 64 70 / 94%); }
+.home-duo .he { border-radius: 24px; }
+
+/* 饮食：先写还能吃多少，直接写在画上 */
+.dz-bal.dz-bal { background: none; box-shadow: none; padding: 48px 2px 0; text-shadow: 0 1px 6px rgb(0 0 0 / 80%); }
+.dz-bal .label, .dz-bal .dz-of { color: #fff; font-size: 15px; }
+.dz-bal .dz-big { font-size: 92px; line-height: 1; font-weight: 700; letter-spacing: -.01em; }
+.dz-bal .dz-big small { font-size: 20px; }
+.dz-bal .dz-macs { padding: 14px 16px; border-radius: 24px; background: var(--surface); box-shadow: var(--edge); text-shadow: none; margin-top: 14px; }
+
+/* 记录：先写练了几次 */
+.rec-hero.rec-hero { background: none; box-shadow: none; padding: 34px 2px 0; -webkit-backdrop-filter: none; backdrop-filter: none; }
+.rec-hero.rec-hero > h2 { font-size: 40px; line-height: 1.15; text-shadow: 0 2px 10px rgb(0 0 0 / 80%); }
+.rec-hero.rec-hero > .sub { font-size: 15px; color: #fff; text-shadow: 0 1px 6px rgb(0 0 0 / 85%); }
+.rec-hero .rec-nums > div { background: var(--surface); box-shadow: var(--edge); }
+.rec-hero .rec-parts { padding: 6px 14px; border-radius: 24px; background: var(--surface); box-shadow: var(--edge); }
+.rec-hero .rec-figrow { background: var(--surface); box-shadow: var(--edge); }
+
+/* 图鉴首页：五张图 */
+.doors { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 64px; }
+.door { position: relative; display: flex; flex-direction: column; justify-content: flex-end; min-height: 128px; padding: 14px 16px; border-radius: 24px; background: #232326 50% 30% / cover no-repeat; color: #fff; text-decoration: none; overflow: hidden; box-shadow: var(--edge); text-shadow: 0 1px 6px rgb(0 0 0 / 70%); }
+.door::after { content: ""; position: absolute; inset: 0; background: linear-gradient(rgb(0 0 0 / 0) 40%, rgb(0 0 0 / 62%)); }
+.door b, .door small { position: relative; z-index: 1; } .door b { font-size: 24px; line-height: 1.2; } .door small { font-size: 13px; }
+.door.d-moves { grid-column: 1 / 3; min-height: 168px; } .door.d-moves b { font-size: 30px; }
+.door.d-machines { color: #141416; text-shadow: none; background-position: 100% 50%; } .door.d-machines::after { display: none; }
+.door:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+
+/* 换背景 */
+.walls { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.walls button { display: grid; gap: 6px; justify-items: center; padding: 0; border: 0; background: none; color: #fff; font: inherit; font-size: 13px; cursor: pointer; }
+.walls img { width: 100%; aspect-ratio: 270 / 367; object-fit: cover; border-radius: 16px; display: block; }
+.walls [aria-pressed="true"] img { outline: 3px solid #fff; outline-offset: -3px; }
+
+/* 字直接落在画上的地方都带淡影；卡片、按钮、白底里的不带 */
+.view { text-shadow: 0 1px 5px rgb(0 0 0 / 85%); }
+.card, .tile, .he, .btn, .seg, .rec-seg, .pill, .msg-user, .hb-im, .av-chip, .sheet, .vt-ic, button.on, .kg-tag, .dz-btn, .pv-now, .pv-done, .av-now, .av-free-go, .chip, .tag { text-shadow: none; }
+.num:not(small) , .dz-big, .rec-nums b, .me-stats b, .he-num b, .wk7 b, .rec-part .n, .cal-cell { font-family: var(--digits); }
+.dz-bal .dz-big { white-space: nowrap; } .dz-bal .dz-of { flex: none; }
+.icon-btn, .icon-btn.icon-btn { background: rgb(255 255 255 / 14%); color: #fff; }
+.dock.one { grid-template-columns: 1fr; }
+/* 多少用白色深浅，红留给主按钮和肌肉图 */
+.trk i.h0 { background: rgb(255 255 255 / 45%); } .trk i.h1 { background: rgb(255 255 255 / 62%); } .trk i.h2 { background: rgb(255 255 255 / 80%); } .trk i.h3 { background: #fff; }
+.rec-cal .cal-cell.lit.lv1 { background: #8d8d95; color: #141416; } .rec-cal .cal-cell.lit.lv2 { background: #bdbdc3; color: #141416; } .rec-cal .cal-cell.lit.lv3 { background: #e6e6ea; color: #141416; }
+.rec-cal .cal-cell.lit small { color: inherit; }
+.rk-bar > .icon-btn:first-child { display: none; }  /* 返回在页头 */
+.dz-btn { white-space: nowrap; flex: none; }
+.vt-card, .vt-hero, .vt-box { background: var(--surface); }
+.jx-gh .jx-dot { position: static; width: 10px; height: 10px; margin: 0; border: 0; }
+.medal svg, .medal-cell svg { filter: grayscale(1) contrast(1.1); }
+.door.d-machines { background-color: #fff; background-size: auto 104%; background-position: calc(100% + 18px) 50%; }
+@media (max-width: 420px) { .door.d-machines { background-position: calc(100% + 44px) 50%; } }
+
+.btn.btn { flex-direction: row; }
+.vt-feature { background: var(--surface); border-color: transparent; box-shadow: var(--edge); text-shadow: none; }
+.credit { background: rgb(20 20 22 / 70%); color: #fff; }
+/* 打分五档：只有第一档用红 */
+.t-hang { background: var(--fire-2); color: #fff; } .t-top { background: #fff; color: #141416; }
+.rb-vbtn.rb-vbtn { text-shadow: none; }
+.rank-dot, .rkf-dist i { background: #fff; }
+.t-elite { background: #c9c9cf; color: #141416; } .t-npc { background: #8d8d95; color: #141416; } .t-la { background: #4a4a50; color: #fff; }
+.tl-item::before, .tl-item.rest::before { border-color: #232326; background: #fff; } .tl-item.rest::before { background: #8d8d95; }
+
+/* 登录：上面露画，下面一块玻璃 */
+.lg.lg { background: none; padding: 0 8px 8px; justify-content: flex-end; }
+.lg .lg-hero { background: none; align-items: flex-start; text-align: left; padding: 24dvh 16px 18px; color: #fff; }
+.lg .lg-name img { display: block; height: 36px; width: auto; }
+.lg .lg-say { color: #fff; }
+.lg .lg-sheet { flex: none; margin: 0; border-radius: 30px; background: rgb(24 24 27 / 86%); box-shadow: var(--edge); text-shadow: none; }
+.lg .lg-in { background: rgb(255 255 255 / 10%); }
+.lg .lg-seg button.on { background: #fff; color: var(--accent-ink); box-shadow: none; }
+.lg .lg-hello { background: none; padding: 4px 0; }
+.lg .lg-go { border-radius: 999px; } .lg .lg-alt { border-radius: 999px; }
+/* 训练页 */
+.step-btn, .lf-steps .step-btn { background: rgb(255 255 255 / 14%); color: #fff; } .lf-steps .step-btn:last-child { background: var(--red); }
+.thin-bar.thin-bar { background: rgb(255 255 255 / 16%); }
+/* 协议页：长文放在一块玻璃上 */
+.legal { padding: 18px; border-radius: 24px; background: rgb(24 24 27 / 88%); box-shadow: var(--edge); text-shadow: none; }
+.tabs.tabs .tabs-inner { height: auto; }
+.view { --muted: #ececf0; }  /* 直接落在画上的小字再亮一点 */
+.card, .tile, .he, .dz-macs, .lg-sheet, .legal, .vt-feature, .rec-parts, .rec-figrow, .rec-nums > div { --muted: #c2c2c8; }
+/* 横排的小标签压在画上，底再实一点 */
+.pill, .av-chip { background: rgb(44 44 48 / 90%); box-shadow: var(--edge); border-color: transparent; color: #fff; }
+.pill.on .sw-n, .pill .on .sw-n, .on > .sw-n, .sw-n { opacity: 1; color: inherit; }
+.msg-user.msg-user .msg-time { color: #55555c; opacity: 1; }
+.pv-day img { filter: brightness(.82); }
+.doors .door { text-shadow: 0 1px 8px rgb(0 0 0 / 90%); } .doors .door.d-machines { text-shadow: none; }
+.rec-days button:not(.on), .rec-days button:not(.on) * { color: #fff; }
+.pv-day:not(.today) .pv-done { font-size: 0; padding: 3px; }  /* 窄卡上只留勾，字放不下 */
+
+/* 安全提醒、警示：深红底、亮字，一眼看得见 */
+.rep-alert { background: #4a1714; box-shadow: inset 0 0 0 1px rgb(255 150 135 / 55%); color: #fff; text-shadow: none; }
+.rep-alert summary, .rep-alert p { color: #fff; } .rep-alert .i, .rep-alert summary .i { color: var(--heat); }
+.tv-coach.err, .today-coach.err { background: #4a1714; }
+.today-coach { background: var(--surface); text-shadow: none; }
+/* 原来写死的深色字、浅色底 */
+.mr-sets.t-high, .sheet-big .v.t-high, .mr-sets.t-mid, .sheet-big .v.t-mid { color: var(--heat); }
+.cover-mark, .tv-coach .i, .me-ic, .live-rest .lr-head b, .rk-chip b.hi, .rk-no.r1, .bar-hot b.num { color: #fff; }
+.bar-hot .bh-fl { color: var(--heat); }
+.swipe-del, .cheer-burst { color: #fff; background: var(--red); }
+.cheer { background: radial-gradient(circle at 50% 45%, rgb(224 42 32 / 34%), rgb(12 12 13 / 95%) 62%); color: #fff; }
+.lr-bar, .energy, .week-dots i { background: rgb(255 255 255 / 16%); }
+.timeline::before { background: rgb(255 255 255 / 24%); }
+.msg-row > .mech, .chat-bar .mech { background: #232326; }
+.vt-bars i.none { background: rgb(255 255 255 / 18%); }
+.vt-bars i, .vt-bars i.now { background: #c9c9cf; }
+.live-fx { --accent: #e02a20; }  /* 训练气氛的灯带照旧是红的，和 App 一样 */
+.live-rest { background: var(--surface); border-radius: 24px; box-shadow: var(--edge); text-shadow: none; }
+.live-rest .lr-bar i, .live-rest .lr-bar span, .live-rest .lr-dot { background: #fff; }
+.flash { background: #2c2c30; color: #fff; box-shadow: var(--edge), 0 10px 30px rgb(0 0 0 / 50%); }
+.lr-bar b, .lr-head i { background: #fff; }
+.live-cheer { background: #2c2c30; color: #fff; box-shadow: var(--edge), 0 10px 30px rgb(0 0 0 / 50%); }  /* 盖在进度条上，底要实 */

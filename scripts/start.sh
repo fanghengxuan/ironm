@@ -73,7 +73,7 @@ fi
 say "Python 环境"
 uv sync --frozen
 
-# ---- 3. .env：数据库密码和两把密钥，第一次随机生成，已有的不动 ----
+# ---- 3. .env：数据库密码和三把密钥，第一次随机生成，已有的不动 ----
 if [ ! -f .env ]; then
   say "生成 .env（数据库密码和密钥，只在这台电脑上）"
   umask 077
@@ -88,6 +88,7 @@ if [ ! -f .env ]; then
   umask 022
   echo "已写好 .env（只有你能读）"
 fi
+.venv/bin/python -m ironm_agent.content_key .env   # 数据库内容的加密密钥（§425）：没有就补，已有的不动
 
 # ---- 4. 数据库（PostgreSQL 18 + pgvector，装在 .pg/）----
 if [ ! -x .pg/env/bin/pg_ctl ]; then

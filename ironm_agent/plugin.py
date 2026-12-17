@@ -143,6 +143,7 @@ from ironm_agent.plan_ops import (
     parse_ops,
     scope_hint,
 )
+from ironm_agent.posture import posture_note
 from ironm_agent.progression import target_lines
 from ironm_agent.protools.plan_check import check_plan, same_training
 from ironm_agent.protools.registry import ToolContext
@@ -730,6 +731,7 @@ class IronMAgent:
         )
         self._meals: Any = None
         self._form_checks: Any = None  # 动作视频分析（§336 需求 10）；测试时换成内存版
+        self._posture: Any = None  # 体态评估（§421）；测试时换成内存版
         self._diet: Any = None
         self._body: Any = None  # 身体情况（§265）；None 用数据库里的，测试里换成内存版
         self._reports: Any = None  # 读体检报告的方式（§265）；None 读 mirobody 存的文件原文
@@ -1287,6 +1289,13 @@ class IronMAgent:
         enough = sum(1 for t in full.values() if protein and t.protein_g >= protein * 0.9)
         tail = f"，蛋白质到目标（约 {round(protein)} 克）的有 {enough} 天" if protein else ""
         return f"饮食：最近 7 天记全了 {len(full)} 天，平均每天约 {round(kcal)} 千卡{tail}（没记全的日子不算）"
+
+    def _posture_store(self) -> Any:
+        if self._posture is None:
+            from ironm_agent.posture import default_posture
+
+            self._posture = default_posture()
+        return self._posture
 
     def _form_store(self) -> Any:
         if self._form_checks is None:
@@ -2292,6 +2301,7 @@ class IronMAgent:
             PREVIEWED_NOTE if previewed_now else "",
             cards_note(pending, datetime.now(UTC)),
             files.note_for_experts(report_ids), video_note(text),  # 训练视频分析（§224）
+            posture_note(text),  # 体态评估交给 IronM 点评（§421 需求 9）
             special_rules(special_flags(snapshot.profile, case.risks, snapshot.today)),
             f"他问的里面有你不能做的（诊断、开药改药、治疗方案、替他叫急救）。开头用一句自己的话说明这部分不能做、"
             f"该找谁，意思是：{refused} 再说能帮他做的部分。" if refused else "",
@@ -3699,6 +3709,10 @@ class IronMAgent:
             run_note["form_check"] = True
         if form := lines_text(await recent_lines(self._form_store(), user_id, snapshot.today)):
             insight_lines.append((form, form))
+        from ironm_agent.posture import latest_line
+
+        if posture := await latest_line(self._posture_store(), user_id):  # 最近一次体态结果（§348 需求 8）
+            insight_lines.append((posture, posture))
         if intake := await self._intake_line(user_id, snapshot):  # 最近 7 天吃得怎样（§336 需求 11）
             insight_lines.append((intake, intake))
         if run is not None:

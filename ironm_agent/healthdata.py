@@ -32,6 +32,9 @@ FAMILIES: dict[str, tuple[str, ...]] = {
     "exercise_min": ("exerciseMinutes",),
     "vo2max": ("vo2Maxs",),
 }
+# 手动记的、报告里的叫"收缩压""静息心率"，和上面的设备名对不上；底座给它们的标准编码（LOINC）是同一个，按编码也查一遍（§424）
+CODES = {"resting_hr": "40443-4", "systolic": "8480-6", "diastolic": "8462-4"}
+BY_CODE = "记录里的（手动记的或报告里的）"  # 只有按编码才查到时的来源说法
 # 体脂率：有的来源记成小数（0.185），有的记成百分数（18.5），统一成百分数
 # 手动记的"体脂率"会统一到标准编码（LOINC 41982-0），目录里叫 Percentage of body fat Measured
 BODY_FAT = ("bodyFatPercentages", "Percentage of body fat Measured")
@@ -229,6 +232,8 @@ async def read_all(
     start = today - timedelta(days=WINDOW_DAYS)
     catalog = await _catalog(svc, who)
     names = {k: candidates(catalog, known) for k, known in FAMILIES.items()}
+    for k, code in CODES.items():
+        names[k] = (*names[k], code)
     keys = [(k, n) for k, ns in names.items() for n in ns]
     results = await asyncio.gather(
         *(_series(svc, who, n, start, today) for _, n in keys), return_exceptions=True
@@ -242,7 +247,10 @@ async def read_all(
             failures[key] = failures.get(key, 0) + 1
         else:
             found[key].append(result)
-            named[key].append((name, result))
+            if name != CODES.get(key):
+                named[key].append((name, result))
+            elif all(result != s for _, s in named[key]):  # 编码排在最后：设备名已经查到同一份的不重复写来源
+                named[key].append((BY_CODE, result))
     for key, indicator in RAW_DAILY.items():
         try:
             pts = await raw(user_id, indicator, start, today)

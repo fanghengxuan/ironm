@@ -1086,3 +1086,8 @@ router.include_router(_pose)
 from ironm_agent.web_options import router as _options  # noqa: E402
 
 router.include_router(_options)
+
+# 体态评估（spec [2026-10-23] §421）
+from ironm_agent.web_posture import router as _posture  # noqa: E402
+
+router.include_router(_posture)

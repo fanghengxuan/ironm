@@ -36,10 +36,10 @@ Open source · Use it online or run it yourself · Uses your own LLM
   <img src="docs/readme/chat-answer-en.gif" height="460" alt="Answers from your data: asked “I only slept 5 hours last night, should I still train?”, it compares sleep and resting heart rate with your usual and says train at about 70% (IronM web app in Chinese; a real answer from the simulation test with simulated data)" />
 </p>
 
-<img src="docs/readme/home.png" width="190" alt="Home: today's AI workout, the muscles it hits, and the weight for each exercise" />
-<img src="docs/readme/plan.png" width="190" alt="AI workout planner: the week as photo cards, this time's weight for each exercise, swap any of them" />
-<img src="docs/readme/live.png" width="190" alt="Workout logger: a red glow around the screen during a set, camera form check, tap a number to fill it in" />
-<img src="docs/readme/exercise.png" width="190" alt="Exercise detail: IronM's own drawings, three frames to follow step by step" />
+<img src="docs/readme/app-home.webp" width="190" alt="Today: what to train, how many sets, how heavy" />
+<img src="docs/readme/app-chat.webp" width="190" alt="Chat: asked how to train legs next week with only dumbbells, it adapts the plan and minds the knee" />
+<img src="docs/readme/app-eat.webp" width="190" alt="Food: calories left today, macros, meals logged" />
+<img src="docs/readme/app-record.webp" width="190" alt="Records: sessions this week, calendar, weight and sleep" />
 
 </div>
 
@@ -160,11 +160,12 @@ Real conversations from a two-week simulation test. The model is DeepSeek and th
 
 <br/>
 
-Five tabs at the bottom: Home, IronM, Library, Records, Me. The mobile app in progress uses the same layout.
+The web version and the Android app look the same, with five tabs at the bottom: Today, Food, IronM, Records, Library. Me is at the top right of Today.
 
 | Page | What's there |
 |---|---|
-| 🏠 Home | What to train today (with the weather), a body map lighting up the muscles today's workout hits, exercises with images in a swipeable row; whether it was adjusted, start a workout, quick check-in; today's food and body data side by side; a card for each day this week; leaderboard trends in the top bar |
+| 🏋️ Today | Today's session (with the weather), the seven days of this week, each exercise with its picture and weight; start training or just check in; how much you can still eat and your body data; anything to watch out for comes first |
+| 🍚 Food | How much you can still eat today, with protein, carbs and fat; log a meal by photo or by hand; meal plan |
 | 🐧 IronM | Chat by typing or voice; preview cards for plan changes, meals and goal changes; weekly report; send photos and workout videos |
 | 🔔 Messages | IronM explains what it changed and why, message by message; suggestions waiting for you at the bottom, answered with "OK" or "Not now"; open one to see why; search by keyword or date |
 | 📖 Library | Exercises by body part; equipment by what it trains, or recognised from a photo; foods, recipes and chain menus each with a protein/carbs/fat bar; training plans showing how many sessions a week and the order they rotate (train along with creators at the top); diet plans with a day's four meals; your own entries at the bottom of each page |
@@ -183,16 +184,23 @@ Five tabs at the bottom: Home, IronM, Library, Records, Me. The mobile app in pr
   <sub>IronM's own exercise drawings: 220 of the 221 exercises have an animation and three step frames</sub>
 </p>
 
+<p align="center">
+  <img src="docs/readme/app-set.gif" height="460" alt="Doing a set: tap start, the screen glows red during the set, and the rest timer starts by itself" />
+  <img src="docs/readme/app-wallpaper.gif" height="460" alt="Wallpapers: nine built in, or use your own photo" />
+</p>
+
 <table>
 <tr>
-<td align="center"><img src="docs/readme/home.png" width="200" alt="Home: today's AI workout, the muscles it hits, and the weight for each exercise" /><br/><sub><b>Home</b><br/>Today's workout, the muscles it hits, the weight to use</sub></td>
-<td align="center"><img src="docs/readme/plan.png" width="200" alt="AI workout planner: the week as photo cards, this time's weight for each exercise, swap any of them" /><br/><sub><b>Training plan</b><br/>This time's weight for every exercise, swap any of them</sub></td>
-<td align="center"><img src="docs/readme/live.png" width="200" alt="Workout logger: a red glow around the screen during a set, camera form check, tap a number to fill it in" /><br/><sub><b>Workout logger</b><br/>A red glow during each set, tap a number to fill it in</sub></td>
-<td align="center"><img src="docs/readme/exercise.png" width="200" alt="Exercise detail: IronM's own drawings, three frames to follow step by step" /><br/><sub><b>Exercise detail</b><br/>IronM's own drawings, follow them step by step</sub></td>
+<td align="center"><img src="docs/readme/app-home.webp" width="200" alt="Today: what to train, how many sets, how heavy" /><br/><sub><b>Today</b><br/>Today's workout and the weight to use</sub></td>
+<td align="center"><img src="docs/readme/app-live.webp" width="200" alt="Workout logger: weight and reps as two big numbers, hold and drag to change them, red glow during a set" /><br/><sub><b>During a set</b><br/>One set at a time, red glow around the screen</sub></td>
+<td align="center"><img src="docs/readme/app-plan.webp" width="200" alt="Week plan: what to train on which day" /><br/><sub><b>Week plan</b><br/>See the whole week, swap the plan</sub></td>
+<td align="center"><img src="docs/readme/app-exercise.webp" width="200" alt="Exercise detail: drawings made for IronM and key cues" /><br/><sub><b>How to do it</b><br/>IronM's own drawings</sub></td>
 </tr>
 <tr>
-<td align="center"><img src="docs/readme/atlas.png" width="200" alt="Library: find exercises by body part, or start a free workout here" /><br/><sub><b>Library</b><br/>Find exercises by body part, or train freely</sub></td>
-<td align="center"><img src="docs/readme/record.png" width="200" alt="Records: how many times you trained this month, and how much each body part progressed" /><br/><sub><b>Records</b><br/>This month's training, progress by body part</sub></td>
+<td align="center"><img src="docs/readme/app-foods.webp" width="200" alt="Recipes with photos, calories and protein" /><br/><sub><b>Recipes</b><br/>By goal or by meal</sub></td>
+<td align="center"><img src="docs/readme/app-muscle.webp" width="200" alt="Muscle map: body parts trained this week in red" /><br/><sub><b>Muscle map</b><br/>What you trained lights up</sub></td>
+<td align="center"><img src="docs/readme/app-atlas.webp" width="200" alt="Library: exercises, plans, food, equipment, rankings" /><br/><sub><b>Library</b><br/>Exercises, food, plans, equipment</sub></td>
+<td align="center"><img src="docs/readme/app-medals.webp" width="200" alt="Badges: almost there and earned" /><br/><sub><b>Badges</b><br/>Only for what you did</sub></td>
 </tr>
 </table>
 
@@ -206,6 +214,14 @@ Five tabs at the bottom: Home, IronM, Library, Records, Me. The mobile app in pr
 4. Tell it: "I want to start training, three times a week, at the gym."
 
 This is a test deployment: it gets updated often and may have rough edges. Keep your own notes of anything you can't afford to lose. On a phone, use "Add to Home Screen" to open it like an app.
+
+### 📱 Android app
+
+1. Download the APK from the [releases page](https://github.com/thetahealth/ironm/releases/latest) (Android 7 or later)
+2. Allow "unknown sources" if your phone asks; if you have an older version, install over it
+3. Sign in with your email; your account and data are the same as on the website
+
+There is no iOS app yet; use the web version.
 
 ### 🖥️ Run it yourself (optional)
 
@@ -247,7 +263,7 @@ The backend is Python 3.13 + FastAPI + PostgreSQL (pgvector), running as a plugi
 
 **💰 Does it cost anything?** IronM is free. Model costs go through your own account; with DeepSeek, a question costs about one fen (well under one US cent), and turning a creator's video into plans costs a few fen. Speech and video transcription run on a self-hosted model on the server, and the camera form check and workout video analysis run on your own phone, so they cost nothing.
 
-**📱 Can I use it on my phone?** Yes: open <https://ironm.mirobody.ai> in your phone's browser; the pages are designed for phone screens. A native app is in progress (the code is in `app/`; it hasn't been released yet).
+**📱 Can I use it on my phone?** Yes: open <https://ironm.mirobody.ai> in your phone's browser; the pages are designed for phone screens. On Android you can also install the app from the [releases page](https://github.com/thetahealth/ironm/releases/latest); it isn't in app stores yet, and there is no iOS version.
 
 **🔒 Where is my data?** On the online version, it's stored in the test server's database, with sensitive content encrypted. If you run it yourself, it stays in a database on your own computer. Either way, only your questions and the photos you take are sent to the model provider you configured, and the weather lookup only sends coordinates rounded to about 1 km. Voice and videos are transcribed on the server and deleted right after; a video's text is only used to make the plans and is deleted once you choose (after 7 days at most).
 

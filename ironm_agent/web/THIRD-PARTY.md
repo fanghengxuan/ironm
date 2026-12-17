@@ -84,3 +84,7 @@ SOFTWARE.
 ## 动作识别（MediaPipe 姿态识别）
 
 训练中"摄像头看动作"用 Google 的 MediaPipe 姿态识别（https://github.com/google-ai-edge/mediapipe）：识别程序和引擎来自 npm 包 `@mediapipe/tasks-vision` 1.2.2，模型是 `pose_landmarker_lite`（第 1 版）。都按 Apache License 2.0 发布（https://www.apache.org/licenses/LICENSE-2.0），按原样使用、没有改动。文件由 `scripts/fetch_pose_model.py` 下载到服务器的数据目录，不放进仓库；识别在用户自己的设备上进行，画面不上传。
+
+## 数字字体
+
+页面上的大数字用 **Barlow Condensed**（作者 The Barlow Project Authors，https://github.com/jpt/barlow ），按 SIL Open Font License 1.1 使用（https://openfontlicense.org ），按原样使用、没有改动，文件是 `num-v1.ttf`。

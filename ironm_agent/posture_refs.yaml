@@ -1,0 +1,133 @@
+# 体态评分的参考值（spec [2026-10-23] §421 需求 2）。用户 12-15 定："定我们自己的参考值没事"。
+# center 是理想值（100 分）；两条线：t1 常见范围上限（80 分）、t2 值得留意上限（60 分），都是离 center 的距离（需求 16）；
+# sem 是这一项的测量误差。
+# 规则：t2 − t1 不小于两倍 sem；双向的项 t1 也不小于两倍 sem（档宽窄于误差就分不出档）。
+# sides：both 两个方向都算偏，plus 只有往正方向偏才算。分男女的写 male / female，不分的写 any。
+# source_kind 只用四种：文献、人群数据、借用外部人群（BodyM，不是中国人群和健身人群）、IronM 自定。
+# 出处细节见 IronM 工作区 docs/reports/体态评分算法与开源实现.md、docs/IronM_体态评估数据底座_v0.2.md。
+version: posture-refs-3
+items:
+  P01:
+    name: 头前伸
+    view: side
+    unit: "°"
+    sides: plus
+    sem: 1.5
+    source_kind: IronM 自定
+    source: 按"耳朵在肩膀正上方"的站姿标准，10° 约偏前 4 厘米、15° 约 6 厘米；年轻人平均约 14°（Roggio 2024），多数人会被标出来
+    any: {center: 0, t1: 10, t2: 15}
+    why:
+      plus: 久坐看屏幕的人常见，上背和颈后力量弱也会这样。
+  P02:
+    name: 头侧倾
+    view: front
+    unit: "°"
+    sides: both
+    sem: 2.5
+    source_kind: IronM 自定
+    source: 人群约 2.0±1.5°（Roggio 2024）；照片量这一项误差大，按两倍误差放宽
+    any: {center: 0, t1: 5, t2: 10}
+    why:
+      any: 拍照时的习惯动作也会这样，可以再拍一次确认。
+  P03:
+    name: 高低肩
+    view: front
+    unit: "°"
+    sides: both
+    sem: 2.0
+    source_kind: IronM 自定
+    source: 人群约 1.2±0.8°（Roggio 2024）；按测量误差约 2° 放宽
+    any: {center: 0, t1: 4, t2: 8}
+    why:
+      any: 多数人两肩不完全一样高，单侧发力多的更明显。
+  P04:
+    name: 圆肩
+    view: side
+    unit: ""
+    sides: plus
+    sem: 0.04
+    source_kind: IronM 自定
+    source: 没有可借的研究；理想值取胸背厚度正中，常见范围按开发素材定（IronM 动作图的侧面站姿量出 0.69–0.70，取 0.69 加 0.05），上线后用用户数据重定
+    any: {center: 0.5, t1: 0.24, t2: 0.34}
+    why:
+      plus: 久坐含胸的人常见，上背和肩后侧力量弱也会这样。
+  P05:
+    name: 驼背
+    view: side
+    unit: ""
+    sides: plus
+    sem: 1.36
+    source_kind: 借用外部人群
+    source: BodyM 侧面剪影，理想值取第 16 百分位，常见范围到约第 84 百分位；值得留意线再加两倍误差
+    male: {center: 12.7, t1: 4.6, t2: 7.4}
+    female: {center: 12.1, t1: 4.9, t2: 7.7}
+    why:
+      plus: 久坐低头的人常见；背部肌肉厚也会让读数偏大。
+  P06:
+    name: 躯干侧倾
+    view: front
+    unit: "°"
+    sides: both
+    sem: 1.5
+    source_kind: IronM 自定
+    source: 人群约 1.1±0.5°（Roggio 2024）；按测量误差约 1.5° 放宽
+    any: {center: 0, t1: 3, t2: 6}
+    why:
+      any: 常和站着时重心偏一侧有关，两脚平均用力再拍试试。
+  P07:
+    name: 骨盆侧倾
+    view: front
+    unit: "°"
+    sides: both
+    sem: 1.5
+    source_kind: IronM 自定
+    source: 人群约 1.4±0.9°（Roggio 2024）；按测量误差放宽
+    any: {center: 0, t1: 3, t2: 6}
+    why:
+      any: 站着时重心放在一条腿上，骨盆就会一侧高。
+  P08:
+    name: 骨盆侧移
+    view: front
+    unit: "%"
+    sides: both
+    sem: 2.5
+    source_kind: IronM 自定
+    source: 没有研究，按经验定（按髋宽算的百分比）；12-15 公开照片试跑，站法正常的也常超 5%，放宽一倍
+    any: {center: 0, t1: 10, t2: 20}
+    why:
+      any: 重心偏向一条腿时常见，两腿平均用力再拍一次。
+  P09:
+    name: 腰臀曲线
+    view: side
+    unit: ""
+    sides: both
+    sem: 1.77
+    source_kind: 借用外部人群
+    source: 中位数取自 BodyM 侧面剪影（男 10.6、女 12.5）；档宽按两倍误差
+    male: {center: 10.6, t1: 3.6, t2: 7.2}
+    female: {center: 12.5, t1: 3.6, t2: 7.2}
+    why:
+      plus: 可能是骨盆前倾，也可能是臀部肌肉和脂肪的影响，照片分不清。
+      minus: 腰后比多数人平，照片分不清是骨盆还是体型的影响。
+  P10:
+    name: X/O 型腿
+    view: front
+    unit: "°"
+    sides: both
+    sem: 1.5
+    source_kind: IronM 自定
+    source: 人群约 2.4±1.0°（Roggio 2024）；照片对 X 光的误差约 ±4°
+    any: {center: 0, t1: 3, t2: 6}
+    why:
+      any: 腿型主要由骨骼决定，练的是蹲起时膝盖对着脚尖。
+  P11:
+    name: 膝超伸
+    view: side
+    unit: "°"
+    sides: plus
+    sem: 2.5
+    source_kind: 文献
+    source: 文献里 5° 和 10° 两种说法都有
+    any: {center: 0, t1: 5, t2: 10}
+    why:
+      plus: 习惯站着锁住膝盖的人常见，关节松的人也更多见。

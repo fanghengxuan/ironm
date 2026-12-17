@@ -46,6 +46,7 @@ const ICONS = {
   user: [P("M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"), ["circle", { cx: "12", cy: "7", r: "4" }]],
   trophy: [P("M6 9H4.5a2.5 2.5 0 0 1 0-5H6"), P("M18 9h1.5a2.5 2.5 0 0 0 0-5H18"), P("M4 22h16"), P("M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"), P("M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"), P("M18 2H6v7a6 6 0 0 0 12 0V2Z")],
   back: [P("m15 18-6-6 6-6")],
+  image: [["rect", { width: "18", height: "18", x: "3", y: "3", rx: "2" }], ["circle", { cx: "9", cy: "9", r: "2" }], P("m21 15-3.1-3.1a2 2 0 0 0-2.8 0L6 21")],
   plus: [P("M5 12h14"), P("M12 5v14")],
   history: [P("M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"), P("M3 3v5h5"), P("M12 7v5l4 2")],
   send: [P("m5 12 7-7 7 7"), P("M12 19V5")],
@@ -388,11 +389,9 @@ function homeSeg(cur) {
 }
 async function homePage(view, sub) {
   if (sub === "eat") {
-    view.append(h("a", { class: "link tl-back", href: "#home" }, icon("back", "xs"), "首页"), h("h2", { class: "page-h" }, "饮食账单"));
-    return food(view);
+    return food(view);  // 底栏"饮食"（§434）
   }
   if (sub === "eat-plan") {  // 改计划（§251）
-    view.append(h("a", { class: "link tl-back", href: "#home/eat" }, icon("back", "xs"), "饮食账单"), h("h2", { class: "page-h" }, "饮食计划"));
     return dietPlanPage(view);
   }
   return home(view);
@@ -415,7 +414,6 @@ async function home(view) {
     profile().catch(() => null),  // 人体图按性别画
   ]);
   planSessions = training?.plan?.sessions || []; planTargets = training?.targets || {}; planWeights = training?.weights || {};
-  barHot();  // 排行榜唯一的入口（§161），§252 起在顶栏
   view.append(
     liveNow ? liveEntry({ today_plan: true }) : null,  // 继续时也补上今天计划（§123）
     modelCard(mine),
@@ -424,31 +422,19 @@ async function home(view) {
     brief?.checkin ? h("section", { class: "card hc" }, checkinRow(brief.checkin)) : null,
     trainCard(brief, training, week, lib, photos?.images || {}),
     h("div", { class: "home-duo" }, eatCard(meals, m), vitalsRow(brief, m)),
-    weekStrip(training, week, lib),
     coachCard());
 }
 
-// 这周计划（§197）→ §252 取代七个字块：每天一张卡，练的日子有小人（亮那天练的肌肉）、训练名字、前两个动作；
-// 今天高亮、练完打勾；休息日窄一格。点哪天进计划页停在那天。没计划、读不到时不放
+// 这周七天（§434 取代 §252 的日卡，和 App 一样一条玻璃）：周几、几号、练哪（练完的打勾）；今天白底。点哪天进计划页停在那天
 function weekStrip(tr, week, lib = null) {
   if (!tr?.plan || !week?.days?.length) return null;
-  const planned = week.days.filter((c) => c.session).length, done = week.days.filter((c) => c.session && c.done).length;
-  return h("section", { class: "card hw" },
-    h("div", { class: "hw-head" }, h("h2", {}, `这周 ${done}/${planned}`), h("a", { class: "link", href: "#plan" }, "周计划", icon("chevron", "xs"))),
-    h("div", { class: "hw-days" }, week.days.map((c) => {
-      const v = c.session ? c.version || c.session : null;
-      const go = () => { planDay = c.date; location.hash = "#plan"; };
-      const label = `${c.weekday}${c.today ? "（今天）" : ""}：${v ? v.name : "休息"}${c.done ? "，练过了" : ""}`;
-      if (!v) return h("button", { type: "button", class: `hw-day rest${c.today ? " on" : ""}`, "aria-label": label, onclick: go },
-        h("b", {}, c.today ? "今天" : c.weekday.slice(1)), icon("moon", "sm"), h("small", {}, "休息"));
-      const mu = todayMuscles(v.items, lib);
-      return h("button", { type: "button", class: `hw-day${c.today ? " on" : ""}${c.done ? " done" : ""}`, "aria-label": label, onclick: go },
-        h("span", { class: "hw-dl" }, h("b", {}, c.weekday), c.done ? h("span", { class: "hw-ok" }, icon("check", "xs")) : c.today ? h("span", {}, "今天") : null),
-        bodyFigs(mu.main, "hw-figs"),
-        h("b", { class: "hw-nm" }, v.name),
-        h("span", { class: "hw-mv" }, v.items.slice(0, 2).map((it) => h("span", {}, it.exercise))),
-        v.items.length > 2 ? h("small", {}, `等 ${v.items.length} 个动作`) : null);
-    })));
+  return h("nav", { class: "card wk7", "aria-label": "这周七天" }, week.days.map((c) => {
+    const v = c.session ? c.version || c.session : null;
+    const go = () => { planDay = c.date; location.hash = "#plan"; };
+    return h("button", { type: "button", class: c.today ? "on" : "", "aria-label": `${c.weekday}${c.today ? "（今天）" : ""}：${v ? v.name : "休息"}${c.done ? "，练过了" : ""}`, onclick: go },
+      h("small", {}, c.weekday.slice(1)), h("b", { class: "num" }, String(Number(c.date.slice(8)))),
+      c.done ? icon("check", "xs") : h("small", {}, v ? (pvPart(v.items, lib) || v.name).slice(0, 1) : "休"));
+  }));
 }
 
 // 人体图（§252）：正面、背面，今天主要练到的肌肉亮珊瑚红；部位用大白话标在图旁边（大腿前侧、臀……）。
@@ -515,67 +501,8 @@ function bodyFigs(main, cls, drawn = null) {
   }).catch(() => box.remove());
   return box;
 }
-// 图旁边的部位标签：正面的标在左边，背面的标在右边；一条线从标签连到那一侧那块肌肉里面（两条腿是两块图，取靠标签那边的），
-// 末端一个点。线不交叉（负责人："肌肉连线不要直的也可以，不要相交"）：同一边的标签按肌肉的高低排、上下顺序和肌肉一样，
-// 挨得太近的往下错开；线先从标签平着走到同一条竖线上，再弯过去，两头都是平的。页面宽度变了重新算
-function placeLabels(stage, box, groups) {
-  let tries = 0, queued = false;
-  const place = () => {
-    queued = false;
-    if (!box.isConnected || !box.getBoundingClientRect().height) { if (tries++ < 120) requestAnimationFrame(place); return; }
-    stage.querySelectorAll(".hb-lab, .hb-lines").forEach((x) => x.remove());
-    const st = stage.getBoundingClientRect(), marks = [];
-    for (const g of groups.slice(0, 4)) {
-      const el = g.flat && box.querySelector(`[data-k="${g.flat}"]`);
-      const parts = el ? [...el.querySelectorAll("path")].map((p) => p.getBoundingClientRect()).filter((b) => b.width && b.height) : [];
-      if (!parts.length) continue;
-      const side = g.flat.startsWith("back:") ? "r" : "l";
-      const m = parts.reduce((a, b) => (side === "l" ? (b.left < a.left ? b : a) : (b.right > a.right ? b : a)));
-      const at = inside(el, m);
-      marks.push({ g, side, to: { x: at.x - st.left, y: at.y - st.top } });
-    }
-    if (!marks.length) return;
-    for (const side of ["l", "r"]) {  // 按肌肉的高低排，再往下错开：标签的上下顺序和肌肉一样，线就不会交叉
-      let last = -99;
-      for (const m of marks.filter((x) => x.side === side).sort((a, b) => a.to.y - b.to.y)) { m.y = Math.max(m.to.y, last + 30); last = m.y; }
-    }
-    for (const m of marks) { m.lab = h("span", { class: `hb-lab ${m.side}`, style: `top:${Math.round(m.y)}px` }, m.g.word); stage.append(m.lab); }
-    const edge = (m) => { const r = m.lab.getBoundingClientRect(); return m.side === "l" ? r.right - st.left : r.left - st.left; };
-    // 同一条竖线：在所有标签外边、所有肌肉里边（不越过最近的那块肌肉，线就不会折回去）
-    const ls = marks.filter((m) => m.side === "l"), rs = marks.filter((m) => m.side === "r");
-    const col = { l: Math.min(Math.max(...ls.map(edge), 0) + 6, ...ls.map((m) => m.to.x - 8)),
-      r: Math.max(Math.min(...rs.map(edge), st.width) - 6, ...rs.map((m) => m.to.x + 8)) };
-    const svg = s("svg", { class: "hb-lines", width: String(Math.round(st.width)), height: String(Math.round(st.height)), "aria-hidden": "true" });
-    for (const m of marks) {
-      // 直线折一下：先横到竖线，再一段直线斜到肌肉
-      const x0 = edge(m), xc = col[m.side], { x: tx, y: ty } = m.to, f = (n) => n.toFixed(1);
-      svg.append(s("path", { d: `M${f(x0)} ${f(m.y)}H${f(xc)}L${f(tx)} ${f(ty)}` }),
-        s("circle", { cx: f(tx), cy: f(ty), r: "3.5" }));
-    }
-    stage.append(svg);
-  };
-  place();
-  // 接上页面、量得出大小、宽度变了都会叫一次（不靠动画帧：页面在后台时动画帧不走）
-  if (window.ResizeObserver) new ResizeObserver(() => { if (!queued) { queued = true; queueMicrotask(place); } }).observe(stage);
-}
-
-// 那块肌肉里面的一个点：从外框中间往外找，第一个确实落在这块肌肉上的点（弯的肌肉外框中间可能在外面）
-function inside(el, r) {
-  const pts = [];
-  for (let i = 0; i <= 6; i++) for (let j = 0; j <= 6; j++) pts.push([r.left + (r.width * i) / 6, r.top + (r.height * j) / 6]);
-  const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
-  pts.sort((p, q) => Math.hypot(p[0] - cx, (p[1] - cy) * 0.5) - Math.hypot(q[0] - cx, (q[1] - cy) * 0.5));
-  for (const [x, y] of pts) if (document.elementFromPoint(x, y)?.closest?.("[data-k]") === el) return { x, y };
-  return { x: cx, y: cy };
-}
 
 // 大字天气（§252）：温度大字，下面天气和城市；没设城市、读不到就不写
-function heroWeather(week) {
-  const wx = week?.days?.find((d) => d.today)?.weather;
-  if (!wx) return null;
-  return h("p", { class: `hb-wx${wx.level && wx.level !== "good" ? " warn" : ""}` }, h("b", { class: "num" }, `${wx.temp}°`), h("small", {}, `${wx.text}${wx.name ? ` · ${wx.name}` : ""}`));
-}
-
 // 今天的天气一行（§197，放在今日委托里）：没设城市、读不到就不写
 function questWeather(week) {
   const wx = week?.days?.find((d) => d.today)?.weather;
@@ -757,43 +684,42 @@ const setsLine = (it, lib) => {
 function trainCard(brief, tr, week, lib, photos = {}) {
   if (!tr || !week) return notLoaded("训练", "今天的训练安排");
   const t = brief?.today?.training, today = week.days?.find((d) => d.today);
-  const card = (title, sub, ...more) => h("section", { class: "card quest" },
-    h("h2", { class: "quest-title" }, title), questWeather(week), sub ? h("p", { class: "quest-sub" }, sub) : null, ...more);
+  // 先露背景，大字写今天怎么安排（§434）
+  const card = (title, sub, ...more) => h("section", { class: "hb" },
+    h("h2", { class: "hb-title" }, title), sub ? h("p", { class: "hb-meta" }, sub) : null, questWeather(week), weekStrip(tr, week, lib), ...more);
   if (!tr.plan) {
-    return card("今日委托 · 还没有计划", "让 IronM 按你的目标排一份，或者从方案里挑一套。",
+    return card("还没有计划", "让 IronM 按你的目标排一份，或者从方案里挑一套。",
       h("button", { class: "btn block go", type: "button", onclick: () => askCoach("帮我排一个每周训练计划", "plan") }, "让 IronM 排一份"),
       h("a", { class: "btn ghost block", href: "#atlas/plans" }, "从方案库挑"));
   }
-  if (!today?.session) return card("今日委托 · 休息", "散散步、拉拉伸，让身体恢复。");
-  if (week.sick?.mode === "rest" && !(t?.done || today.done)) return card("今日委托 · 先休息", week.sick.why);
+  if (!today?.session) return card("今天休息", "散散步、拉拉伸，让身体恢复。", h("a", { class: "btn ghost", href: "#plan" }, "整周计划"));
+  if (week.sick?.mode === "rest" && !(t?.done || today.done)) return card("今天先休息", week.sick.why);
   const v = today.version || today.session;
   // 练完那一句：和上次比最明显的进步，没得比就说练完了（§188）
-  if (t?.done || today.done) return card(`今日委托 · ${v.name}`, doneLine(t?.progress, 0, false).replace(/^练完了，/, ""), h("span", { class: "tag green" }, icon("check", "xs"), "练完了"));
+  if (t?.done || today.done) return card("练完了", [v.name, doneLine(t?.progress, 0, false).replace(/^练完了[，。]?/, "")].filter(Boolean).join("，"), h("a", { class: "btn ghost", href: "#record" }, "看记录"));
   const coachNote = h("div", { class: "today-coach", role: "status", hidden: true });  // 管家对今天的说法（§163）
   const planned = Object.fromEntries(today.session.items.map((it) => [it.exercise, it.sets]));  // 被减掉的组（§121 需求 4）
-  const rail = h("div", { class: "hb-rail" });
-  const figs = h("div", { class: "hb-figs-box" });
+  const list = h("div", { class: "card hb-list" });
   const meta = h("p", { class: "hb-meta" });
-  const stage = h("div", { class: "hb-stage", role: "img" }, figs, meta);
   let shownVersion = today.version || null;  // 直接打卡带上的版本：管家调整过就是调整后的
   const drawList = (items) => {
-    rail.replaceChildren(...items.map((it, i) => {
-      const cut = (planned[it.exercise] || 0) - (it.sets || 0);
-      const x = (lib ?? cache.exercises)?.exercises?.find((e) => e.name === it.exercise);
-      const pic = x?.images?.[0]?.url || x?.gif?.url;  // 卡片上用静止的图
-      return h("div", { class: "hb-move" },
-        h("span", { class: "hb-im" }, pic ? h("img", { src: pic, alt: "", loading: "lazy" }) : icon("dumbbell")),
-        h("span", { class: "hb-no num" }, String(i + 1)),
-        h("b", {}, it.exercise), h("small", { class: "num" }, partOf(lib, it.exercise) === "有氧" || /分钟/.test(it.reps) ? it.reps : `${it.sets} × ${it.reps}`), weightTag(it.exercise),
-        it.load || cut > 0 ? h("small", { class: cut > 0 ? "move-cut" : "" }, [it.load, cut > 0 ? `比计划少 ${cut} 组` : ""].filter(Boolean).join("，")) : null);
-    }));
-    const mu = todayMuscles(items, lib);
-    figs.replaceChildren(bodyFigs(mu.main, "hb-figs", (box) => placeLabels(stage, box, mu.groups)));
-    stage.setAttribute("aria-label", `今天练到：${mu.groups.slice(0, 4).map((g) => g.word).join("、") || v.name}`);
+    const warm = today.warmup;
+    list.replaceChildren(
+      warm ? h("a", { class: "hb-move", href: "#plan" }, h("span", { class: "hb-im ic" }, icon("timer", "sm")),
+        h("span", { class: "hb-tx" }, h("b", {}, `先热身，${warm.minutes} 分钟`), h("small", {}, "活动开再上重量")), icon("chevron", "xs")) : "",
+      ...items.map((it) => {
+        const cut = (planned[it.exercise] || 0) - (it.sets || 0);
+        const x = (lib ?? cache.exercises)?.exercises?.find((e) => e.name === it.exercise);
+        const pic = x?.images?.[0]?.url || x?.gif?.url;  // 用静止的图
+        return h(x ? "button" : "div", { class: "hb-move", type: x ? "button" : null, onclick: x ? () => exerciseSheet(x, lib?.note, new Set(), false, () => {}) : null },
+          h("span", { class: "hb-im" }, pic ? h("img", { src: pic, alt: "", loading: "lazy" }) : icon("dumbbell")),
+          h("span", { class: "hb-tx" }, h("b", {}, it.exercise),
+            h("small", {}, partOf(lib, it.exercise) === "有氧" || /分钟/.test(it.reps) ? it.reps : `${it.sets} 组 × ${it.reps}${/^[\d–-]+$/.test(it.reps) ? " 次" : ""}`),
+            it.load || cut > 0 ? h("small", { class: cut > 0 ? "move-cut" : "" }, [it.load, cut > 0 ? `比计划少 ${cut} 组` : ""].filter(Boolean).join("，")) : null),
+          weightTag(it.exercise));
+      }));
     const mins = today.session.minutes;
-    meta.replaceChildren(h("span", {}, h("b", { class: "num" }, String(items.length)), " 个动作"),
-      mins ? h("span", {}, "约 ", h("b", { class: "num" }, String(mins)), " 分钟") : null,
-      today.warmup ? h("span", {}, "热身 ", h("b", { class: "num" }, String(today.warmup.minutes)), " 分钟") : null);
+    meta.textContent = [`${items.length} 个动作`, `${items.reduce((n, it) => n + (it.sets || 0), 0)} 组`, mins ? `约 ${mins} 分钟` : ""].filter(Boolean).join("，");
   };
   drawList(v.items);
   // 管家定的今天（§163）：调整过就把动作表换成调整后的，和上面那一行说法一致
@@ -803,21 +729,17 @@ function trainCard(brief, tr, week, lib, photos = {}) {
   };
   const detail = h("div", { class: "hc-detail", hidden: true }, todayVersion(today.session, { compact: true, onStatus: onToday }));
   return h("section", { class: "hb" },
-    h("div", { class: "hb-head" },
-      h("div", {}, h("small", {}, `${today.weekday} · 今日委托`), h("h2", { class: "hb-title" }, "今天练", h("em", {}, v.name))),
-      heroWeather(week)),
-    coachNote,
-    stage,
-    h("button", { class: "btn block go hb-go", type: "button", onclick: () => startLive({ today_plan: true }) }, icon("play", "sm"), liveNow ? "继续训练" : "开始训练"),
-    h("div", { class: "hb-sub" },
-      h("span", {}, "练完了？", h("button", { class: "link", type: "button", onclick: () => doneSheet(v.name, shownVersion) }, "直接打卡")),
-      h("span", {}, "完成 +1 颗星")),
-    h("div", { class: "hb-sec" }, h("h2", {}, "今天的动作"), h("a", { class: "link", href: "#plan" }, "完整计划", icon("chevron", "xs"))),
-    rail, detail);
+    h("h2", { class: "hb-title" }, `练${v.name}`), meta, questWeather(week),
+    coachNote, weekStrip(tr, week, lib),
+    h("div", { class: "hb-sec" }, h("h2", {}, "今天的动作"), h("a", { class: "link", href: "#plan" }, "整周计划")),
+    list, detail,
+    h("div", { class: "dock" },
+      h("button", { class: "btn", type: "button", onclick: () => startLive({ today_plan: true }) }, icon("play", "sm"), liveNow ? "接着练" : "开练"),
+      h("button", { class: "btn ghost", type: "button", onclick: () => doneSheet(v.name, shownVersion) }, "直接打卡")));
 }
 
 // 今天吃（§202 先排后确认）→ §252 取代四行字；"吃了什么"那一行还在首页，见 home）：一格，还能吃多少的环和数，
-// 四顿各一个小圆照片（吃了的是照片，计划里还没吃的是虚线），点了进饮食账单；没目标时引导去填资料
+// 四顿各一个小圆照片（吃了的是照片，计划里还没吃的是虚线），点了进饮食；没目标时引导去填资料
 function eatCard(d, m) {
   if (!d) return h("a", { class: "he", href: "#home/eat" }, h("span", { class: "he-k" }, "今天吃", icon("chevron", "xs")), h("p", { class: "muted" }, "这次没读到，点开再看。"));
   const t = d.target, tot = d.totals;
@@ -840,7 +762,7 @@ function eatCard(d, m) {
   };
   drawPlates(null);
   api("/iron/api/diet/plan").then(drawPlates).catch(() => {});
-  return h("a", { class: "he", href: "#home/eat", "aria-label": "今天吃，进饮食账单" },
+  return h("a", { class: "he", href: "#home/eat", "aria-label": "今天吃，进饮食" },
     h("span", { class: "he-k" }, "今天吃", icon("chevron", "xs")),
     t ? h("div", { class: "he-row" }, ring, h("div", { class: "he-num" }, h("b", { class: "num" }, String(Math.abs(left))), h("small", {}, left >= 0 ? "千卡还能吃" : "千卡多吃了")))
       : h("p", { class: "he-fill" }, "填好资料算目标"),
@@ -1101,7 +1023,20 @@ function pageSeg(base, segs, cur, label) {
   return h("div", { class: "seg page-seg", role: "tablist", "aria-label": label, style: `grid-template-columns:repeat(${segs.length},minmax(0,1fr))` }, segs.map(([k, name]) =>
     h("a", { href: `#${base}${k ? `/${k}` : ""}`, role: "tab", class: k === cur ? "on" : "", "aria-selected": String(k === cur) }, name)));
 }
+// 图鉴首页（§434，和 App 一样）：五张图进动作、方案、食物、器械、排行榜
+const DOORS = [["moves", "动作", "怎么做、练哪", "#atlas/moves"], ["plans", "方案", "训练和饮食", "#atlas/plans"], ["food", "食物", "食材和食谱", "#atlas/food"],
+  ["machines", "器械", "拍一张就认", "#atlas/machines"], ["rank", "排行榜", "大家评的", "#rank"]];
 async function atlas(view, sub, rest) {
+  if (!sub) {
+    await checkLive();
+    barHot();  // 今日热搜，点开进排行榜（§161）
+    view.append(h("nav", { class: "doors", "aria-label": "图鉴" }, DOORS.map(([id, name, tip, to]) =>
+      h("a", { class: `door d-${id}`, href: to, style: `background-image:url(/iron/door-${id}-v1.webp)` }, h("b", {}, name), h("small", {}, tip)))),
+      h("div", { class: "card hb-list" },
+        h("button", { class: "hb-move", type: "button", onclick: () => startLive({ free: true }) }, h("span", { class: "hb-im ic" }, icon("dumbbell", "sm")), h("span", { class: "hb-tx" }, h("b", {}, liveNow ? "接着练" : "自由训练"), h("small", {}, "不按计划，想练什么加什么")), icon("chevron", "xs")),
+        h("a", { class: "hb-move", href: "#atlas/plans" }, h("span", { class: "hb-im ic" }, icon("clapper", "sm")), h("span", { class: "hb-tx" }, h("b", {}, "跟着博主练"), h("small", {}, "传一段视频，整理成方案")), icon("chevron", "xs"))));
+    return;
+  }
   const cur = ATLAS_SEGS.some(([k]) => k === sub) ? sub : "moves";
   const [chip = ""] = (rest || "").split("/");
   view.append(pageSeg("atlas", ATLAS_SEGS, cur, "图鉴"),
@@ -1288,7 +1223,7 @@ async function barHot() {
   let rows = (d.hot || []).slice(0, 3).map((x) => x.term);
   if (!rows.length) rows = byPeople(boards.flatMap((b) => b.top || []));
   if (!rows.length) rows = byPeople(boards.flatMap((b) => b.fill || []));
-  if (!el || (location.hash || "#home") !== "#home") return;
+  if (!el || location.hash !== "#atlas") return;
   let i = 0;
   const show = () => {
     if (!rows.length) {
@@ -2227,10 +2162,10 @@ async function recordPage(view) {
         h("span", { class: "tx" }, h("b", {}, "肌肉图"), h("small", {}, "按周、按天看练到哪了")), icon("chevron", "xs")) : null);
   };
   drawSeg(); drawHero();
-  view.append(h("div", { class: "rec-top" }, seg, h("button", { class: "rec-add", type: "button", onclick: quickAdd }, icon("plus", "xs"), "记一下")), hero);
+  view.append(h("div", { class: "rec-top" }, seg), hero);
   // 哪些天练了：月历照旧能翻月，练的那天写练得最多的部位，点了看那次（需求 5）
   if (cal) view.append(section("哪些天练了", h("span", { class: "rec-hint" }, "点一天看那次"), calendarCard(cal, { streak: rec0?.streak_weeks || 0, onDay: (id) => workoutSheet(id, imgs) })));
-  view.append(section("吃的", more("饮食账单", "#home/eat"), recEatCard(eat)));  // 需求 11：练、吃、身体变化
+  view.append(section("吃的", more("饮食", "#home/eat"), recEatCard(eat)));  // 需求 11：练、吃、身体变化
   view.append(section("身体数据", more("全部", "#body"), await recBodyCard(goal)));
   // 勋章（§196）：最近拿到的 4 枚，点进整页勋章墙
   if (ach) view.append(section("勋章", h("a", { href: "#record/achievements" }, `全部 ${ach.earned}/${ach.total}`, icon("chevron", "xs")), ach.recent.length
@@ -2249,6 +2184,7 @@ async function recordPage(view) {
       icon("chevron", "xs"));
   }) : h("p", { class: "muted" }, "还没有训练记录"))));
   if (rep) view.append(section("上周周报", null, weekReport(rep, imgs)));  // 周报放最下面（§147）
+  view.append(h("div", { class: "dock one" }, h("button", { class: "btn", type: "button", onclick: quickAdd }, icon("plus", "sm"), "记一下")));  // 停在底栏上面（§434）
 }
 
 // 记录页的身体数据（§272 需求 6）：体重一个大数；设了目标时带从开始到目标的进度条和预计哪天到（数取目标进度，§93、§182）；下面体脂、腰围、BMI
@@ -3415,14 +3351,13 @@ async function food(view) {
       onclick: async () => { const k = mealKindNow(); try { redraw(await api("/iron/api/meals/usual", { method: "POST", body: JSON.stringify({ id: u.id, kind: k }) })); flash(`记下了：${k} · ${u.name}`); } catch (err) { flash(err.message); } } },
       foodTile(u.name, u.image, "", "sm"), h("span", {}, u.name), h("small", { class: "num" }, String(Math.round(u.kcal))))));
   }).catch(() => {});
-  // "今天吃的"一行右边三个按钮（§251 补：负责人要记一顿、拍照放到计划旁边，改计划也是按钮）：拍照、记一顿、改计划
-  const acts = h("div", { class: "dz-acts-top" },
-    h("button", { class: "dz-cam", type: "button", "aria-label": "拍一张记一顿", title: "拍一张记一顿", onclick: () => record({ camera: true }) }, icon("camera", "sm")),
-    h("button", { class: "btn small dz-rec", type: "button", onclick: () => record() }, icon("plus", "xs"), "记一顿"),
-    h("a", { class: "btn small ghost dz-edit", href: "#home/eat-plan" }, icon("edit", "xs"), "改计划"));
+  // 记一顿的两个按钮停在底栏上面（§434，和 App 一样）
+  const acts = h("div", { class: "dock" },
+    h("button", { class: "btn", type: "button", onclick: () => record({ camera: true }) }, icon("camera", "sm"), "拍一顿"),
+    h("button", { class: "btn ghost", type: "button", onclick: () => record() }, "手动记"));
   view.append(budget, dietReviewLine(),
-    h("div", { class: "dz-head" }, h("h2", {}, "今天吃的"), acts),
-    usual, line);
+    h("div", { class: "dz-head" }, h("h2", {}, "今天吃的"), h("a", { class: "link", href: "#home/eat-plan" }, "饮食计划")),
+    usual, line, acts);
 }
 
 // 热量目标调整过（IronM 复盘里调的）：一行写明、能撤销（原来在今天吃的上面，§163）
@@ -4492,7 +4427,7 @@ function todayPlan(d, redraw, plan, record) {
           } }, "按计划吃"),
           h("button", { class: "link", type: "button", onclick: () => record({ kind }) }, "吃了别的")))));
   }
-  const empty = !eaten.length && !todo.length ? h("p", { class: "muted dz-empty" }, "今天还没记，点下面“记一顿”。") : null;
+  const empty = !eaten.length && !todo.length ? h("p", { class: "muted dz-empty" }, "今天还没记，点下面“拍一顿”。") : null;
   // 今天删掉的（§247）：不算热量，留底能查
   const gone = d.deleted?.length ? h("details", { class: "tp-gone" }, h("summary", {}, `今天删掉的 ${d.deleted.length} 条`),
     h("ul", {}, d.deleted.map((x) => h("li", {}, h("span", {}, `${x.kind} · ${x.name}`),
@@ -5093,8 +5028,9 @@ function fold(title, sub, ...body) {
     h("div", { class: "me-more-body" }, ...body));
 }
 async function dataPart(view) {
-  const [list, muscles, brief, mine] = await Promise.all([
-    metrics(), api("/iron/api/muscles").catch(() => null), api("/iron/api/brief").catch(() => null), profile().catch(() => null)]);
+  const [list, muscles, brief, mine, pz] = await Promise.all([
+    metrics(), api("/iron/api/muscles").catch(() => null), api("/iron/api/brief").catch(() => null), profile().catch(() => null),
+    api("/iron/api/posture").catch(() => null)]);
   const m = byKey(list);
   const weight = m.weight || { key: "weight", name: "体重", unit: "公斤" };
   const fat = m.body_fat || { key: "body_fat", name: "体脂率", unit: "%" };
@@ -5109,6 +5045,7 @@ async function dataPart(view) {
     weightTile,
     m.bmi ? tile(m.bmi) : tile({ key: "bmi", name: "BMI" }, { brief: "要先填身高体重", tone: "" }),
     fat.value != null ? tile(fat) : tile(fat, { brief: "还没记录", tone: "" })));
+  view.append(postureCard(pz));  // 体态分析（§421）
 
   // 全部指标：有数的按原来的顺序，常记的还没记的接在后面（原来的"还缺 N 项"）
   const have = METRIC_ORDER.filter((k) => !TOP3.includes(k) && m[k] && m[k].value != null);
@@ -5470,7 +5407,7 @@ async function rankHome(view) {
       fold ? h("button", { class: "rkf-more", type: "button", onclick: () => { more = !more; draw(); } }, more ? "收起" : `再看 ${list.length - FEED_FIRST} 个`) : null);
   };
   draw();
-  view.append(rankBar("#home", "首页", mineBtn), h("div", { class: "rk-search" }, icon("search", "sm"), input), hot, results, chips, feed);
+  view.append(rankBar("#atlas", "", mineBtn), h("div", { class: "rk-search" }, icon("search", "sm"), input), hot, results, chips, feed);
 }
 
 // 两步确认（页面里不弹框）：第一次点按钮变成"确认…"，3 秒内再点才执行
@@ -6218,6 +6155,43 @@ function indicatorSheet(r) {
 const SEX = { male: "男", female: "女" };
 // 我（§140、§141）：角色卡、我的目标、设置收成一列（点了在弹出页里打开）；记忆不上页面，设置里一行能看能删
 const ABOUT = "IronM 一个人回答训练、饮食、恢复和身体数据的问题，会记得你的情况，按你的数据和状态安排。建议仅供参考，不能代替医生；身体不适请及时就医。";
+// 换背景（§434）：自带 9 张，或用自己的照片；只存在这个浏览器。dim 压多暗，和 App 一致
+const WALLS = { manga: ["黑白", .36], ironm: ["铁馆", .42], burst: ["爆发", .54], flame: ["火", .3], ink: ["水墨", .51], street: ["街头", .47], sky: ["天空", .54], snow: ["雪", .3], dusk: ["黄昏", .4] };
+const WALL_KEY = "iron.wall";
+let wallNow = "manga";
+function applyWall() {
+  try { wallNow = localStorage.getItem(WALL_KEY) || "manga"; } catch { /* 隐私模式：用默认的 */ }
+  const own = wallNow.startsWith("data:image/");
+  if (!own && !WALLS[wallNow]) wallNow = "manga";
+  const css = document.documentElement.style;
+  css.setProperty("--wall", own ? `url("${wallNow}")` : `url(/iron/wall-${wallNow}-v1.webp)`);
+  css.setProperty("--dim", String(own ? .54 : WALLS[wallNow][1]));
+}
+function wallSheet() {
+  const msg = h("p", { class: "muted", role: "status" }, "只存在这个浏览器里。");
+  const grid = h("div", { class: "walls" });
+  const put = (v) => {
+    try { localStorage.setItem(WALL_KEY, v); } catch { msg.textContent = "存不下，换一张小一点的。"; return; }
+    applyWall(); draw();
+  };
+  const pick = h("input", { type: "file", accept: "image/*", class: "sr-only", onchange: (e) => {
+    const f = e.currentTarget.files[0];
+    if (!f) return;
+    const img = new Image(), url = URL.createObjectURL(f);
+    img.onerror = () => { URL.revokeObjectURL(url); msg.textContent = "这张打不开，换一张。"; };
+    img.onload = () => {
+      const k = Math.min(1, 1600 / Math.max(img.width, img.height)), cv = h("canvas", { width: String(Math.round(img.width * k)), height: String(Math.round(img.height * k)) });
+      cv.getContext("2d").drawImage(img, 0, 0, cv.width, cv.height);
+      URL.revokeObjectURL(url); put(cv.toDataURL("image/jpeg", .82));
+    };
+    img.src = url;
+  } });
+  const draw = () => grid.replaceChildren(...Object.entries(WALLS).map(([id, [name]]) =>
+    h("button", { type: "button", "aria-pressed": String(wallNow === id), onclick: () => put(id) }, h("img", { src: `/iron/wall-${id}-s-v1.webp`, alt: "", loading: "lazy" }), h("span", {}, name))));
+  draw();
+  openSheet("换背景", grid, h("label", { class: "btn ghost block" }, pick, icon("image", "sm"), "用自己的照片"), msg);
+}
+
 async function me(view) {
   const [mine, tr] = await Promise.all([profile().catch(() => null), api("/iron/api/training").catch(() => null)]);
   const row = (ic, name, sub, act) => {
@@ -6230,7 +6204,8 @@ async function me(view) {
   view.append(meHead(mine, [["累计训练", String(done.length), "次"], ["训练总时长", mins >= 60 ? (mins / 60).toFixed(1) : String(mins), mins >= 60 ? "h" : "分钟"]]), goalBlock(),
     group("dumbbell", "训练",
       row("dumbbell", "器材和场所", "排计划、换动作按这个", () => openSheet("器材和场所", gearSection())),
-      row("sun", "城市和天气", "", () => openSheet("城市和天气", citySection()))),
+      row("sun", "城市和天气", "", () => openSheet("城市和天气", citySection())),
+      row("image", "换背景", "", wallSheet)),
     group("file", "数据",
       row("wave", "身体数据", "体重、BMI、体脂率", "#body"),
       row("coach", "IronM 记得的事", "记错了可以删", memorySheet),
@@ -6542,7 +6517,19 @@ function askCoach(question, intent = null) { chat.pending = question; chat.pendi
 // 发训练视频（§224）：选动作、选视频，在这台设备上按摄像头看动作的同一套规则逐帧分析，结果写成一段文字交给
 // IronM 点评；视频不上传、不保存。对话记录里这段显示成结果卡片
 const VIDEO_RE = /〔动作视频分析〕\n([\s\S]*?)\n〔\/动作视频分析〕/;
+const POSTURE_RE = /〔体态评估〕\n([\s\S]*?)\n〔\/体态评估〕/;  // 体态评估交给 IronM 点评（§421，同 §224 显示成卡片）
 function videoCard(text) {
+  const p = String(text || "").match(POSTURE_RE);
+  if (p) {
+    const lines = p[1].split("\n").filter((l) => l && !l.startsWith("参考值是"));
+    return {
+      card: h("div", { class: "vcard" },
+        h("div", { class: "vcard-head" }, icon("body", "xs"), h("b", {}, "体态评估")),
+        h("small", {}, lines[0]),
+        lines.length > 1 ? h("details", {}, h("summary", {}, "各项结果"), h("ul", {}, lines.slice(1).map((l) => h("li", {}, l)))) : null),
+      rest: String(text).replace(POSTURE_RE, "").trim(),
+    };
+  }
   const m = String(text || "").match(VIDEO_RE);
   if (!m) return null;
   const lines = m[1].split("\n");
@@ -6854,7 +6841,7 @@ function paragraphs(text) {
 
 function msgView(msg) {
   const at = msg.at ? h("time", { class: "msg-time", datetime: msg.at }, sessionTime(msg.at)) : null; // 提问和回答的时间（§50）
-  const vc = msg.role === "user" ? videoCard(msg.text) : null;  // 训练视频分析（§224）显示成卡片
+  const vc = msg.role === "user" ? videoCard(msg.text) : null;  // 训练视频分析（§224）、体态评估（§421）显示成卡片
   if (msg.role === "user") return h("div", { class: "msg-user" }, vc ? [vc.card, vc.rest] : msg.text,
     (msg.files || []).length ? h("div", { class: "msg-files" }, msg.files.map((n) => h("span", {}, icon("file", "xs"), n))) : null, at);
   const running = !msg.done;
@@ -7459,13 +7446,9 @@ function loginView(view) {
   });
   draw();
   api("/iron/api/auth/options").then((r) => { mail = Boolean(r.mail); draw(); }).catch(() => {});
-  // 上半屏（§280 需求 1）：深色金属底、几圈很淡的同心细线，图标 180 像素原图显示成 84
-  const rings = s("svg", { class: "lg-rings", viewBox: "0 0 390 390", fill: "none", stroke: "currentColor", "aria-hidden": "true" });
-  [[62, 0.1], [92, 0.07], [126, 0.05], [164, 0.035]].forEach(([r, o]) => rings.append(s("circle", { cx: "195", cy: "195", r: String(r), "stroke-opacity": String(o) })));
+  // 上半屏露出背景画，字标压在画上（§434，和 App 一样）
   view.append(h("div", { class: "lg" },
-    h("div", { class: "lg-hero" }, rings,
-      h("img", { class: "lg-mark", src: "/iron/icon-v1.png", width: "84", height: "84", alt: "IronM 标志" }),
-      h("h1", { class: "lg-name" }, "Iron", h("em", {}, "M")),
+    h("div", { class: "lg-hero" }, h("h1", { class: "lg-name" }, h("img", { src: "/iron/word-v1.png", alt: "IronM", height: "36" })),
       h("p", { class: "lg-say" }, "AI 健身助手，按你的情况排训练")),
     h("div", { class: "lg-sheet" }, tabs, form, foot)));
 }
@@ -8438,15 +8421,318 @@ async function messagesPage(view) {
   view.append(seg, bar, list);
 }
 
+// ---- 体态评估（spec [2026-10-23] §421、§348、§350）：传照片直接出分，逐项看原因和建议 ----------------------
+// 照片、视频、关节点只在这台设备上处理；这次拍的画面留在内存里（刷新就没了），结果页拿来画量的线
+const postureStills = new Map();
+// 只留最新一次的照片：手机内存有限，新的一次进来先把旧的释放掉
+function keepStills(id, stills) {
+  for (const old of postureStills.values()) for (const v of ["front", "side", "back"]) old[v]?.bitmap?.close?.();
+  postureStills.clear();
+  postureStills.set(id, stills);
+}
+const PZ_BAND = { ok: "常见范围", near: "接近边界", watch: "值得留意", far: "明显偏离" };
+const PZ_TONE = { far: "attention", watch: "attention", near: "", ok: "good" };
+const pzModule = () => import("/iron/posture.js");
+
+function postureCard(data) {
+  const latest = data?.latest, go = () => { location.hash = "#posture"; };
+  if (!latest) {
+    return h("button", { class: "card pz-card", type: "button", onclick: go },
+      h("div", { class: "pz-card-main" }, h("b", {}, "体态分析"), h("span", { class: "muted" }, "站着拍正面、侧面，看 11 项体态")),
+      h("span", { class: "btn small" }, "开始"));
+  }
+  const c = latest.counts || {};
+  const bits = [c.far ? `明显偏离 ${c.far} 项` : "", c.watch ? `值得留意 ${c.watch} 项` : ""].filter(Boolean).join("、");
+  return h("button", { class: "card pz-card", type: "button", onclick: go },
+    h("div", { class: "pz-card-main" }, h("b", {}, "体态分析"), h("span", { class: "muted" }, `${md(latest.taken_at)} · ${bits || "评上的都在常见范围"}`)),
+    h("span", { class: "pz-total" }, h("b", {}, latest.total ?? "—"), h("small", {}, latest.total == null ? "没出总分" : `按 ${latest.n} 项算`)),
+    icon("chevron", "sm"));
+}
+
+async function posturePage(view, sub, id) {
+  if (sub === "r" && id) return postureResult(view, id);
+  if (sub === "how" && id) return postureHow(view, id);
+  const data = await api("/iron/api/posture");
+  if (sub === "shoot" || !data.latest) return postureShoot(view, data);
+  const l = data.latest;
+  view.append(section("最近一次", more("看结果", `#posture/r/${l.id}`),
+    h("a", { class: "card pz-card", href: `#posture/r/${l.id}` },
+      h("div", { class: "pz-card-main" }, h("b", {}, md(l.taken_at)), h("span", { class: "muted" }, l.total == null ? "评上的项不到一半，没出总分" : `按 ${l.n} 项算`)),
+      h("span", { class: "pz-total" }, h("b", {}, l.total ?? "—"))),
+    h("a", { class: "btn block", href: "#posture/shoot" }, "再拍一次")));
+  const row = (x) => h("div", { class: "row-item" },
+    h("a", { class: "row-main pz-link", href: `#posture/r/${x.id}` }, h("span", { class: "row-title" }, `${md(x.taken_at)} ${new Date(x.taken_at).toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" })}`), h("span", { class: "row-sub" }, x.total == null ? "没出总分" : `${x.total} 分 · 按 ${x.n} 项算`)),
+    twoStep("删掉", "删掉这次结果？删了不能恢复", async (b) => {
+      try { await api(`/iron/api/posture/${encodeURIComponent(x.id)}`, { method: "DELETE" }); flash("删掉了"); render(); }
+      catch (err) { b.textContent = err.message; }
+    }, "btn quiet small"));
+  view.append(section("历次", null, h("div", { class: "card" }, h("div", { class: "rows" }, data.history.map(row)))));
+}
+
+// 传照片（默认）：选完直接出分；现场拍、传视频在下面一行
+function postureShoot(view, data) {
+  const msg = h("p", { class: "muted pz-msg", role: "status" });
+  const bad = h("ul", { class: "pz-bad" });
+  const preg = data.sex === "female" ? h("input", { type: "checkbox" }) : null;
+  const input = h("input", { type: "file", accept: "image/*", multiple: true, class: "sr-only" });
+  const pick = h("label", { class: "btn block" }, input, "选照片");
+  input.addEventListener("change", async () => {
+    const files = [...input.files].slice(0, 3); input.value = "";
+    if (!files.length) return;
+    bad.replaceChildren(); msg.className = "muted pz-msg"; msg.textContent = "正在看照片…";
+    try {
+      const pz = await pzModule();
+      const got = await pz.analysePhotos(files);
+      bad.replaceChildren(...got.rejected.map((x) => h("li", {}, `${x.name}：${x.why}`)));
+      const views = Object.keys(got.views);
+      if (!views.length) { msg.className = "error pz-msg"; msg.textContent = "没有能用的照片，照下面的原因再拍"; return; }
+      const payload = pz.buildPayload({ source: "photo", tilt: "frame", stands: [got.readings], notDone: got.notDone, pregnant: Boolean(preg?.checked),
+        captures: views.map((v) => ({ view: v, kind: "natural", frames: 1, roll: null, stands: 1 })) });
+      msg.textContent = "正在打分…";
+      const r = await api("/iron/api/posture", { method: "POST", body: JSON.stringify(payload) });
+      keepStills(r.id, { ...Object.fromEntries(views.map((v) => [v, { ...got.views[v].still, lines: got.views[v].lines }])), rejected: got.rejected });
+      location.hash = `#posture/r/${r.id}`;
+    } catch (err) { msg.className = "error pz-msg"; msg.textContent = err.message; }
+  });
+  view.append(section("体态分析", null, h("div", { class: "card pz-shoot" },
+    h("p", {}, "传正面、侧面站姿照片，背面可选"),
+    h("p", { class: "muted" }, "照片只在手机上处理，不上传"),
+    preg ? h("label", { class: "pz-check" }, preg, "孕期或产后一年内") : null,
+    pick, msg, bad,
+    h("p", { class: "pz-alt" }, "也可以",
+      h("button", { class: "link", type: "button", onclick: () => postureLive("live", preg) }, "现场拍"), "或",
+      h("button", { class: "link", type: "button", onclick: () => postureLive("video", preg) }, "传视频")))));
+}
+
+// 现场拍（每面站两次）、传视频（每面一段）：正面 → 侧面 → 背面（可跳过）→ 可选尽量站直
+async function postureLive(mode, preg) {
+  const pz = await pzModule();
+  if (mode === "live") await pz.askMotion();  // 要在点的那一下请求重力权限（iPhone）
+  const video = h("video", { muted: true, playsinline: true }), canvas = h("canvas");
+  const title = h("b", {}), status = h("p", { class: "fc-status", role: "status" }), act = h("div", { class: "pz-acts" });
+  const el = h("div", { class: "fc", role: "dialog", "aria-label": "体态分析" },
+    h("div", { class: "fc-top" }, h("button", { class: "icon-btn", type: "button", "aria-label": "关掉", onclick: () => close() }, icon("x", "sm")), title),
+    h("div", { class: "fc-stage" }, video, canvas), status, act,
+    h("p", { class: "fc-note" }, "画面只在这台设备上处理，不上传，只存数字"));
+  let run = null;
+  const close = () => { run?.stop?.(); el.remove(); document.body.classList.remove("fc-on"); window.removeEventListener("hashchange", close); };
+  document.body.append(el); document.body.classList.add("fc-on"); window.addEventListener("hashchange", close);
+  const NAMES = { front: "正面", side: "侧面", back: "背面" };
+  const waitButtons = (...btns) => new Promise((ok) => act.replaceChildren(...btns.map(([label, v, cls = "btn"]) => h("button", { class: cls, type: "button", onclick: () => ok(v) }, label))));
+  const fileOf = () => new Promise((ok) => {
+    const input = h("input", { type: "file", accept: "video/*", class: "sr-only", onchange: () => ok(input.files[0] || null) });
+    act.replaceChildren(h("label", { class: "btn" }, input, "选视频"), h("button", { class: "btn ghost", type: "button", onclick: () => ok(null) }, "跳过"));
+  });
+  const once = async (view, kind, baseRatio) => {
+    if (mode === "video") {
+      const file = await fileOf();
+      if (!file) return null;
+      status.textContent = "正在看视频…"; act.replaceChildren();
+      const r = await pz.analyseStandVideo({ file, view, video, canvas, on: { status: (t) => { status.textContent = t; } } });
+      if (r.error) { status.textContent = r.error; return once(view, kind, baseRatio); }
+      return r;
+    }
+    run = await pz.startStand({ video, canvas, view, kind, baseRatio, on: { status: (t) => { status.textContent = t; } } });
+    act.replaceChildren();
+    return run.done;
+  };
+  try {
+    const stands = [{}, {}], captures = [], stills = {}, upright = {};
+    let baseRatio = null, rolls = [];
+    for (const view of ["front", "side", "back"]) {
+      title.textContent = NAMES[view];
+      status.textContent = view === "side" ? "侧身对着手机站，全身入镜" : view === "back" ? "背对手机站，全身入镜" : "正对手机站，全身入镜，手臂放下";
+      // 传视频时直接给"选视频""跳过"（在 once 里），现场拍才多一步"开始"
+      const go = mode === "video" ? true : await waitButtons(["开始", true], ...(view === "back" ? [["跳过", false, "btn ghost"]] : []));
+      if (!go) continue;
+      const a = await once(view, "natural", baseRatio);
+      if (!a) continue;
+      if (view === "front" && a.ratio) baseRatio = a.ratio;
+      stands[0][view] = a; stills[view] = a.still; if (a.roll != null) rolls.push(a.roll);
+      let n = 1;
+      if (mode === "live") {
+        status.textContent = "走开两步，再回来站好";
+        await waitButtons(["好了，再站一次", true]);
+        const b = await once(view, "natural", baseRatio);
+        if (b) { stands[1][view] = b; n = 2; }
+      }
+      captures.push({ view, kind: "natural", frames: a.frames, roll: a.roll ?? null, stands: n });
+    }
+    if (!captures.length) { close(); return; }
+    title.textContent = "尽量站直";
+    status.textContent = "想看看用力能不能摆正，可以再拍一次尽量站直";
+    if (await waitButtons(["再拍一次尽量站直", true], ["跳过，看结果", false, "btn ghost"])) {
+      for (const view of ["front", "side"].filter((v) => stands[0][v])) {
+        title.textContent = `尽量站直 · ${NAMES[view]}`;
+        const u = await once(view, "upright", baseRatio);
+        if (!u) continue;
+        for (const [id, x] of Object.entries(u.readings)) upright[id] = x.value;
+        captures.push({ view, kind: "upright", frames: u.frames, roll: u.roll ?? null, stands: 1 });
+      }
+    }
+    status.textContent = "正在打分…"; act.replaceChildren();
+    const merged = stands.filter((s) => Object.keys(s).length).map((s) => pz.mergeViews(s));
+    const notDone = Object.assign({}, ...merged.map((m) => m.notDone));
+    const payload = pz.buildPayload({ source: mode, tilt: mode === "live" && rolls.length ? "gravity" : "frame",
+      captures, stands: merged.map((m) => m.readings), upright, notDone, pregnant: Boolean(preg?.checked) });
+    const r = await api("/iron/api/posture", { method: "POST", body: JSON.stringify(payload) });
+    keepStills(r.id, stills);
+    close();
+    location.hash = `#posture/r/${r.id}`;
+  } catch (err) {
+    status.textContent = err.message;
+    act.replaceChildren(h("button", { class: "btn ghost", type: "button", onclick: () => close() }, "关掉"));
+  }
+}
+
+// 局部放大图：照片上量的那条线附近裁一块，画上线（只在这次拍完、照片还在内存里时有）
+function pzShot(still, line, w = 96, hgt = 120) {
+  if (!still?.bitmap || !line) return null;
+  const lines = Array.isArray(line[0][0]) ? line : [line];  // 一条折线，或几条（两条腿）
+  const xs = lines.flat().map((p) => p[0]), ys = lines.flat().map((p) => p[1]);
+  const pad = Math.max(60, (Math.max(...xs) - Math.min(...xs) + Math.max(...ys) - Math.min(...ys)) * 0.35);
+  let x0 = Math.min(...xs) - pad, y0 = Math.min(...ys) - pad, cw = Math.max(...xs) - x0 + pad, ch = Math.max(...ys) - y0 + pad;
+  const k = Math.max(cw / w, ch / hgt); cw = w * k; ch = hgt * k;  // 保持比例
+  x0 = Math.max(0, Math.min(still.width - cw, x0)); y0 = Math.max(0, Math.min(still.height - ch, y0));
+  const c = h("canvas", { class: "pz-shot", width: String(w * 2), height: String(hgt * 2), "aria-hidden": "true" });
+  const ctx = c.getContext("2d");
+  ctx.drawImage(still.bitmap, x0, y0, cw, ch, 0, 0, w * 2, hgt * 2);
+  const accent = getComputedStyle(document.documentElement).getPropertyValue("--accent").trim() || "red";
+  ctx.lineJoin = ctx.lineCap = "round";
+  for (const [color, width] of [["#fff", 8], [accent, 4]]) {  // 白边垫底：画在橙色肌肉上也看得见
+    ctx.strokeStyle = color; ctx.lineWidth = width;
+    for (const one of lines) {
+      ctx.beginPath();
+      one.forEach(([x, y], i) => { const X = ((x - x0) / cw) * w * 2, Y = ((y - y0) / ch) * hgt * 2; if (i) ctx.lineTo(X, Y); else ctx.moveTo(X, Y); });
+      ctx.stroke();
+    }
+  }
+  return c;
+}
+
+// 这次拍的整张小图（不画线）
+function pzThumb(still) {
+  const W = 96, H = 144, c = h("canvas", { class: "pz-thumb", width: String(W), height: String(H), "aria-hidden": "true" });
+  const k = Math.min(W / still.width, H / still.height), w = still.width * k, hh = still.height * k;
+  c.getContext("2d").drawImage(still.bitmap, (W - w) / 2, (H - hh) / 2, w, hh);
+  return c;
+}
+
+function pzRing(total) {
+  const p = total == null ? 0 : total / 100;
+  return h("div", { class: "pz-ring", style: `--p:${p}`, role: "img", "aria-label": total == null ? "没出总分" : `总分 ${total}` },
+    h("b", {}, total ?? "—"), h("small", {}, "总分"));
+}
+
+async function postureResult(view, id) {
+  const data = await api(`/iron/api/posture/${encodeURIComponent(id)}`);
+  const r = data.rescored || data.result, stills = postureStills.get(String(id)) || {};
+  const pz = Object.keys(stills).length ? await pzModule() : null;
+  const diff = r.total != null && r.last_total != null ? r.total - r.last_total : null;
+  const c = r.counts;
+  const meta = [
+    r.minor ? "未满 18 岁只看读数、不打分" : r.total == null ? `评上的项不到一半，没出总分${r.missing.length ? `（缺${r.missing.join("、")}）` : ""}` : `按 ${r.n} 项算`,
+    diff ? `比上次${diff > 0 ? "高" : "低"} ${Math.abs(diff)} 分` : diff === 0 ? "和上次一样" : "",
+    [c.far ? `明显偏离 ${c.far} 项` : "", c.watch ? `值得留意 ${c.watch} 项` : "", c.near ? `接近边界 ${c.near} 项` : ""].filter(Boolean).join("、"),
+  ].filter(Boolean);
+  const thumbs = ["front", "side", "back"].filter((v) => stills[v]?.bitmap).map((v) => pzThumb(stills[v]));
+  view.append(h("div", { class: "pz-top" }, pzRing(r.minor ? null : r.total),
+    h("div", { class: "pz-meta" }, meta.map((t) => h("p", {}, t)), thumbs.length ? h("div", { class: "pz-thumbs" }, thumbs) : null)));
+  if (r.unsteady?.length) view.append(h("p", { class: "pz-flag" }, `${r.items.filter((x) => r.unsteady.includes(x.id)).map((x) => x.name).join("、")}两次站得不一样，建议再拍一次`));
+  if (r.note) view.append(h("p", { class: "pz-flag" }, r.note));
+  for (const x of stills.rejected || []) view.append(h("p", { class: "pz-flag" }, `${x.name} 没用上：${x.why}`));
+  const scored = r.items.filter((x) => x.status === "done" || x.status === "no_score");
+  const off = scored.filter((x) => x.band !== "ok").sort((a, b) => (a.score ?? 0) - (b.score ?? 0) || a.id.localeCompare(b.id));
+  const slots = {};
+  const card = (x) => {
+    const still = stills[x.view] || (x.view === "front" ? stills.back : null);
+    const line = still ? (still.lines?.[x.id] || pz?.lineFor(x.id, still.lm, still, still.view)) : null;
+    slots[x.id] = h("div", { class: "pz-advice" });
+    const last = x.last ? (x.last.same ? "没有明显变化" : `上次 ${x.last.score} 分`) : "";
+    return h("div", { class: "card pz-item" }, pzShot(still, line),
+      h("div", { class: "pz-bd" },
+        h("div", { class: "pz-hd" }, h("b", {}, x.name), chip(PZ_BAND[x.band], PZ_TONE[x.band]), x.score != null ? h("span", { class: "pz-sc" }, x.score) : null),
+        h("p", { class: "pz-rd" }, "你的读数 ", h("em", {}, x.shown), ` · ${x.ref.range}`),
+        x.reasons?.[0] ? h("p", {}, x.reasons[0]) : null,
+        x.reasons?.[1] ? h("p", { class: "pz-cause" }, x.reasons[1]) : null,
+        x.upright ? h("p", { class: "pz-cause" }, x.upright.habit ? "用力能摆正，多半是习惯" : "用力也摆不正") : null,
+        last ? h("p", { class: "pz-tr" }, last) : null,
+        slots[x.id]));
+  };
+  if (off.length) view.append(section("要看的", h("span", { class: "muted" }, `${off.length} 项`), off.map(card)));
+  const ok = scored.filter((x) => x.band === "ok");
+  if (ok.length) view.append(section("在常见范围", h("span", { class: "muted" }, `${ok.length} 项`),
+    h("div", { class: "card" }, ok.map((x) => h("div", { class: "pz-mini" }, h("span", {}, x.name), h("span", { class: "muted" }, x.shown), x.score != null ? h("b", { class: "pz-sc" }, x.score) : null)))));
+  const rest = r.items.filter((x) => x.status === "describe" || x.status === "not_done");
+  if (rest.length) view.append(section("不打分", null, h("div", { class: "card" },
+    rest.map((x) => h("div", { class: "pz-mini" }, h("span", {}, x.name), h("span", { class: "muted" }, x.text || `没评：${x.reason}`))))));
+  view.append(h("div", { class: "pz-foot" },
+    h("button", { class: "btn block", type: "button", onclick: () => askCoach(`帮我看看这次体态评估\n${data.report}`) }, "交给 IronM 点评"),
+    h("a", { class: "btn ghost block", href: `#posture/how/${encodeURIComponent(id)}` }, "分数怎么算"),
+    h("p", { class: "muted pz-note" }, "按手机照片估算，不是医学诊断")));
+  if (off.length) postureAdvice(id, slots, data.advice);
+}
+
+// 每个偏了的项一条建议：他自己的模型写，写一次就存下（§421 需求 12）
+async function postureAdvice(id, slots, have, retry = false) {
+  const boxes = Object.values(slots);
+  const put = (make) => boxes.forEach((b) => b.replaceChildren(make()));
+  if (!have) {
+    put(() => h("p", { class: "muted" }, "建议生成中…"));
+    try { have = (await api(`/iron/api/posture/${encodeURIComponent(id)}/advice${retry ? "?retry=1" : ""}`, { method: "POST" })).advice; }
+    catch (err) {
+      if (err.noModel) put(() => h("p", { class: "muted" }, "填了自己的模型才有建议 ", h("button", { class: "link", type: "button", onclick: () => modelSheet(() => postureAdvice(id, slots, null, retry)) }, "去填模型")));
+      else put(() => h("p", { class: "muted" }, "建议没生成好 ", h("button", { class: "link", type: "button", onclick: () => postureAdvice(id, slots, null, retry) }, "重试")));
+      return;
+    }
+  }
+  const lib = await exercises().catch(() => null);
+  for (const [key, box] of Object.entries(slots)) {
+    const a = have[key];
+    if (!a) {  // 模型漏写或被滤掉的项：可以再要一次，只补这几项（§421 需求 12）
+      box.replaceChildren(h("p", { class: "muted" }, "这一项建议没写好 ", h("button", { class: "link", type: "button", onclick: () => postureAdvice(id, slots, null, true) }, "重试")));
+      continue;
+    }
+    const names = (a.moves || []).map((m) => m.name).filter(Boolean);
+    const parts = names.length ? a.text.split(new RegExp(`(${names.map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})`)) : [a.text];
+    box.replaceChildren(h("p", { class: "pz-tip" }, h("b", {}, "建议 "), parts.map((t) => {
+      const m = (a.moves || []).find((x) => x.name === t), ex = m && lib?.exercises?.find((e) => e.id === m.id);
+      return ex ? h("button", { class: "link", type: "button", onclick: () => exerciseSheet(ex, lib.note, new Set(), false, () => {}) }, t) : t;
+    })));
+  }
+}
+
+function pzLineText(ref, unit, id) {
+  if (id === "P04") return `${Math.round((ref.center + ref.t2) * 100)}%`;
+  if (id === "P09") return `${num(ref.center - ref.t2)}–${num(ref.center + ref.t2)} 以外`;
+  return `${num(ref.center + ref.t2)}${unit}`;
+}
+
+async function postureHow(view, id) {
+  const data = await api(`/iron/api/posture/${encodeURIComponent(id)}`);
+  const r = data.rescored || data.result;
+  view.append(section("分数怎么算", null, h("div", { class: "card pz-how" },
+    h("p", {}, "每项按离理想值多远算：正好是 100 分，到常见范围边上 80 分，到值得留意线 60 分，再往外最低 0 分。"),
+    h("p", {}, `总分是评上的项平均；评上的不到一半不出总分。参考值是 IronM 自己定的（${r.version}）。`),
+    h("p", { class: "muted" }, "按手机照片估算，不是医学诊断"))));
+  const rows = r.items.filter((x) => x.ref).map((x) => h("div", { class: "pz-mini pz-ref" },
+    h("b", {}, x.name),
+    h("span", {}, `${x.ref.range} · 留意线 ${pzLineText(x.ref, x.unit, x.id)}`),
+    h("span", { class: "muted" }, `${x.ref.source_kind} · 误差约 ±${x.id === "P04" ? `${Math.round(x.ref.sem * 100)}%` : `${num(x.ref.sem)}${x.unit}`}`)));
+  view.append(section("每项的参考值", null, h("div", { class: "card" }, rows),
+    h("p", { class: "muted pz-note" }, "脚尖朝向、重心只描述不打分；背部明显不对称这一版先不评；骨盆旋转需要三维设备。")));
+}
+
 const PAGES = {
-  home: { title: "首页", render: homePage, skeleton: [44, 300, 260] },  // 日期写在页里那一行（§175）
+  home: { title: "今天", render: homePage, skeleton: [44, 300, 260] },  // 日期写在页里那一行（§175）
   plan: { title: "训练计划", tab: "home", render: trainPlan, skeleton: [60, 420] },
   atlas: { title: "图鉴", render: atlas, skeleton: [44, 60, 420] },
-  rank: { title: "排行榜", tab: "home", render: rankPage, skeleton: [44, 60, 420] },
+  rank: { title: "排行榜", tab: "atlas", render: rankPage, skeleton: [44, 60, 420] },
   record: { title: "记录", render: record, skeleton: [44, 260, 200] },
   messages: { title: "消息", tab: "home", render: messagesPage, skeleton: [44, 80, 80, 80] },  // §235
-  me: { title: "我", render: me, skeleton: [120, 200, 320] },
-  body: { title: "身体数据", tab: "me", render: body, skeleton: [120, 320, 320] },
+  me: { title: "我", tab: "home", render: me, skeleton: [120, 200, 320] },
+  body: { title: "身体数据", tab: "record", render: body, skeleton: [120, 320, 320] },
+  posture: { title: "体态分析", tab: "record", render: posturePage, skeleton: [120, 320] },  // §421
   chat: { title: "IronM", full: true, tabs: true, render: chatPage },  // 底栏一直在（§175）
   live: { title: "训练中", full: true, render: livePage },
   welcome: { title: "完善资料", full: true, render: welcomePage },  // 新注册的先到这里（§174）
@@ -8457,9 +8743,9 @@ const PAGES = {
 function moved(name, sub, rest) {
   const tail = (xs) => (xs.length ? `/${xs.join("/")}` : "");
   if (name === "data") return "#body";
-  if (name === "moves") return "#atlas";
+  if (name === "moves") return "#atlas/moves";
   if (name === "food") return "#home/eat";
-  if (name === "train") return sub === "log" ? "#record/timeline" : sub === "moves" ? "#atlas" : "#plan";
+  if (name === "train") return sub === "log" ? "#record/timeline" : sub === "moves" ? "#atlas/moves" : "#plan";
   if (name === "record" && sub === "log") return "#record/timeline";  // 原训练轨迹 → 训练时间线（§139）
   // 榜单都搬进排行榜（§161）：原来夯榜、图鉴里各个榜单标签和条目详情的地址跳过去
   const rk = (xs) => `#rank${tail(xs.filter((x) => x != null && x !== ""))}`;
@@ -8474,6 +8760,10 @@ function moved(name, sub, rest) {
   if (name === "me" && sub) return "#me";
   return "";
 }
+// 底下一层的页：页头写页名、左边返回（§434）。底栏五格的首页只露背景
+const UP = { "home/eat-plan": ["#home/eat", "饮食计划"], "record/timeline": ["#record", ""], "record/achievements": ["#record", ""],
+  plan: ["#home"], messages: ["#home"], me: ["#home"], body: ["#record"], posture: ["#body"], rank: ["#atlas"] };  // 第二格是页名，空的是页里自己有大标题
+const upOf = (page, sub) => UP[`${page}/${sub}`] || (page === "atlas" && sub ? ["#atlas", ATLAS_SEGS.find(([k]) => k === sub)?.[1]] : page === "rank" && sub ? ["#rank"] : UP[page]);
 let renderSeq = 0;
 let shownRoute = "";  // 上一次画出来的是哪一页：同一页重画不跳回顶部、不出骨架（§130）
 
@@ -8481,7 +8771,7 @@ async function render() {
   closeSheet();
   if (rankTimer) { clearInterval(rankTimer); rankTimer = null; }
   if (liveTick) { clearInterval(liveTick); liveTick = null; }  // 离开训练页：停掉计时（训练本身存在服务端，回来接着计）
-  if (hotTick) { clearInterval(hotTick); hotTick = null; }  // 顶栏热搜只在首页（§252）
+  if (hotTick) { clearInterval(hotTick); hotTick = null; }  // 热搜只在图鉴首页（§434）
   if ($("bar-hot")) $("bar-hot").hidden = true;
   if (location.hash !== "#plan") planDay = null;
   const seq = ++renderSeq;
@@ -8499,7 +8789,7 @@ async function render() {
   const page = PAGES[name] ? name : "home";
   const cfg = PAGES[page];
   document.title = `${cfg.title} · IronM`;
-  for (const a of document.querySelectorAll(".tabs a")) a.classList.toggle("on", a.dataset.tab === (cfg.tab || page));
+  for (const a of document.querySelectorAll(".tabs a")) a.classList.toggle("on", a.dataset.tab === (page === "home" && /^eat/.test(sub || "") ? "eat" : cfg.tab || page));
   $("tabs").hidden = Boolean(cfg.full) && !cfg.tabs;
   document.body.classList.toggle("with-tabs", Boolean(cfg.tabs));
   $("bar").hidden = Boolean(cfg.full);
@@ -8512,7 +8802,12 @@ async function render() {
   chat.els = null;
   const route = location.hash || "#home", samePage = route === shownRoute;
   shownRoute = route;
-  const head = () => { $("title").textContent = cfg.title; $("kicker").textContent = cfg.kicker ? cfg.kicker() : ""; };
+  const up = upOf(page, sub);
+  const head = () => {
+    $("back").hidden = !up; if (up) $("back").href = up[0];
+    $("bell").hidden = $("me-avatar").hidden = route !== "#home";  // 和 App 一样只放今天页
+    $("bar").classList.toggle("root", !up); document.body.classList.toggle("sub", Boolean(up));
+    $("title").textContent = up?.[1] ?? (page === "home" && sub === "eat" ? "饮食" : cfg.title); $("kicker").textContent = cfg.kicker ? cfg.kicker() : ""; };
   // 切页不闪（§130）：先留着原来的内容，新内容读到了再换；读得慢（0.25 秒）才出骨架
   const slow = samePage ? 0 : setTimeout(() => {
     if (seq !== renderSeq) return;
@@ -8541,7 +8836,9 @@ async function render() {
 window.addEventListener("hashchange", render);
 document.addEventListener("DOMContentLoaded", () => {
   for (const el of document.querySelectorAll(".ti[data-icon]")) el.append(icon(el.dataset.icon));
-  $("me-avatar").append(icon("user", "sm"));  // 顶栏右边"我"；左边的整套金属标志写在 index.html（§209）
+  $("me-avatar").append(icon("user", "sm"));
+  $("back").append(icon("back", "sm"));
+  applyWall();
   $("fab").addEventListener("click", quickAdd);
   render();
 });

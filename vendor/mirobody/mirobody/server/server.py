@@ -1,3 +1,4 @@
+# iron-m 修改：配置 SETUP_PAGE: false 时不提供首次设置向导，API_DOCS: false 时不提供接口文档页
 import logging
 import os
 
@@ -38,12 +39,22 @@ logger = logging.getLogger(__name__)
 
 #-----------------------------------------------------------------------------
 
+def _setup_page() -> bool:
+    """Whether the first-run page is served. `SETUP_PAGE: false` is for an app
+    where each person brings their own model: no server-wide model is ever set,
+    so the page would stay open, waiting for whoever holds the token."""
+    from mirobody.utils.config.config import global_config
+
+    cfg = global_config()
+    return cfg is None or cfg.get_bool("SETUP_PAGE", True)
+
+
 def _model_setup() -> dict[str, str]:
     """`needed` sends the web client to its first-run page: no chat model is
     usable yet. Read per request, because the page changes it."""
     from mirobody.utils.config.llm import chat_default
 
-    return {"__MODEL_SETUP__": "needed" if chat_default() is None else "ready"}
+    return {"__MODEL_SETUP__": "needed" if _setup_page() and chat_default() is None else "ready"}
 
 
 def _print_setup_link(port: int) -> None:
@@ -55,7 +66,7 @@ def _print_setup_link(port: int) -> None:
     from mirobody.server.routers.setup_router import setup_token
     from mirobody.utils.config.llm import chat_default
 
-    if chat_default() is None:
+    if _setup_page() and chat_default() is None:
         print(f"Mirobody: no model is set up yet. Open http://localhost:{port}/setup?token={setup_token()}"
               " (use the port you published).", flush=True)
 
@@ -423,14 +434,15 @@ class Server:
         # them; everywhere else they stay, for the people building on the API.
         from mirobody.server.bootstrap import is_production
         production = is_production(config)
+        docs = not production and config.get_bool("API_DOCS", True)
         app = FastAPI(
             # Debug answers an exception with its traceback: never to real users.
             debug       = config.log.level <= logging.DEBUG and not production,
             routes      = server.get_routes(),
             middleware  = server.get_middlewares(),
-            docs_url    = None if production else "/docs",
-            redoc_url   = None if production else "/redoc",
-            openapi_url = None if production else "/openapi.json",
+            docs_url    = "/docs" if docs else None,
+            redoc_url   = "/redoc" if docs else None,
+            openapi_url = "/openapi.json" if docs else None,
         )
 
         # One handler for care-circle denial, so a route that forgets to catch
@@ -504,7 +516,8 @@ class Server:
         app.include_router(genomics_router)
         app.include_router(medication_router)
         app.include_router(data_export_router)
-        app.include_router(setup_router)
+        if _setup_page():
+            app.include_router(setup_router)
 
         for router in fastapi_routers:
             app.include_router(router)

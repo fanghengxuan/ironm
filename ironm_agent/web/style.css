@@ -4750,3 +4750,53 @@ svg.pv-turn { transform: rotate(90deg); }
 .fw-list + .caption, .fw-back + .caption { margin-top: 6px; }
 /* §352 end */
 
+
+/* ---- 体态评估（spec [2026-10-23] §421）：照 B 版逐项看原因 ---- */
+.pz-card { display: flex; flex-direction: row; align-items: center; gap: 12px; width: 100%; text-align: left; margin-top: 12px; color: var(--ink); text-decoration: none; }
+.pz-card-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.pz-card-main b { font-size: 16px; }
+.pz-card-main .muted { font-size: 13px; }
+.pz-total { display: flex; flex-direction: column; align-items: flex-end; line-height: 1.1; }
+.pz-total b { font-size: 26px; font-weight: 800; font-variant-numeric: tabular-nums; color: var(--ink); }
+.pz-total small { font-size: 12px; color: var(--muted); }
+.pz-shoot { display: flex; flex-direction: column; gap: 10px; }
+.pz-shoot p { margin: 0; }
+.pz-check { display: flex; align-items: center; gap: 8px; font-size: 14px; color: var(--ink-2); }
+.pz-msg { margin: 0; font-size: 14px; }
+.pz-bad { margin: 0; padding-left: 18px; font-size: 13px; color: var(--warn); }
+.pz-bad:empty { display: none; }
+.pz-alt { font-size: 13px; color: var(--muted); display: flex; gap: 6px; align-items: center; justify-content: center; }
+.pz-acts { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; }
+.pz-top { display: flex; gap: 14px; align-items: center; margin-top: 6px; }
+.pz-ring { --p: 0; width: 112px; height: 112px; flex: none; border-radius: 50%; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  background: radial-gradient(closest-side, var(--surface) 82%, transparent 83%), conic-gradient(var(--accent) calc(var(--p) * 360deg), var(--line) 0); }
+.pz-ring b { font-size: 38px; line-height: 1; font-weight: 800; font-variant-numeric: tabular-nums; }
+.pz-ring small { font-size: 12px; color: var(--muted); }
+.pz-meta { flex: 1; min-width: 0; font-size: 14px; color: var(--ink-2); }
+.pz-meta p { margin: 0 0 2px; }
+.pz-thumbs { display: flex; gap: 8px; margin-top: 8px; }
+.pz-thumb { width: 48px; height: 72px; border-radius: 8px; background: var(--surface); }
+.pz-flag { margin: 10px 2px 0; padding: 8px 12px; border-radius: var(--radius-sm); background: var(--warn-soft); color: var(--warn); font-size: 13px; }
+.pz-item { display: flex; flex-direction: row; align-items: flex-start; gap: 12px; margin-bottom: 10px; }
+.pz-shot { width: 96px; height: 120px; flex: none; border-radius: 12px; background: var(--sunken); }
+.pz-bd { flex: 1; min-width: 0; }
+.pz-hd { display: flex; align-items: baseline; gap: 8px; }
+.pz-hd b { font-size: 16px; }
+.pz-sc { margin-left: auto; font-size: 22px; font-weight: 800; font-variant-numeric: tabular-nums; color: var(--ink); }
+.pz-bd p { margin: 6px 0 0; font-size: 14px; color: var(--ink-2); }
+.pz-bd .pz-rd { margin-top: 2px; font-size: 13px; color: var(--muted); }
+.pz-rd em { font-style: normal; color: var(--ink); font-weight: 600; }
+.pz-bd .pz-cause { margin-top: 4px; font-size: 13px; color: var(--muted); }
+.pz-bd .pz-tr { font-size: 12px; color: var(--muted); }
+.pz-advice:empty { display: none; }
+.pz-tip { padding: 8px 10px; border-radius: var(--radius-sm); background: var(--accent-soft); color: var(--ink-2); }
+.pz-tip b { color: var(--accent-text); }
+.pz-mini { display: flex; align-items: center; gap: 10px; padding: 9px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
+.pz-mini:last-child { border-bottom: 0; }
+.pz-mini .pz-sc { font-size: 16px; }
+.pz-ref { flex-wrap: wrap; gap: 4px 10px; }
+.pz-ref b { width: 100%; }
+.pz-foot { display: flex; flex-direction: column; gap: 10px; margin: 18px 0 8px; }
+.pz-note { text-align: center; font-size: 12px; margin: 0; }
+.pz-how p { margin: 0 0 8px; font-size: 14px; color: var(--ink-2); }
+.pz-link { color: inherit; text-decoration: none; }

@@ -1,3 +1,4 @@
+# iron-m 修改：网址里出现可疑地址就拒绝（url_is_blocked）
 import hashlib
 import json
 import logging
@@ -7,6 +8,8 @@ from typing import Any
 
 from starlette.responses import Response
 from starlette.requests import Request
+
+from .net import url_is_blocked
 
 logger = logging.getLogger(__name__)
 
@@ -78,6 +81,9 @@ def safe_return_url(url: str, own_origin: str, also_allowed=()) -> str | None:
     # A backslash or a control character is read differently by different
     # parsers: browsers treat `/\evil.example` as `//evil.example`.
     if "\\" in url or any(ord(ch) < 0x20 or ord(ch) == 0x7F for ch in url):
+        return None
+    # 127.0.0.1 only where this deployment itself is served from it.
+    if url_is_blocked(url, allow_loopback=any("127.0.0.1" in str(o) for o in (own_origin, *(also_allowed or ())))):
         return None
     if url.startswith("/"):
         return None if url.startswith("//") else url

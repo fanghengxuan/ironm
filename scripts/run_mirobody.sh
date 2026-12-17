@@ -5,6 +5,7 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 [ -f "$ROOT/.env" ] || { echo "缺少 .env" >&2; exit 1; }
+(cd "$ROOT" && .venv/bin/python -m ironm_agent.content_key .env)   # 数据库内容的加密密钥（§425）：没有就补
 set -a; . "$ROOT/.env"; set +a
 
 export PG_URL="postgres://ironm:${PG_PASSWORD}@127.0.0.1:55432/mirobody"

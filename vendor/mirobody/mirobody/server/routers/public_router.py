@@ -1,3 +1,4 @@
+# iron-m 修改：网址里出现可疑地址就拒绝（url_is_blocked）
 """The device-provider API: which providers there are, linking one, vendor pushes.
 
 The routes, under `API_PREFIX` (see the note there for why it says `pulse`);
@@ -36,6 +37,7 @@ from mirobody.kernel.ops import is_driver_exception
 from mirobody.server.auth import subject_for, verify_token, verify_token_optional
 from mirobody.utils.config import global_config
 from mirobody.utils.http import request_origin, safe_return_url
+from mirobody.utils.net import url_is_blocked
 
 logger = logging.getLogger(__name__)
 
@@ -383,6 +385,9 @@ async def link_provider(request: LinkProviderRequest, current_user: str = Depend
         request: Connection request
         current_user: User ID obtained from token
     """
+    # The callback checks it again against this deployment's own origins.
+    if request.return_url and url_is_blocked(request.return_url, allow_loopback=True):
+        return ErrorResponse(code=400, msg="This return_url is not allowed.")
     try:
         # Linking a device writes to someone's record, so the request asks for
         # write and gets it only from a read-write grant.

@@ -1,3 +1,4 @@
+# iron-m 修改：网址里出现可疑地址就拒绝（url_is_blocked）
 """The first-run page's API: choose a vendor key, or run every model locally.
 
 `GET /api/setup` says whether a model is still needed and what each choice
@@ -28,6 +29,7 @@ from pydantic import BaseModel
 
 from mirobody.server.envelope import err, ok
 from mirobody.kernel.ops import is_driver_exception
+from mirobody.utils.net import url_is_blocked
 
 logger = logging.getLogger(__name__)
 
@@ -313,6 +315,8 @@ async def setup_local(request: Request, base_url: str = "", x_setup_token: str =
     given = base_url.strip()
     if given and not given.startswith(("http://", "https://")):
         return err(400, "Give the address of the model server, e.g. http://host.docker.internal:8080/v1.")
+    if url_is_blocked(given, allow_loopback=True):
+        return err(400, "This address is not allowed.")
     for candidate in [given] if given else _candidates():
         served = await asyncio.to_thread(_served, candidate)
         if served:
@@ -390,6 +394,8 @@ async def _save(choice: SetupChoice) -> Any:
     else:
         from mirobody.utils.config.llm import endpoint_value
 
+        if any(url_is_blocked(u, allow_loopback=True) for u in (choice.base_url, choice.ocr_base_url)):
+            return err(400, "This address is not allowed.")
         given = choice.base_url.strip()
         # deploy.sh writes the compose model service's address into .env; the
         # page still chooses which models it runs. Only another address is

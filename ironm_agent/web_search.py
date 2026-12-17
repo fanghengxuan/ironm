@@ -76,7 +76,11 @@ type Search = Callable[[str], Awaitable[list[dict[str, Any]]]]
 
 
 def org_of(url: str) -> str | None:
-    """网址属于白名单里的哪个机构；不在白名单返回 None。"""
+    """网址属于白名单里的哪个机构；不在白名单、或网址里有可疑地址（§429）返回 None。"""
+    from mirobody.utils.net import url_is_blocked
+
+    if url_is_blocked(url):
+        return None
     host = (urlparse(url).hostname or "").lower()
     for domain, org in WHITELIST.items():
         if host == domain or host.endswith("." + domain):

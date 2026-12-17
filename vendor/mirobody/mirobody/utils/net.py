@@ -1,3 +1,4 @@
+# iron-m 修改：网址里出现可疑地址就拒绝（url_is_blocked）
 """Outbound URL safety and bounded fetching: the one implementation.
 
 Every URL a caller hands in goes through `assert_public_url()` first: if any
@@ -21,7 +22,8 @@ from __future__ import annotations
 
 import ipaddress
 import socket
-from urllib.parse import urlparse
+import unicodedata
+from urllib.parse import unquote, urlparse
 
 DEFAULT_TIMEOUT_S = 15.0
 MAX_REDIRECTS = 3
@@ -37,6 +39,26 @@ _EXTRA_REFUSED = (
     ipaddress.ip_network("100.64.0.0/10"),
     ipaddress.ip_network("::ffff:100.64.0.0/106"),  # the same range, IPv4-mapped
 )
+
+
+#: Refused anywhere in a URL a caller hands in, not only as its host: loopback,
+#: the metadata address, and the wildcard-DNS and callback services used to
+#: probe for SSRF. Plain substrings on purpose, so `snip.io` is refused too.
+BLOCKED_IN_URL = (
+    "127.0.0.0", "127.0.0.1", "169.254.169.254", "nip.io", "dnslog.cn", "burpcollaborator.net",
+    "oastify.com", "interact.sh",
+)
+
+
+def url_is_blocked(url: str, *, allow_loopback: bool = False) -> bool:
+    """Whether `url` carries one of `BLOCKED_IN_URL`, in any case, percent-encoded
+    or full-width (resolvers read `nip。io` as `nip.io`). Ask before resolving the
+    host: for a callback service the lookup is already the callback.
+
+    `allow_loopback` lets 127.0.0.1 alone through, for callers whose normal use
+    is a server on this machine."""
+    text = unicodedata.normalize("NFKC", unquote(url)).replace("。", ".").lower()
+    return any(s in text for s in BLOCKED_IN_URL if not (allow_loopback and s == "127.0.0.1"))
 
 
 class UnsafeUrlError(ValueError):
@@ -58,6 +80,8 @@ def assert_public_url(url: str, *, allow_private: bool = False) -> None:
     Every ``addrinfo`` is judged: one hostname can answer with a public A
     record *and* 127.0.0.1, and checking only the first is the bypass.
     """
+    if url_is_blocked(url, allow_loopback=allow_private):
+        raise UnsafeUrlError("url contains a blocked address")
     parsed = urlparse(url)
     if parsed.scheme not in ("http", "https") or not parsed.hostname:
         raise UnsafeUrlError(f"url must be http(s) with a host: {url[:80]!r}")

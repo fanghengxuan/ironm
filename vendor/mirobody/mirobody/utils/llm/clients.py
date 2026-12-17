@@ -1,3 +1,4 @@
+# iron-m 修改：请求模型时不跟跳转（for_spec）
 """One cached SDK client per resolved route.
 
 Every utility surface (vision, text, structured extraction) ends in a
@@ -14,7 +15,7 @@ from __future__ import annotations
 import logging
 from typing import TYPE_CHECKING
 
-from openai import AsyncOpenAI, OpenAI
+from openai import AsyncOpenAI, DefaultAsyncHttpxClient, OpenAI
 
 from mirobody.utils.config.llm import RouteSpec
 
@@ -41,7 +42,11 @@ class AIClientManager:
         key = _key(spec)
         cache_key = _cache_key(spec, key)
         if cache_key not in self._async_clients:
-            self._async_clients[cache_key] = AsyncOpenAI(api_key=key or "-", base_url=spec.base_url or None, **_limits(spec))
+            # A person's own route names an address they typed, checked once when
+            # saved: a redirect from it would reach hosts that check refuses.
+            self._async_clients[cache_key] = AsyncOpenAI(
+                api_key=key or "-", base_url=spec.base_url or None,
+                http_client=DefaultAsyncHttpxClient(follow_redirects=False), **_limits(spec))
         return self._async_clients[cache_key]
 
     def anthropic_for_spec(self, spec: RouteSpec) -> AsyncAnthropic:

@@ -15,11 +15,12 @@ from ironm_agent.checkin_photo import PhotoStore
 from ironm_agent.meals import MAX_PHOTO_BYTES
 from ironm_agent.training import TrainingStore
 from ironm_agent.web import _verify, training_store
-from ironm_agent.web_more import PHOTO_TYPES, PHOTOS
+from ironm_agent.web_more import PHOTO_TYPES, PHOTOS, _read_photo
 
 _log = logging.getLogger("ironm_agent.checkin_photo")
 router: APIRouter = APIRouter()
 TRAINING: Any = Depends(training_store)
+AVATAR = "avatar"  # 头像和打卡照片存一张表（同样加密、注销一起删）；训练编号是随机的，不会撞上
 FAR = date(2000, 1, 1)  # 查某条训练记录是不是他的：从很早算起
 
 
@@ -57,3 +58,35 @@ async def get_checkin_photo(
     return Response(
         found[0], media_type=found[1], headers={"Cache-Control": "private, max-age=600"}
     )
+
+
+@router.post("/iron/api/avatar")
+async def set_avatar(
+    photo: Annotated[UploadFile | None, File()] = None,
+    user_id: str = Depends(_verify()),
+    store: PhotoStore = PHOTOS,
+) -> dict[str, bool]:
+    """换头像（spec §423 需求 11）：只有本人取得到；再传一张就换掉。"""
+    data, mime = await _read_photo(photo)
+    if not data:
+        raise HTTPException(422, "选一张照片")
+    await store.put(user_id, AVATAR, data, mime)
+    _log.info("avatar set")
+    return {"avatar": True}
+
+
+@router.get("/iron/api/avatar")
+async def get_avatar(user_id: str = Depends(_verify()), store: PhotoStore = PHOTOS) -> Response:
+    found = await store.get(user_id, AVATAR)
+    if found is None:
+        raise HTTPException(404, "还没设头像")
+    # 不让中间和手机留底：同一个地址换了账号就是另一个人的
+    return Response(found[0], media_type=found[1], headers={"Cache-Control": "private, no-store"})
+
+
+@router.delete("/iron/api/avatar")
+async def drop_avatar(
+    user_id: str = Depends(_verify()), store: PhotoStore = PHOTOS
+) -> dict[str, bool]:
+    await store.drop(user_id, AVATAR)
+    return {"avatar": False}

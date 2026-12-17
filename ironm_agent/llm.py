@@ -156,11 +156,13 @@ async def _request(
     tools: Sequence[Mapping[str, Any]] | None,
     json_mode: bool,
 ) -> tuple[Reply, tuple[int, int]]:
-    from openai import AsyncOpenAI
+    from openai import AsyncOpenAI, DefaultAsyncHttpxClient
 
+    # 不跟跳转：地址是用户填的，存的时候只查过它本身，跳转能把请求带到内网（§429）
     client = AsyncOpenAI(
-        api_key=key, base_url=route.base_url, timeout=route.timeout_s, max_retries=0
-    )
+        api_key=key, base_url=route.base_url, timeout=route.timeout_s, max_retries=0,
+        http_client=DefaultAsyncHttpxClient(follow_redirects=False),
+    )  # fmt: skip
     kwargs: dict[str, Any] = {"model": route.model, "messages": list(messages), "temperature": 0.3}
     if tools:
         kwargs["tools"] = list(tools)

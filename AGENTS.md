@@ -45,6 +45,9 @@ The regression suite (about 2,000 tests) and the evaluation sets are gitignored.
 - **CSS uses only the variables in `:root`.** Global `label` is a column flexbox and global `.num` is 24 px; don't inherit them by accident.
 - **Exercise data comes in threes.** `exercises.yaml`, `exercise_tags.yaml` and `exercise_feel.yaml` must list the same ids or loading raises. Append at the end: reference numbers (K9xx) are positional. Never reorder, delete or rename an `id`; codes in `body_codes.yaml` are permanent too.
 - **The latest statement wins.** When memory holds two versions of the same fact, the newer one replaces the older.
+- **A parameter with a fixed format is validated when the request arrives**: type, length and pattern. Anything that does not match is refused with an error, never trimmed or guessed into shape. Declare it on the request model (`Literal`, `Field(min_length=…, max_length=…, pattern=…)`).
+- **A required parameter that is missing is an error.** Refuse the request; don't fill in a default, return an empty result or carry on without it.
+- **A URL from a caller goes through `url_is_blocked` in `vendor/mirobody/mirobody/utils/net.py` before anything resolves or requests it.** If the server will fetch it, use `assert_public_url` or `fetch_bounded` there instead; they include the check.
 - **Logs carry ids, counts, durations and type names. Never a value**: no questions, food names, weights or readings.
 - **Comments say why, with evidence; never what.** Chinese or English. A stale comment is a bug and part of your change.
 - **Verify, don't reason.** Before deleting "unused" code, check its callers transitively. Before repeating a claim from a README, run the command.

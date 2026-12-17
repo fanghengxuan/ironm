@@ -16,7 +16,7 @@
 name: ironm
 
 services:
-  # 第一次生成数据库密码和两把密钥（数据库密码一个卷、两把密钥一个卷），把数据卷交给 ironm 用户；每次启动都跑，已有的不动
+  # 第一次生成数据库密码和三把密钥（数据库密码一个卷、三把密钥一个卷），把数据卷交给 ironm 用户；每次启动都跑，已有的不动
   init:
     image: ironm:local
     pull_policy: never   # 用下面 ironm 构建出来的镜像

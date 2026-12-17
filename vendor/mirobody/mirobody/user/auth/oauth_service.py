@@ -1,3 +1,4 @@
+# iron-m 修改：网址里出现可疑地址就拒绝（url_is_blocked）
 import base64
 import hashlib
 import hmac
@@ -16,6 +17,7 @@ from .jwt import REFRESH_TOKEN_TYPE, AbstractTokenValidator, minted_at
 from mirobody.kernel.ops import is_driver_exception
 
 from mirobody.utils import request_origin, secret_fingerprint, json_response, json_response_with_code, redirect, get_jwt_token, Request, Response, Route
+from mirobody.utils.net import url_is_blocked
 
 logger = logging.getLogger(__name__)
 
@@ -189,7 +191,7 @@ class OAuthService:
         treating "none registered" as "anything allowed" would reinstate the
         vulnerability for every client that simply omits the field.
         """
-        if not redirect_uri or not client_id:
+        if not redirect_uri or not client_id or url_is_blocked(redirect_uri, allow_loopback=True):
             return False
 
         raw = None
@@ -231,6 +233,9 @@ class OAuthService:
             registered_redirect_uris = data.get("redirect_uris", [])
             if not isinstance(registered_redirect_uris, list):
                 registered_redirect_uris = []
+            # 127.0.0.1 stays: a desktop client listens there (RFC 8252 §7.3).
+            if any(url_is_blocked(str(u), allow_loopback=True) for u in registered_redirect_uris):
+                return json_response({"error": "invalid_redirect_uri"}, status_code=400, request=request)
 
             cached_client = {
                 "secret": client_secret,

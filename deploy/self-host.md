@@ -93,13 +93,16 @@ scripts/start.sh
 |---|---|
 | 停 | 在跑着的终端窗口按 `Ctrl + C` |
 | 再打开 | 打开终端，`cd iron-m`，再跑 `scripts/start.sh`，然后打开 <http://127.0.0.1:18090/iron/> |
-| 更新到新版本 | 先停，`git pull`，再 `scripts/start.sh` |
+| 备份 | 先停，把整个 `iron-m` 文件夹复制一份（数据在 `.pg/`，密钥在 `.env`，缺一样都打不开）。恢复时放回原来的位置、用原来的文件夹名，换了位置数据库起不来 |
+| 更新到新版本 | 先停，照上一行备份，`git pull`，再 `scripts/start.sh`。更新后别直接退回旧版本，原因见下面"要知道的" |
 | 彻底删掉 | 先停，删掉整个 `iron-m` 文件夹 |
 
 ## 7. 要知道的
 
 - **数据只在你这台电脑上**（`iron-m/.pg/` 里），没有备份，电脑坏了、文件夹删了就没了。
 - `.env` 是这台电脑的数据库密码和密钥，**别发给别人、别删**，删了以前的数据就打不开了。
+- 聊天、计划、记忆、模型密钥在数据库里是加密存的。早先的版本用的是公开的默认密钥，更新后第一次启动会自动换成 `.env` 里你自己的那一把（`PG_ENCRYPTION_KEY`）。
+  **换过之后旧版本打不开这些内容**，还会用默认密钥接着写；真要退回去，把更新前备份的整个文件夹换回去。
 - 你问 IronM 的话、拍的照片，会发给你自己填的模型服务商；查天气时只发城市的经纬度。
 - 只有这台电脑自己能打开；同一个 Wi‑Fi 里的别人、手机 App 都连不上。
 
@@ -169,8 +172,9 @@ docker compose up -d
 | 看它在干什么 | `docker compose logs -f ironm`，按 `Ctrl + C` 退出查看（不会停 IronM） |
 | 停 | `docker compose down`（数据还在） |
 | 再打开 | 先打开 Docker Desktop，再 `docker compose up -d` |
-| 更新到新版本 | `git pull`，再 `docker compose up -d --build`；下压缩包的：下新的压缩包解压，在新文件夹里 `docker compose up -d --build`（数据接着用） |
-| 备份数据库 | 先 `docker compose exec pg pg_dump -U ironm -f /tmp/backup.sql mirobody`，再 `docker compose cp pg:/tmp/backup.sql ironm-backup.sql`，`iron-m` 文件夹里就有一份备份（配图能重新下，不用备份） |
+| 更新到新版本 | 先照下一行备份。`git pull`，再 `docker compose up -d --build`；下压缩包的：下新的压缩包解压，在新文件夹里 `docker compose up -d --build`（数据接着用） |
+| 备份 | 依次跑，备份出来的两个文件放一起、别发给别人，**少了密钥那个，聊天、计划、记忆就打不开**（配图能重新下，不用备份）。早先的版本还没有密钥文件，最后一行会报找不到，不用管：<br>`docker compose exec pg pg_dump -U ironm -f /tmp/backup.sql mirobody`<br>`docker compose cp pg:/tmp/backup.sql ironm-backup.sql`<br>`docker compose exec pg rm /tmp/backup.sql`<br>`docker compose cp ironm:/secrets/keys/pg_encryption_key ironm-backup.key` |
+| 用备份恢复 | 会盖掉现在的数据。新电脑上先照前面跑起来一次。两个备份文件放在 `iron-m` 文件夹里，依次跑（备份里没有密钥文件的，跳过带 `.key` 的那行）：<br>`docker compose stop ironm`<br>`docker compose cp ironm-backup.sql pg:/tmp/backup.sql`<br>`docker compose exec pg sh -c "dropdb -U ironm mirobody && createdb -U ironm mirobody && psql -q -U ironm -d mirobody -f /tmp/backup.sql && rm /tmp/backup.sql"`<br>`docker compose cp ironm-backup.key init:/secrets/keys/pg_encryption_key`<br>`docker compose up -d` |
 | 彻底删掉 | `docker compose down -v --rmi all`（账号、记录、配图、密钥和下载的镜像全删，找不回），再删掉 `iron-m` 文件夹 |
 
 - Docker Desktop 开着时，IronM 会跟着它自动起来；不想要就 `docker compose down`。
@@ -219,6 +223,7 @@ APT_MIRROR=mirrors.aliyun.com
 ### 8. 要知道的
 
 - 数据在 Docker 的数据卷里（名字以 `ironm_` 开头），不在 `iron-m` 文件夹里；删了文件夹数据还在，`docker compose down -v` 才删光。
-- 没有自动备份：Docker Desktop 里的"Clean / Purge data"、卸载 Docker、`docker system prune --volumes` 都会把数据删掉，在意的话先用上面的命令备份数据库。
+- 没有自动备份：Docker Desktop 里的"Clean / Purge data"、卸载 Docker、`docker system prune --volumes` 都会把数据删掉，在意的话先用上面的命令备份。
+- 早先的版本用公开的默认密钥加密数据库里的聊天、计划、记忆、模型密钥，更新后第一次启动会自动换成随机生成的一把。**换过之后旧版本打不开这些内容**；真要退回去：先把代码换回旧版本，再用更新前的备份恢复，最后一行改成 `docker compose up -d --build`（不加 `--build` 跑的还是新版本，会把恢复的数据又换一遍密钥）。那些更新前的备份用默认密钥就能打开，不用了就删掉。
 - 和用脚本跑一样：只有这台电脑自己能打开；问的话和照片会发给你自己填的模型服务商。
 - 用脚本跑过的，那边的账号和数据不会搬过来，要重新注册。

@@ -36,10 +36,10 @@
   <img src="docs/readme/chat-answer-zh.gif" height="460" alt="结合数据回答：问「昨晚只睡了 5 个小时，今天还练吗？」，它拿睡眠、静息心率和平时比，回答「今天照练，但按七成来」（界面是 IronM 网页版，回答是模拟测试里的真实回答，数据是模拟的）" />
 </p>
 
-<img src="docs/readme/home.png" width="190" alt="首页：今天练什么、练到哪些肌肉、每个动作该用多重" />
-<img src="docs/readme/plan.png" width="190" alt="训练计划：一周照片卡，每个动作写这次用多重，能换动作" />
-<img src="docs/readme/live.png" width="190" alt="训练中：做组时屏幕四周亮起红光，摄像头看动作，点数字直接填" />
-<img src="docs/readme/exercise.png" width="190" alt="动作详情：IronM 自己画的动作图，跟着三张图一步步做" />
+<img src="docs/readme/app-home.webp" width="190" alt="打开就是今天练什么、几组、多重" />
+<img src="docs/readme/app-chat.webp" width="190" alt="对话：问下周出差只有哑铃腿怎么练，按原计划和膝盖情况给出替换" />
+<img src="docs/readme/app-eat.webp" width="190" alt="饮食：今天还能吃多少、三大营养、吃过的" />
+<img src="docs/readme/app-record.webp" width="190" alt="记录：这周几次、月历、体重和睡眠" />
 
 </div>
 
@@ -158,11 +158,12 @@
 
 <br/>
 
-底部五个标签：首页、IronM、图鉴、记录、我。在做的手机 App 也是这样。
+网页版和安卓 App 一个样子，底部五个标签：今天、饮食、IronM、记录、图鉴；「我」在今天页右上角。
 
 | 页面 | 内容 |
 |---|---|
-| 🏠 首页 | 今天练什么（带天气），人体图亮出今天练到的肌肉，动作带图横着滑；调整过没有、开始训练、直接打卡；今天吃什么和身体数据两格；这周每天一张卡；顶栏是排行榜热搜 |
+| 🏋️ 今天 | 今天练什么（带天气）、这周七天、每个动作的图和重量；开练、直接打卡；今天还能吃多少和身体数据两格；有要留意的写在最上面 |
+| 🍚 饮食 | 今天还能吃多少，蛋白质、碳水、脂肪各多少；拍一顿或手动记；饮食计划 |
 | 🐧 IronM | 对话，能打字也能说话；改计划、记一餐、改目标出预览卡片；每周周报；能发照片和训练视频 |
 | 🔔 消息 | IronM 一句一句说改了什么、为什么；等你确认的在最下面，直接回"好"或"先不改"；点开看它为什么这么做；按关键字和日期找 |
 | 📖 图鉴 | 动作先选部位；器械按练哪儿找、拍一张认；食物、食谱、连锁店每样带三大营养素色条；训练方案画出一周练几次、按顺序轮哪几次（最上面是跟着博主练）；饮食方案带一天四顿；每页最下面是自己加的 |
@@ -181,16 +182,23 @@
   <sub>IronM 自己画的动作图：221 个动作里 220 个有动图和三张分解图</sub>
 </p>
 
+<p align="center">
+  <img src="docs/readme/app-set.gif" height="460" alt="练一组：点开练，做组时四周亮红光，做完自动倒计时" />
+  <img src="docs/readme/app-wallpaper.gif" height="460" alt="换背景：自带 9 张，也能用自己的照片" />
+</p>
+
 <table>
 <tr>
-<td align="center"><img src="docs/readme/home.png" width="200" alt="首页：今天练什么、练到哪些肌肉、每个动作该用多重" /><br/><sub><b>首页</b><br/>今天练什么、练到哪，每个动作该用多重</sub></td>
-<td align="center"><img src="docs/readme/plan.png" width="200" alt="训练计划：一周照片卡，每个动作写这次用多重，能换动作" /><br/><sub><b>训练计划</b><br/>每个动作写这次多重，能换动作</sub></td>
-<td align="center"><img src="docs/readme/live.png" width="200" alt="训练中：做组时屏幕四周亮起红光，摄像头看动作，点数字直接填" /><br/><sub><b>训练中</b><br/>做组时四周亮红光，点数字直接填</sub></td>
-<td align="center"><img src="docs/readme/exercise.png" width="200" alt="动作详情：IronM 自己画的动作图，跟着三张图一步步做" /><br/><sub><b>动作详情</b><br/>IronM 画的图，跟着图做</sub></td>
+<td align="center"><img src="docs/readme/app-home.webp" width="200" alt="打开就是今天练什么、几组、多重" /><br/><sub><b>今天</b><br/>今天练什么，每个动作多重</sub></td>
+<td align="center"><img src="docs/readme/app-live.webp" width="200" alt="训练中：重量和次数两个大数，按住左右拖就改，做组时四周亮红光" /><br/><sub><b>练的时候</b><br/>一次只管一组，四周亮红光</sub></td>
+<td align="center"><img src="docs/readme/app-plan.webp" width="200" alt="整周计划：哪天练什么、多久" /><br/><sub><b>整周计划</b><br/>看一周怎么排，能换一套</sub></td>
+<td align="center"><img src="docs/readme/app-exercise.webp" width="200" alt="动作详情：IronM 自己画的动作图和要点" /><br/><sub><b>动作怎么做</b><br/>IronM 画的图，跟着图做</sub></td>
 </tr>
 <tr>
-<td align="center"><img src="docs/readme/atlas.png" width="200" alt="图鉴：按部位找动作，也能从这里开始自由训练" /><br/><sub><b>图鉴</b><br/>按部位找动作，也能自由训练</sub></td>
-<td align="center"><img src="docs/readme/record.png" width="200" alt="记录：这个月练了几次、各部位重量涨了多少" /><br/><sub><b>记录</b><br/>这个月练了多少，各部位涨了多少</sub></td>
+<td align="center"><img src="docs/readme/app-foods.webp" width="200" alt="食谱：带图和热量、蛋白质" /><br/><sub><b>食谱</b><br/>按减脂、增肌、早餐挑</sub></td>
+<td align="center"><img src="docs/readme/app-muscle.webp" width="200" alt="肌肉图：这周练到的部位变红" /><br/><sub><b>练到哪了</b><br/>练到哪块亮哪块</sub></td>
+<td align="center"><img src="docs/readme/app-atlas.webp" width="200" alt="图鉴：动作、方案、食物、器械、排行榜" /><br/><sub><b>图鉴</b><br/>动作、食物、方案、器械一处查</sub></td>
+<td align="center"><img src="docs/readme/app-medals.webp" width="200" alt="勋章：还差一点的和拿到的" /><br/><sub><b>勋章</b><br/>做到了才给</sub></td>
 </tr>
 </table>
 
@@ -204,6 +212,14 @@
 4. 跟它说："我想开始练，一周三次，在健身房。"
 
 这是测试版，会经常更新，偶尔有小毛病；特别重要的记录自己也留一份。手机上可以"添加到主屏幕"，像 App 一样打开。
+
+### 📱 安卓 App
+
+1. 到[发布页](https://github.com/thetahealth/ironm/releases/latest)下载 APK，Android 7 及以上能装
+2. 手机提示"未知来源"时选允许；装过旧版的直接盖住装
+3. 用邮箱登录，账号和数据跟网站是同一份
+
+苹果版还没有，先用网页版。
 
 ### 🖥️ 自己部署一份（可选）
 
@@ -245,7 +261,7 @@ IronM 是单 Agent：所有问题都由同一个 AI 回答。问到哪一类，�
 
 **💰 要花钱吗？** IronM 免费。模型费用走你自己的账户，用 DeepSeek 的话问一次大约一分钱，跟着博主练生成一次几分钱。说话转文字、视频转文字用的是服务器上自己装的模型，摄像头看动作、训练视频分析在你自己的手机上算，都不花钱。
 
-**📱 手机上能用吗？** 能，手机浏览器打开 <https://ironm.mirobody.ai> 就行，页面按手机屏幕设计。手机 App 还在做（代码在 `app/`，还没上架）。
+**📱 手机上能用吗？** 能，手机浏览器打开 <https://ironm.mirobody.ai> 就行，页面按手机屏幕设计。安卓也可以装 App，到[发布页](https://github.com/thetahealth/ironm/releases/latest)下载；还没上应用商店，苹果版还没有。
 
 **🔒 数据存在哪？** 用网站的话，存在测试服务器的数据库里，敏感内容加密；自己部署的话，存在你自己电脑的数据库里。两种都一样：只有你问的话和拍的照片会发给你自己配置的模型服务商，查天气只发约 1 公里精度的经纬度。说话和视频在服务器上转成文字，录音和视频转完就删；视频的文字只用来生成方案，选完就删，最多留 7 天。
 

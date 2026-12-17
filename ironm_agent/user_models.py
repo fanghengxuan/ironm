@@ -88,7 +88,11 @@ def check_url(provider: str, base_url: str) -> str:
     开了 IRONM_LOCAL_MODELS 的（自己部署）还可以用 http 和内网、本机地址；云服务器的元数据地址（169.254.x.x 这类）照旧不行。"""
     if provider in PRESETS:
         return PRESETS[provider].base_url
+    from mirobody.utils.net import url_is_blocked
+
     local = local_models()
+    if url_is_blocked(base_url, allow_loopback=local):
+        raise BadAddress("不能用这个地址")
     u = urlparse(base_url.strip())
     if u.scheme not in (("https", "http") if local else ("https",)) or not u.hostname:
         raise BadAddress("接口地址要以 http:// 或 https:// 开头" if local else "接口地址要以 https:// 开头")
@@ -209,11 +213,19 @@ OWN_FAILED = "你填的模型这次没调通，去「我 → 模型和 API」里
 NO_MODEL = "先在「我 → 模型和 API」填你自己的模型，这个功能要用你的模型。"
 
 
+async def _usable(user_id: str, store: ModelStore | None) -> UserModel | None:
+    """他存着的模型；地址里有可疑字符串的（§429 之前存下的）当没填，不去请求。"""
+    from mirobody.utils.net import url_is_blocked
+
+    m = await (store or default_models()).get(user_id)
+    return None if m is None or url_is_blocked(m.base_url, allow_loopback=local_models()) else m
+
+
 async def own_config(
     user_id: str, store: ModelStore | None = None
 ) -> tuple[ModelsConfig, dict[str, str]] | None:
     """这个人自己填的模型的配置和密钥（对话链路自己建模型时用，§167）；没填返回 None，读不到设置时抛出。"""
-    m = await (store or default_models()).get(user_id)
+    m = await _usable(user_id, store)
     return None if m is None else (config_for(m), {KEY_ENV: m.api_key})
 
 
@@ -226,7 +238,7 @@ async def base_routes(user_id: str, store: ModelStore | None = None) -> dict[str
     from mirobody.utils.config.llm import RouteSpec
 
     try:
-        m = await (store or default_models()).get(user_id)
+        m = await _usable(user_id, store)
     except Exception as e:
         _log.warning("user model unavailable for base: error_type=%s", type(e).__name__)
         return SETTINGS_UNREADABLE
@@ -297,6 +309,8 @@ def _why(e: Exception) -> str:
     code = getattr(getattr(e, "response", None), "status_code", None) or getattr(
         e, "status_code", None
     )
+    if isinstance(code, int) and 300 <= code < 400:
+        return "这个地址会跳转到别处，直接填跳转后的地址"
     if code in (401, 403):
         return "密钥不对或没有权限"
     if code == 402:

@@ -20,6 +20,11 @@ import os
 import sys
 from pathlib import Path
 
+# 底座里不登录就能看、IronM 用不上的页面都关掉：
+# 首次设置向导给整台服务器设模型，IronM 每人用自己的，留着就一直对外等人来设（§430）；
+# 接口文档页只在 PRODUCTION: true 时才自动关，IronM 用的是开发配置（§431）
+CLOSED = "SETUP_PAGE: false\nAPI_DOCS: false\n"
+
 
 def main() -> None:
     parser = argparse.ArgumentParser(prog="ironm_agent.server")
@@ -35,6 +40,7 @@ def main() -> None:
     from mirobody.cli import _DEV_CONFIG, _pg_from_url  # 与 mirobody dev 用同一份开发配置
     from mirobody.server import Server
 
+    from ironm_agent import content_key
     from ironm_agent.web import router
 
     pg_url = os.environ.get("PG_URL") or os.environ.get("DATABASE_URL")
@@ -43,6 +49,7 @@ def main() -> None:
     for name in ("JWT_KEY", "CONFIG_ENCRYPTION_KEY"):
         if not os.environ.get(name):
             sys.exit(f"需要在 .env 里设置 {name}")
+    key = content_key.own_key()
     pg = _pg_from_url(pg_url)
     overlay = _DEV_CONFIG.format(
         host=json.dumps(args.host),
@@ -50,7 +57,7 @@ def main() -> None:
         jwt_key=os.environ["JWT_KEY"],
         config_key=os.environ["CONFIG_ENCRYPTION_KEY"],
         **{key: json.dumps(value, ensure_ascii=False) for key, value in pg.items()},
-    )
+    ) + CLOSED
     files: list[str | io.StringIO] = [io.StringIO(overlay)]
     extra = os.environ.get("IRONM_EXTRA_CONFIG", "")
     if extra:
@@ -62,6 +69,7 @@ def main() -> None:
         if not path.is_file():
             sys.exit(f"IRONM_EXTRA_CONFIG 指向的文件不存在：{path}")
         files.append(str(path))
+    content_key.ensure(pg_url, key)
     print(f"AI 健身管家（iron-m，mirobody 底座）— http://{args.host}:{args.port}/iron/")
     _own_models_for_base()
     asyncio.run(Server.start(yaml_files=files, fastapi_routers=[router]))
@@ -76,7 +84,7 @@ def serve_with(configs: list[str], host: str, port: int) -> None:
     missing = [c for c in configs if not Path(c).is_file()]
     if missing:
         sys.exit(f"配置文件不存在：{'、'.join(missing)}")
-    listen = io.StringIO(f"HTTP_HOST: {json.dumps(host)}\nHTTP_PORT: {port}\nHTTP_SERVER_NAME: iron-m\n")
+    listen = io.StringIO(f"HTTP_HOST: {json.dumps(host)}\nHTTP_PORT: {port}\nHTTP_SERVER_NAME: iron-m\n{CLOSED}")
     print(f"AI 健身管家（iron-m，并入 mirobody）— http://{host}:{port}/iron/")
     _own_models_for_base()
     asyncio.run(Server.start(yaml_files=[*configs, listen], fastapi_routers=[router]))
