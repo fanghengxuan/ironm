@@ -216,3 +216,6 @@ button.hb-move { cursor: pointer; }
 .flash { background: #2c2c30; color: #fff; box-shadow: var(--edge), 0 10px 30px rgb(0 0 0 / 50%); }
 .lr-bar b, .lr-head i { background: #fff; }
 .live-cheer { background: #2c2c30; color: #fff; box-shadow: var(--edge), 0 10px 30px rgb(0 0 0 / 50%); }  /* 盖在进度条上，底要实 */
+/* §436 登录页底部：下载 App */
+.lg-links { display: flex; justify-content: center; gap: 20px; margin: 10px 0 0; font-size: 14px; }
+.lg-links a { color: #fff; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }

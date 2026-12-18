@@ -170,6 +170,11 @@ async function api(path, opts = {}) {
 // 确认卡片的地址；force：计划在出卡后改过、他看了提示仍要用这张覆盖（§333 需求 3）
 const draftUrl = (id, action, force = false) => `/iron/api/drafts/${encodeURIComponent(id)}/${action}${force ? "?force=true" : ""}`;
 // 没填自己的模型（§167）：服务端回 428；出错的地方用 errLine 给"去填模型"的入口
+// §436：和 README 里的地址一致
+const APP_URL = "https://github.com/thetahealth/ironm/releases/latest";
+function projectLink(label, repo = "ironm") {
+  return h("a", { href: "https://github.com/thetahealth/" + repo, target: "_blank", rel: "noopener" }, label);
+}
 const NO_MODEL = "先在「我 → 模型和 API」填你自己的模型，这个功能要用你的模型。";
 function noModelError(body) { const e = new Error(body?.detail || NO_MODEL); e.noModel = true; return e; }
 function errLine(err, cls = "error") {
@@ -6196,7 +6201,7 @@ async function me(view) {
   const [mine, tr] = await Promise.all([profile().catch(() => null), api("/iron/api/training").catch(() => null)]);
   const row = (ic, name, sub, act) => {
     const kids = [h("span", { class: "me-ic" }, icon(ic, "sm")), h("span", { class: "me-name" }, name), sub ? h("small", {}, sub) : null, icon("chevron", "xs")];
-    return typeof act === "string" ? h("a", { class: "me-row", href: act }, ...kids) : h("button", { class: "me-row", type: "button", onclick: act }, ...kids);
+    return typeof act === "string" ? h("a", { class: "me-row", href: act, ...(act.startsWith("#") ? {} : { target: "_blank", rel: "noopener" }) }, ...kids) : h("button", { class: "me-row", type: "button", onclick: act }, ...kids);
   };
   const group = (ic, title, ...rows) => h("section", { class: "me-group" }, h("h2", { class: "me-group-h" }, icon(ic, "sm"), title), h("nav", { class: "card me-rows", "aria-label": title }, ...rows));
   const done = (tr?.workouts || []).filter((x) => x.done !== false && !x.rest);
@@ -6213,13 +6218,15 @@ async function me(view) {
       row("note", "我的文件", "", async () => { const box = h("div", {}, h("p", { class: "muted" }, "正在读取…")); openSheet("我的文件", box); box.replaceChildren(await filesSection()); })),
     group("user", "账号与模型",
       row("coach", "模型和 API", "可以用自己的模型", () => modelSheet()),
-      row("info", "说明", "", () => openSheet("说明", h("p", { class: "muted" }, ABOUT)))),
+      row("info", "说明", "", () => openSheet("说明", h("p", { class: "muted" }, ABOUT))),
+      row("download", "下载安卓 App", "", APP_URL)),
     group("file", "账号与隐私",
       row("download", "导出我的数据", "下载成文件", exportSheet),
       row("book", "隐私政策", "", "#privacy"),
       row("note", "用户协议", "", "#terms"),
       row("x", "注销账号", "删掉 IronM 里你的数据", deleteSheet)),
-    h("button", { class: "btn danger block", type: "button", onclick: signOut }, icon("logout", "sm"), "退出登录"));
+    h("button", { class: "btn danger block", type: "button", onclick: signOut }, icon("logout", "sm"), "退出登录"),
+    h("p", { class: "muted legal-line" }, "IronM 是开源项目，", projectLink("在 GitHub 上查看源码、提问题")));
 }
 
 
@@ -7422,7 +7429,8 @@ function loginView(view) {
     foot.replaceChildren(
       h("div", { class: "lg-hello" }, h("img", { src: "/iron/avatar-v1.png", width: "48", height: "48", alt: "", "aria-hidden": "true" }),
         h("div", {}, h("b", {}, title), line)),
-      h("p", { class: "lg-fine" }, q, h("button", { type: "button", onclick: to(k) }, link)));
+      h("p", { class: "lg-fine" }, q, h("button", { type: "button", onclick: to(k) }, link)),
+      h("p", { class: "lg-links" }, h("a", { href: APP_URL, target: "_blank", rel: "noopener" }, "下载安卓 App")));
   };
   form.addEventListener("submit", async (e) => {
     e.preventDefault(); msg.className = "error lg-msg"; msg.textContent = "";
@@ -7449,7 +7457,8 @@ function loginView(view) {
   // 上半屏露出背景画，字标压在画上（§434，和 App 一样）
   view.append(h("div", { class: "lg" },
     h("div", { class: "lg-hero" }, h("h1", { class: "lg-name" }, h("img", { src: "/iron/word-v1.png", alt: "IronM", height: "36" })),
-      h("p", { class: "lg-say" }, "AI 健身助手，按你的情况排训练")),
+      h("p", { class: "lg-say" }, "AI 健身助手，按你的情况排训练"),
+      h("p", { class: "lg-say" }, "开源项目 · ", projectLink("GitHub"), " · 基于 ", projectLink("Mirobody", "mirobody"))),
     h("div", { class: "lg-sheet" }, tabs, form, foot)));
 }
 
