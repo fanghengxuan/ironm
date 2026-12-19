@@ -295,6 +295,8 @@ REMEMBER_SCHEMA: dict[str, Any] = {
                             "lasting": {"type": "string", "enum": ["long", "short"],
                                         "description": "long（一直要照顾）或 short（某一天、这几天）"},
                             "until": {"type": "string", "description": "event、followup 的截止日 YYYY-MM-DD"},
+                            "until_by": {"type": "string", "enum": ["said", "guess"],
+                                         "description": "写了 until 才写：他说了哪天、多久写 said，你估的写 guess（§447）"},
                             "topic": {"type": "string",
                                       "description": "preference、diet、style：说的是哪样东西，一个词（跑步、牛肉），要是他话里有的；"
                                                      "同一样东西有了新说法就 update 原来那条"},

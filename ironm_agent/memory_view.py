@@ -135,6 +135,12 @@ def in_effect(items: Sequence[Item], at: datetime | None = None) -> list[Item]:
 
 
 EXTRACT_KEEP = 7  # 近况、待跟进到期后还给整理记忆的模型看几天（§205）
+GUESS_KEEP = 30  # 估出来的期限过了还带几天、整理时还给模型看几天（§448）
+
+
+def guessed(item: Item) -> bool:
+    """近况的期限是估的（§447）：模型标了 guess，或没写期限按 7 天兜底。"""
+    return item.category == "event" and (item.until is None or bool(item.data.get("guessed_until")))
 
 
 def for_extract(items: Sequence[Item], today: date) -> list[Item]:
@@ -150,7 +156,7 @@ def for_extract(items: Sequence[Item], today: date) -> list[Item]:
         if x.category in ("event", "followup"):
             end = (x.updated.astimezone().date() if x.status == "resolved"
                    else x.until or x.created.astimezone().date() + timedelta(days=EVENT_DAYS))  # fmt: skip
-            if (today - end).days > EXTRACT_KEEP:
+            if (today - end).days > (GUESS_KEEP if x.status != "resolved" and x.category == "event" else EXTRACT_KEEP):
                 continue
         if x.category == "advice" and advice_expired(x, today):
             continue
@@ -204,7 +210,7 @@ class Recall:
     def of(cls, items: Sequence[Item], at: datetime | None = None) -> Recall:
         usable = [x for x in in_effect(items, at) if x.status in ("active", "resolved")
                   and x.category != "followup"]  # 待跟进只在四层记忆里用（§73）  # fmt: skip
-        advice = [x for x in usable if x.category == "advice"][-ADVICE_KEEP:]
+        advice = [x for x in usable if x.category == "advice" and x.status == "active"][-ADVICE_KEEP:]  # 结束了的不带（§445）
         facts = [x for x in usable if x.category != "advice"]
         kept = trim(facts)
         kept.sort(key=lambda x: (ORDER.index(x.category), x.created))

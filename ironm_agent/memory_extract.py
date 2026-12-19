@@ -43,7 +43,7 @@ _PROMPT = """你负责替健身管家 IronM 记住"这个用户本人"的情况�
 类别（category 用英文代号）：
 - special 特殊情况：孕期、心脏病、糖尿病、高血压、近期做过手术（系统按这一类提醒运动风险）
 - injury 伤病与身体状况：伤病的部位和左右、怎么引起、什么动作会疼、医生的诊断与限制（如不建议跳）、慢性病。体态问题（圆肩、驼背、骨盆前倾）不是伤病：他说想改善的记成 goal，只是问怎么改善（「久坐圆肩怎么改善」）不记
-- equipment 器械与场地：不在这里记（器材变了由管家先问他、确认后存，§344）；他对器材的评价（太轻、不好用、不想用）记成 preference
+- equipment 器械与场地：不在这里记（器材变了由管家先问他、确认后存，§344）；他对器材的评价（太轻、不好用、不想用）记成 preference；临时的（"这几天出差住酒店，只带了弹力带""小区健身房这周装修，去公司楼下练"）记成 event，instead_of 写已有记忆里"器械与场地"那条的编号
 - schedule 可练时间与作息：哪几天能练、几点、每次多久，几点睡、几点起
 - diet 饮食限制与习惯：素食、过敏、不耐受、忌口、正在吃的补剂和剂量、饮食习惯
 - preference 喜好与讨厌：喜欢或讨厌的运动、动作、训练方式
@@ -58,16 +58,19 @@ _PROMPT = """你负责替健身管家 IronM 记住"这个用户本人"的情况�
 1. 只记用户明确说的、关于他本人的情况。不记：打招呼和闲聊；一般知识提问（问"肌酸怎么吃"不代表他在吃）；别人的情况（"我爸有高血压"是他爸的事）；假设（"如果我膝盖疼怎么办"不代表他膝盖疼）；否定的说法不能记成有（"没有伤病"不能记出任何伤病）；问句里带出的事不等于他有这件事（"肌酐含量高了怎么办""今天不是周一吗"不能记成他肌酐高、今天练什么），问句里顺带说了自己的近况（"我吃了布洛芬能练吗"）可以记那部分。
 2. content 是一句简短的陈述，不超过 40 字，保留原话里的具体信息：部位和左右、重量、时间、次数、程度、原因；不加原话里没有的推测和判断（如"未痊愈""没有就医""需要注意"）。数字照原话写，不换算。只写他说了的：教练这一轮怎么安排、建议了什么不写进他的记忆（关键决定记成 advice），也不写"还没说""没问"这类旁白。一句话里说了几类事（目标和器械）分开记。别的记忆里的事不当背景写进这一条（建议写"先减少跑量"，不写"针对左膝旧伤，先减少跑量"；饮食写"现在能吃一点辣"，不写"去成都出差一周后能吃一点辣"）：背景变了（改口成右膝、出差结束）这条就跟着错了。
 3. quote 是从用户这一轮的话里一字不差摘出的一段，能支撑这条记忆；advice 的 quote 从教练这一轮的回答里一字不差地摘。
-4. 和已有记忆是同一件事的新情况，用 update，target 写那条记忆的编号，content 写合并后的完整新说法（如原来"家里有一对哑铃"，现在说"最重的是 15 公斤"，更新成"家里有一对哑铃，最重 15 公斤"；目标、可练时间、伤病情况变了也用 update）。已经好了、不再适用的，用 resolve，target 写编号，content 写现在的情况；他说好了、结束了、取消了（"身体好了""不出差了"），把还在生效的那几条近况和待跟进都 resolve，不新增"已结束"。改了以前给过的建议（同一件事给了新的量），用 update 指向那条建议。他说已有的长期情况还是这样、推测的（待确认）那条说对了，用 confirm，target 写编号，content 不写；推测的说不对，resolve 那条。新的、不同的事用 add。后来说的、新买的器械是给原来那条器械补充，用 update，content 写合起来的（原来"在家练，有哑铃"，现在说"还买了壶铃"，更新成"在家练，有哑铃和壶铃"）。
+4. 和已有记忆是同一件事的新情况，用 update，target 写那条记忆的编号，content 写合并后的完整新说法（如原来"家里有一对哑铃"，现在说"最重的是 15 公斤"，更新成"家里有一对哑铃，最重 15 公斤"；目标、可练时间、伤病情况变了也用 update）。已经好了、不再适用的，用 resolve，target 写编号，content 写现在的情况；他说好了、结束了、取消了（"身体好了""不出差了"），把还在生效的那几条近况和待跟进都 resolve，不新增"已结束"。他没直接说结束，但这一轮说的事表明某件近况、临时情况已经不在了（又照原来那样做了，如说过跑道在修、现在说在小区跑了一圈），也 resolve 那一条（§451）。改了以前给过的建议（同一件事给了新的量），用 update 指向那条建议。他说已有的长期情况还是这样、推测的（待确认）那条说对了，用 confirm，target 写编号，content 不写；推测的说不对，resolve 那条。新的、不同的事用 add。后来说的、新买的器械是给原来那条器械补充，用 update，content 写合起来的（原来"在家练，有哑铃"，现在说"还买了壶铃"，更新成"在家练，有哑铃和壶铃"）。
 5. inferred 只在内容是你根据他的话推测出来、他并没有直接说的时候写 true。能不推测就不推测。
 6. 每条写 lasting：long（以后一直要照顾到：习惯、伤病、器械、目标、水平）或 short（只关于某一天、这几天：这顿吃了什么、今天练了什么、今天累、这周出差）；short 的系统记成 event。一顿饭吃了什么、一次训练练了什么不记（饮食记录、训练记录里有）。明显是临时的变化（"这两周出差""下周旅游""最近加班"）记成 event，不要 update 或 resolve 原来的器械、时间和目标；长期的变化（"我换健身房了""现在每天只有半小时"）才 update 原来那条。
+   临时的变化暂时代替了一条已有的长期记忆（"蛋白粉喝完了，这几天先吃鸡蛋"代替"每天一勺蛋白粉"，"孩子发烧，这几天只能早上练"代替"晚上 8 点练"）：记成 event，写 instead_of：被代替的那条的编号，原来那条不 update、不 resolve，到期后它照常算数。
 7. 没有要记的，输出空列表。
 
-8. event 写 until（到哪天为止，YYYY-MM-DD，含这天），按今天的日期算："这周"写这周日，"这两天"写明天，"这几天"写 3 天后，"下周"写下周日，说了具体日子照写；实在看不出写 7 天后。
+8. event 写 until（到哪天为止，YYYY-MM-DD，含这天），按今天的日期算："这周"写这周日，"这两天"写明天，"这几天"写 3 天后，"下周"写下周日，说了具体日子照写；他没说多久的，按这类事一般多久估一个日子（等快递到货几天、感冒一周左右、扭伤两三周、出差按说的行程）。同时写 until_by：他说了具体日子或明确多久（这周、这两天、下周一、出差到周五）写 said，要你估的（这几天、先……、还没到货）写 guess。过了估的日子他说还没结束：update 那一条，重新估到哪天（§447）。
 9. preference、diet、style、event、advice、followup 写 topic：这条说的是哪样东西、关于什么事，一个词（跑步、牛肉、蛋白粉、回答长短；出差、感冒、搬家；深蹲、蛋白质），要是他的话或 content 里有的词（advice 是回答或 content 里有的）。已有记忆写了主题、说的又是同一样东西，就用同一个词；同一样东西有了新说法（原来喜欢、现在不想了；原来不吃、现在吃了），用 update 指向原来那条。
 10. 他说的是以前发生、以前开始的事（"上周三扭了脚""上个月开始吃肌酸""去年做过手术""三天前开始咳嗽"），写 since：那天或开始那天（YYYY-MM-DD），按今天的日期算；说的是一段时间（上个月、去年）写那段时间的第一天。今天的事、只说"最近""以前""一直"看不出哪天的不写。
+11. advice 只在某件近况期间有效的（"出差那几天用跑步机""断货期间多吃鸡蛋""脚好之前先骑车"），写 during：那条近况的编号；是这一轮新记的近况写 new。那件事结束了，这条建议也就不用了。
+12. 说的是以后才开始的事（"下周开始控糖""下周搬家""月底开始备赛"），写 starts：开始那天（YYYY-MM-DD），按今天的日期算；现在已经在做的不写（§451）。
 
-只输出 JSON：{"ops": [{"op": "add|update|resolve|confirm", "target": "已有记忆的编号（add 不写）", "category": "...", "content": "...", "quote": "...", "inferred": false, "lasting": "long|short", "until": "event 才写", "topic": "preference、diet、style、event、advice、followup 才写", "since": "以前发生、以前开始的才写"}]}"""
+只输出 JSON：{"ops": [{"op": "add|update|resolve|confirm", "target": "已有记忆的编号（add 不写）", "category": "...", "content": "...", "quote": "...", "inferred": false, "lasting": "long|short", "until": "event 才写", "until_by": "said|guess，写了 until 才写", "topic": "preference、diet、style、event、advice、followup 才写", "since": "以前发生、以前开始的才写", "instead_of": "临时代替已有长期记忆时才写", "during": "advice 只在某件近况期间有效时才写", "starts": "以后才开始的事才写"}]}"""
 
 # 回答后既要整理记忆又要记今天的状态时，合成一次调用（§207）：在上面的提示词后面加这一段
 _STATE_PROMPT = """
@@ -325,6 +328,12 @@ def _problem(
     category = raw.get("category") or (target.category if target else None)
     if category not in CATEGORIES:
         return None, "未知的类别"
+    instead = items.get(str(raw.get("instead_of") or ""))
+    if (instead is not None and kind in ("add", "update") and instead.status == "active"
+            and instead.category in _PROFILE and instead.category not in ("injury", "special")):  # fmt: skip
+        kind, category, target = "add", "event", None  # 标了临时代替哪条：另记近况（§445、器材 §446）
+    else:
+        instead = None
     if category == "equipment":  # 器材先在回答里问他、确认了由保存器材的工具存（§344），这里不记、不合并
         return None, "器材不在这里记：要先在回答里问他，他确认了用保存器材的工具存"
     content = str(raw.get("content") or "").strip() or (target.content if target else "")
@@ -360,6 +369,7 @@ def _problem(
     once = (
         category in _ONE_OFF_KINDS
         and kind == "add"
+        and raw.get("lasting") != "long"  # 模型标了长期就听模型的（"我午饭都是自己带饭"，§444）
         and bool(_ONE_OFF.search(quote))
         and not _HABIT.search(quote)
     )
@@ -380,10 +390,19 @@ def _problem(
     ):
         kind, category, target = "add", "event", None  # 临时的变化不覆盖长期记忆
     until = None
+    link: dict[str, str] = {}
     if category == "advice":  # 说今天、明天、这周的建议到那天为止（§109 需求 4）；在写成日期之前看
         until = advice_until(content, today or date.today())
+        during = str(raw.get("during") or "")
+        event = items.get(during)
+        if event is not None and event.category == "event" and event.status == "active":  # 属于哪件近况（§445）
+            until = event.until or event.created.astimezone().date() + timedelta(days=7)  # 没写到期日的近况按 7 天（§73）
+            link = {"event": event.id, "event_key": event.key or ""}
+        elif during == "new":  # 这一轮新记的近况：validate 里接上
+            link = {"event": "new"}
+    given = until_of(raw.get("until"), today)
     if category in ("event", "followup"):
-        until = until_of(raw.get("until"), today) or (target.until if target else None)
+        until = given or (target.until if target else None)
         if until is None and short:  # 只关于这一天：到说的那天为止
             until = today or date.today()
         if until is None and category == "followup":  # 待跟进没写哪天：一周后（§73）
@@ -402,6 +421,8 @@ def _problem(
         category == "injury" and bool(_HEALED.search(content))
         and not _STILL.search(content) and not _STILL.search(quote)
     )  # 伤病说好了也按结束（§158）；原话是"好多了、还有点"这类好转的说法不算好了，旧伤照旧生效（§215）
+    if ended and category == "event" and given is not None and given > (today or date.today()):
+        ended = False  # 模型给了今天以后的新期限：还在继续，"还没结束"不当结束（§448）
     if (kind == "resolve" and category == "injury" and target is not None and target.status != "pending"
             and (_EASING.search(content) or _EASING.search(quote))):  # fmt: skip
         kind = "update"  # 模型直接交"已解决"、原话却是好转的说法：同样按更新记（§285）；推测的说不对照旧作废（§154）
@@ -477,6 +498,18 @@ def _problem(
             data = {**data, "since": since.isoformat()}
         elif target is not None and target.data.get("since") and "since" not in data:
             data = {**data, "since": target.data["since"]}
+    if kind != "resolve" and category not in ("advice", "followup"):  # 以后才开始的事：开始那天（§451）
+        starts = starts_of(raw.get("starts"), today)
+        if starts is not None:
+            data = {**data, "starts": starts.isoformat()}
+        elif target is not None and target.data.get("starts") and "starts" not in data:
+            data = {**data, "starts": target.data["starts"]}
+    if category == "event" and kind != "resolve" and _guessed(raw, given, target, until, today):
+        data = {**data, "guessed_until": True}  # 期限是估的：过了先当"没确认"，不悄悄丢掉（§447）
+    if instead is not None:
+        data = {**data, "instead_of": instead.id}
+    if link:
+        data = {**data, **link}
     content = absolute(content, today or date.today())  # "今天"写成日期（§103），数字核对在这之前
     op = Op(cast(Literal["add", "update", "resolve", "confirm"], kind), cast(Category, category), content,
             quote, target, inferred, until, data, key, doubt)  # fmt: skip
@@ -544,16 +577,20 @@ def asked_in(quote: str, text: str) -> bool:
 _TODAY_WORDS = re.compile(r"今天|今晚|今早|今日|这次|这一次|本次|当天")
 _TOMORROW_WORDS = re.compile(r"明天|明早|明晚")
 _WEEK_WORDS = re.compile(r"这周|本周|这一周")
+_FEW_DAYS_WORDS = re.compile(r"这几天|这两天")
+FEW_DAYS = 3  # "这几天"的建议到说的那天往后第几天（§444）
 
 
 def advice_until(content: str, today: date) -> date | None:
-    """建议说的是今天、明天、这周：到那天为止；别的不写（按 14 天过期）。"""
+    """建议说的是今天、明天、这周、这几天：到那天为止；别的不写（按 14 天过期）。"""
     if _TODAY_WORDS.search(content):
         return today
     if _TOMORROW_WORDS.search(content):
         return today + timedelta(days=1)
     if _WEEK_WORDS.search(content):
         return today + timedelta(days=6 - today.weekday())
+    if _FEW_DAYS_WORDS.search(content):
+        return today + timedelta(days=FEW_DAYS)
     return None
 
 
@@ -607,6 +644,17 @@ def same_event(content: str, items: Iterable[Item], today: date) -> Item | None:
     return None
 
 
+def _guessed(raw: Mapping[str, Any], given: date | None, target: Item | None, until: date | None,
+             today: date | None) -> bool:
+    """近况的期限是不是估的（§447）：这次写了日子看模型标的 until_by，没写就沿用原来那条；
+    都没有的按 7 天兜底，也是估的；只关于今天的不算。"""
+    if given is not None:
+        return raw.get("until_by") != "said"
+    if target is not None and target.category == "event" and target.until is not None and target.until == until:
+        return bool(target.data.get("guessed_until"))
+    return until is None or until > (today or date.today())
+
+
 def until_of(raw: Any, today: date | None = None) -> date | None:
     """近况的到期日：今天到 UNTIL_DAYS 天以内的日期才认，别的当作没写。"""
     try:
@@ -623,6 +671,19 @@ _WHEN = re.compile(
     r"上周|上个?星期|上个?礼拜|上个?月|上上|去年|前年|前天|昨天|昨晚|大前天|[一二三四五六七八九十两几\d]+\s*(?:天|周|个?星期|个?礼拜|个?月|年)(?:以?前|之前)|"
     r"周[一二三四五六日天]|星期[一二三四五六日天]|礼拜[一二三四五六日天]|\d+\s*[号日]|\d+\s*月|[一二三四五六七八九十]+月|年初|年底|月初|月底|开年|春节|国庆|那天|那次"
 )
+
+
+STARTS_DAYS = 90  # 以后才开始的事最远记多久以后的
+
+
+def starts_of(raw: Any, today: date | None) -> date | None:
+    """以后才开始的事哪天开始（§451）：今天以后、STARTS_DAYS 天以内才认，别的当作没写。由模型判断，不看字面。"""
+    try:
+        day = date.fromisoformat(str(raw or "").strip()[:10])
+    except ValueError:
+        return None
+    today = today or date.today()
+    return day if today < day <= today + timedelta(days=STARTS_DAYS) else None
 
 
 def since_of(raw: Any, today: date | None, quote: str) -> date | None:
@@ -722,7 +783,8 @@ def validate(
         if op.category == "advice" and sum(o.category == "advice" for o in ops) >= MAX_ADVICE:
             rejected.append("给过的建议超过每轮上限")
             continue
-        if op.op == "add" and op.category == "event" and _ENDED.search(op.content):
+        if (op.op == "add" and op.category == "event" and _ENDED.search(op.content)
+                and not (op.until is not None and op.until > (today or date.today()))):  # 带新期限的是还在继续（§448）
             # 说的是结束、好了、取消了：关掉同一类还在生效的近况和待跟进，不新增"已结束"（§109 需求 3）
             for x in items.values():
                 if (x.category in ("event", "followup") and x.status == "active" and x.id not in touched
@@ -731,6 +793,7 @@ def validate(
                     ops.append(Op("resolve", x.category, op.content, op.quote, x))
             continue
         ops += _one_per_code(op, items, touched)
+    ops = _tie_advice(ops, items, touched, today or date.today())
     changed = {o.target.id for o in ops if o.target is not None and o.op != "confirm"}
     kept: list[Op] = []
     for o in ops:  # 同一条这一轮已经改了、结束了，或确认了两次：确认不再另算
@@ -741,6 +804,28 @@ def validate(
         kept.append(o)
     kept.sort(key=lambda o: o.op == "confirm")  # 确认排在最后：超过上限时先丢确认，不丢新说的（复核 11-03）
     return kept[:MAX_OPS], rejected
+
+
+def _tie_advice(ops: list[Op], items: Mapping[str, Item], touched: set[str], today: date) -> list[Op]:
+    """建议跟着所属的近况（§445）：属于这一轮新记的近况的，期限跟它；近况这一轮结束了，属于它的建议一起结束。"""
+    new_event = next((o for o in ops if o.category == "event" and o.op in ("add", "update")), None)
+    out = []
+    for o in ops:
+        if o.category == "advice" and o.data.get("event") == "new":
+            data = {k: v for k, v in o.data.items() if k != "event"}
+            if new_event is not None:
+                data["event_key"] = new_event.key
+                o = replace(o, until=new_event.until or today + timedelta(days=7), data=data)  # 没写到期日按 7 天（§73）
+            else:
+                o = replace(o, data=data)
+        out.append(o)
+    for ended in [o.target for o in out if o.op == "resolve" and o.target is not None and o.target.category == "event"]:
+        for x in items.values():
+            if (x.category == "advice" and x.status == "active" and x.id not in touched
+                    and (x.data.get("event") == ended.id or (ended.key and x.data.get("event_key") == ended.key))):  # fmt: skip
+                touched.add(x.id)
+                out.append(Op("resolve", "advice", x.content, x.evidence, x))
+    return out
 
 
 def joined(first: str, second: str) -> str:

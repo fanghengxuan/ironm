@@ -41,7 +41,7 @@ SPECIALS: dict[str, tuple[str, re.Pattern[str]]] = {
     "pregnancy": ("孕期", re.compile(r"怀孕|孕\s*\d+\s*周|孕期|孕妇|孕中|孕晚|孕早")),
     "cardiac": ("心脏病", re.compile(r"心脏病|冠心病|心梗|心肌梗|支架|搭桥|心衰|心律失常|房颤|心肌炎")),
     "diabetes": ("糖尿病", re.compile(r"糖尿病")),
-    "hypertension": ("高血压", re.compile(r"高血压")),
+    "hypertension": ("高血压", re.compile(r"高血压|血压(?:有点|偏|很|比较)?高|降压药")),  # "血压高""在吃降压药"也算（§451）
     "surgery": ("近期手术", re.compile(r"手术")),
 }  # fmt: skip
 POSTURE = re.compile(

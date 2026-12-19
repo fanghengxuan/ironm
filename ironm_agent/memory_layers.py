@@ -23,7 +23,15 @@ from typing import Any
 
 from ironm_agent.memory_extract import norm
 from ironm_agent.memory_store import CATEGORIES, Item, absolute, happened
-from ironm_agent.memory_view import ADVICE_KEEP, EVENT_DAYS, fading, in_effect, trim
+from ironm_agent.memory_view import (
+    ADVICE_KEEP,
+    EVENT_DAYS,
+    GUESS_KEEP,
+    fading,
+    guessed,
+    in_effect,
+    trim,
+)
 
 PROFILE: tuple[str, ...] = (
     "goal",
@@ -36,7 +44,8 @@ PROFILE: tuple[str, ...] = (
     "preference",
     "style",
 )
-ASK_GRACE = 3  # 过了结束日几天内问一句"结束了吗"，之后当已结束
+INJURY_ASK = 2  # 伤病、特殊情况说了几天以上没更新，用到时先问一句现在怎么样（§451）
+GUESS_ASK = 7  # 估出来的结束日过了几天内在"该问的"里问一句（§448；情景记忆里带 GUESS_KEEP 天）
 DUE_KEEP = 7  # 到期的待跟进过期几天后不再带
 ASK_MAX = 3  # 每轮最多带几条该问的
 NEAR_MAX = 5  # 说法相近的一次最多补几条
@@ -66,6 +75,14 @@ def _md(d: date) -> str:
 def said(x: Item) -> str:
     """交给模型的内容：存的"今天、昨天"按说的那天换成日期（§103，旧记忆不用改数据）。"""
     return absolute(x.content, _day(x))
+
+
+def _starts(x: Item) -> date | None:
+    """以后才开始的事哪天开始（§451）；没记就是 None。"""
+    try:
+        return date.fromisoformat(str(x.data.get("starts") or "")[:10])
+    except ValueError:
+        return None
 
 
 def since_text(x: Item) -> str:
@@ -166,6 +183,12 @@ def layers(items: Sequence[Item], today: date) -> Layers:
             if fading(x, today)
             else ""
         )  # §157
+        start = _starts(x)
+        if start is not None and start > today:  # 以后才开始的事（§451）
+            stale += f"，打算{_md(start)}开始，还没开始：现在按平时答"
+        elif (x.category in ("injury", "special") and x.status == "active"
+              and (quiet := (today - x.updated.astimezone().date()).days) >= INJURY_ASK):  # fmt: skip
+            stale += f"，{quiet}天没听他说了：用到时（今天练不练、能不能做）先问一句现在怎么样"  # §451：药、伤病拿不准就问
         out.profile.append(f"{h}｜{CATEGORIES[x.category]}{state}：{said(x)}{mark}"
                            f"（{since_text(x)}{_md(x.updated.astimezone().date())}，{src}{stale}）")  # fmt: skip
         if x.status == "pending":
@@ -173,13 +196,22 @@ def layers(items: Sequence[Item], today: date) -> Layers:
 
     for x in sorted((x for x in live if x.category == "event" and x.status == "active"), key=_day):
         end = event_end(x)
-        if end >= today:
-            until = f"，到{_md(end)}" if x.until else ""
+        guess = guessed(x)  # 期限是估的（§447）
+        start = _starts(x)
+        if start is not None and start > today:  # 以后才开始的事（§451）
+            out.episodes.append(f"{handle(x)}｜{said(x)}（{_md(_day(x))}说的，打算{_md(start)}开始，还没开始：现在按平时答）")
+        elif end >= today:
+            until = f"，{'估计' if guess else ''}到{_md(end)}" if x.until else ""
             out.episodes.append(f"{handle(x)}｜{said(x)}（{since_text(x)}{_md(_day(x))}说的{until}）")
-        elif (today - end).days <= ASK_GRACE:
-            out.asks.append(
-                f"{handle(x)}｜「{said(x)}」说到{_md(end)}为止，没听他说结束：可以问一句是不是结束了"
+        elif guess and (today - end).days <= GUESS_KEEP:  # 估的日子过了：不悄悄丢掉，原来的习惯照常在画像里（§448）
+            h = handle(x)
+            out.episodes.append(
+                f"{h}｜{said(x)}（{since_text(x)}{_md(_day(x))}说的，估计到{_md(end)}，过了没听他说结束：不确定还在不在。"
+                "按平时的情况答，补一句如果还没结束怎么办）"
             )
+            if (today - end).days <= GUESS_ASK:  # 只在刚过的几天问，不天天追问
+                out.asks.append(f"{h}｜「{said(x)}」估计到{_md(end)}，没听他说结束：可以问一句结束了没有")
+        # 说的期限过了：不再带、不再问，按平时答（§451，用户 12-18）；整理记忆时 30 天内照样看得到（§448）
     advice = [x for x in live if x.category == "advice" and x.status == "active"
               and x.id in counts]  # 过期的建议不再带（§109）  # fmt: skip
     for x in sorted(advice, key=_day)[-ADVICE_KEEP:]:
