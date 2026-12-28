@@ -7,7 +7,7 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from typing import Any, Protocol
@@ -23,13 +23,19 @@ FIRST = 3  # 用户说了几句之后写第一次
 EVERY = 4  # 之后每多几句更新一次
 SHOW = 2  # 新会话带几个别的会话的摘要
 SHOW_DAYS = 14  # 多少天没更新的摘要不再带（§205）
-MAX_CHARS = 600  # §259：写清目标、定了什么、在做什么、还挂着什么，300 字放不下
+MAX_CHARS = 600  # 三栏加起来（§259、§506）
+
+# 三栏各自限长（§506）：以前写成一段、超了从末尾截，写在最后的"还没办的"最先丢
+PARTS = (("told", "他说的", 280), ("decided", "定了", 220), ("open", "还没办", 100))
 
 _PROMPT = """你替健身教练给刚才这段对话写一份摘要，下次和这个人聊天时用来接上话。只写对话里实际说过的，不推测、不加建议。
 
 只输出 JSON：
-{"summary": "不超过 600 字：他的目标；这次定了什么（计划、调整、记录、选了哪个推荐）；正在做什么；还挂着什么（推荐了还没选的、等他确认的、问了他还没回的、答应了的）",
+{"told": "他说了自己的什么（目标、身体、习惯、家里和工作上的事、练了什么、哪里不对劲），名字、日期、重量、次数、价钱照原话写。不超过 280 字",
+ "decided": "这次定了什么：计划、调整、记录；教练推荐了哪几样（写出名字和关键的量）、他选了哪个。做法和道理不写。不超过 220 字",
+ "open": "他还在等的、答应了还没做的；教练随口问、他没接的话不写。没有就写空。不超过 100 字",
  "promises": [{"content": "要跟进的事，一句话，如：问问左膝下楼还疼不疼", "due": "到期日 YYYY-MM-DD", "quote": "对话里一字不差的一段，能证明说过要跟进"}]}
+给了「前面的摘要」时，把新的几句并进去，写成一份完整的：前面写过、还成立的保留，变了的改成新的，办完了的从 open 里去掉。
 promises 只写教练答应要回访、或用户要求提醒的事；没有就写空列表。due 按今天的日期算（"下周"写下周一，"两周后"写 14 天后）。"""
 
 
@@ -45,6 +51,7 @@ class SummaryStore(Protocol):
     async def get(self, user_id: str, session: str) -> Summary | None: ...
     async def put(self, user_id: str, summary: Summary) -> None: ...
     async def latest(self, user_id: str, exclude: str, k: int) -> list[Summary]: ...
+    async def forget(self, user_id: str) -> None: ...
 
 
 class SummaryBook:
@@ -62,6 +69,9 @@ class SummaryBook:
     async def latest(self, user_id: str, exclude: str, k: int) -> list[Summary]:
         mine = [s for (u, _), s in self.rows.items() if u == user_id and s.session != exclude]
         return sorted(mine, key=lambda s: s.updated, reverse=True)[:k]
+
+    async def forget(self, user_id: str) -> None:
+        self.rows = {k: v for k, v in self.rows.items() if k[0] != user_id}
 
 
 DDL = """
@@ -123,6 +133,10 @@ class PgSummary:
         )
         return [self._row(r) for r in got]
 
+    async def forget(self, user_id: str) -> None:
+        """他删了一条记忆（§487）：旧摘要里可能还写着，分不清是哪份，全部作废。"""
+        await self._q("DELETE FROM ironm_session_summary WHERE user_id = :uid RETURNING 1", {"uid": user_id})
+
 
 _default: SummaryStore | None = None
 
@@ -138,6 +152,19 @@ def fresh(rows: Sequence[Summary], now: datetime | None = None) -> list[Summary]
     """新会话带的摘要：只要 14 天内更新过的（§205）；三个月前聊的不拿来"接上话"。"""
     cut = (now or datetime.now(UTC)) - timedelta(days=SHOW_DAYS)
     return [s for s in rows if s.updated >= cut]
+
+
+CHANGED_MAX = 5
+
+
+def with_changes(s: Summary, items: Sequence[Item]) -> str:
+    """摘要写完之后他又更新、标为已好的记忆（§487）：注在后面，免得照旧摘要里的说法答。"""
+    later = sorted((x for x in items if x.updated > s.updated and (x.supersedes or x.status == "resolved")
+                    and x.status in ("active", "resolved") and x.category != "advice"), key=lambda x: x.updated)  # fmt: skip
+    if not later:
+        return s.text
+    now_is = "；".join(x.content + ("（已结束）" if x.status == "resolved" else "") for x in later[-CHANGED_MAX:])
+    return f"{s.text}（这份摘要写完以后变了，以现在的为准：{now_is}）"
 
 
 def due(previous: Summary | None, turns: int) -> bool:
@@ -192,18 +219,45 @@ def promises(raw: Any, lines: Sequence[str], today: date, existing: Sequence[Ite
     return out
 
 
+def _cut(text: str, cap: int) -> str:
+    """限长：在句子、分句的边上断，不留半句。"""
+    text = " ".join(text.split())
+    if len(text) <= cap:
+        return text
+    head = text[:cap]
+    at = max(head.rfind(x) for x in "。；，、")
+    return head[:at] if at > cap // 2 else head
+
+
+def written(raw: Mapping[str, Any]) -> str:
+    """模型写的三栏拼成一段。没按三栏写、只给了一段的照收。"""
+    parts = [f"{name}：{got.rstrip('。；')}。" for key, name, cap in PARTS if (got := _cut(str(raw.get(key) or ""), cap))]
+    return "".join(parts) or _cut(str(raw.get("summary") or ""), MAX_CHARS)
+
+
+def unread(lines: Sequence[str], turns: int) -> list[str]:
+    """上一份摘要写完以后的几句（它写到第 turns 句他的话）；对不上数时从头给。"""
+    from ironm_agent.memory import USER
+
+    starts = [i for i, x in enumerate(lines) if x.startswith(USER)]
+    return list(lines[starts[turns] :]) if turns < len(starts) else list(lines)
+
+
 async def summarize(
-    llm: LLM, lines: Sequence[str], today: date, existing: Sequence[Item]
+    llm: LLM, lines: Sequence[str], today: date, existing: Sequence[Item], before: Summary | None = None
 ) -> tuple[str, list[Change]]:
-    """调一次模型写摘要；模型不可用或输出不对时返回空，不向外抛。"""
+    """调一次模型写摘要；有上一份时只给它和新增的几句（§506）。模型不可用或输出不对时返回空，不向外抛。"""
+    if before is not None:
+        lines = unread(lines, before.turns)
+    head = f"前面的摘要：\n{before.text}\n\n新的几句：\n" if before is not None else "对话：\n"
     messages = [
         {"role": "system", "content": _PROMPT},
-        {"role": "user", "content": f"今天是 {today.isoformat()}。\n对话：\n" + "\n".join(lines)},
+        {"role": "user", "content": f"今天是 {today.isoformat()}。\n{head}" + "\n".join(lines)},
     ]
     try:
         reply = await llm.chat("memory", messages, json_mode=True)
     except ModelUnavailable:
         return "", []
     raw = parse_json(reply.content) or {}
-    text = " ".join(str(raw.get("summary") or "").split())[:MAX_CHARS]
+    text = written(raw)
     return text, promises(raw.get("promises"), lines, today, existing) if text else []

@@ -11,14 +11,14 @@ from dataclasses import asdict
 from datetime import date, datetime, timedelta
 from functools import cache
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse, RedirectResponse
 from pydantic import BaseModel, ConfigDict, Field
 
-from ironm_agent import imports, weather
+from ironm_agent import imports, jobs, weather
 from ironm_agent import profile as profiles
 from ironm_agent.brief import cheer, hero_line, today_brief, weekly_review
 from ironm_agent.casefile import Snapshot, risks
@@ -31,7 +31,8 @@ from ironm_agent.illness import doctor, due, question, sick_days
 from ironm_agent.illness import recent as recent_illness
 from ironm_agent.memory_extract import MAX_CONTENT
 from ironm_agent.memory_prefs import refresh as refresh_prefs
-from ironm_agent.memory_store import CATEGORIES, ORIGINS, Item, MemoryStore, default_store
+from ironm_agent.memory_recheck import doubt_of, healed
+from ironm_agent.memory_store import CATEGORIES, ORIGINS, Change, Item, MemoryStore, default_store
 from ironm_agent.memory_view import expired
 from ironm_agent.metrics import ACTIVITY, GOALS, KcalAdjust, Metric, Readings, compute_all
 from ironm_agent.progression import targets
@@ -67,7 +68,7 @@ def _verify() -> Any:
     return verify_token
 
 
-router = APIRouter()
+router = APIRouter(lifespan=jobs.lifespan)
 
 
 def metric_json(m: Metric) -> dict[str, Any]:
@@ -252,7 +253,7 @@ async def import_apple(
     suffix = Path((file.filename or "").lower()).suffix
     if suffix not in (".zip", ".xml"):
         raise HTTPException(400, "请上传健康 App 导出的 .zip 压缩包")
-    fd, raw = tempfile.mkstemp(prefix="ironm-upload-", suffix=suffix)
+    fd, raw = tempfile.mkstemp(prefix=jobs.temp_prefix("upload"), suffix=suffix)
     path, size = Path(raw), 0
     with os.fdopen(fd, "wb") as out:
         while chunk := await file.read(1 << 20):
@@ -294,6 +295,7 @@ def item_json(x: Item) -> dict[str, Any]:
         "status": x.status,
         "expired": expired(x),
         "until": x.until.isoformat() if x.until else None,
+        "doubt": {"kind": d.kind, "said": d.said} if (d := doubt_of(x)) else None,  # 可能过时了（§487）
         "created": x.created.isoformat(),
         "updated": x.updated.isoformat(),
     }
@@ -330,6 +332,15 @@ def memory_fix_store() -> Any:
 
 
 FIXES = Depends(memory_fix_store)  # 他改删记忆的计数（§333 需求 10）；测试时换成内存版
+
+
+def summary_store() -> Any:
+    from ironm_agent.session_summary import default_summaries
+
+    return default_summaries()
+
+
+SUMMARIES = Depends(summary_store)  # 删记忆时旧会话摘要一起作废（§487）；测试时换成内存版
 
 
 async def _before(store: MemoryStore, user_id: str, item_id: str) -> Any:
@@ -374,7 +385,8 @@ async def confirm_memory(
 
 @router.delete("/iron/api/memory/{item_id}")
 async def delete_memory(
-    item_id: str, user_id: str = Depends(_verify()), store: MemoryStore = STORE, fixes: Any = FIXES
+    item_id: str, user_id: str = Depends(_verify()), store: MemoryStore = STORE, fixes: Any = FIXES,
+    summaries: Any = SUMMARIES,
 ) -> dict[str, Any]:
     from ironm_agent.memory_fixes import note
 
@@ -383,7 +395,24 @@ async def delete_memory(
         raise HTTPException(404, "这条记忆不存在")
     if was is not None:
         await note(fixes, user_id, was, "delete")
+    try:
+        await summaries.forget(user_id)
+    except Exception as e:  # 记忆已经删了，照实返回
+        _log.warning("summary cleanup failed: error_type=%s", type(e).__name__)
     return {"deleted": item_id}
+
+
+@router.post("/iron/api/memory/{item_id}/{word}")
+async def settle_memory(
+    item_id: str, word: Literal["healed", "still"], user_id: str = Depends(_verify()), store: MemoryStore = STORE
+) -> dict[str, Any]:
+    """他自己点的（§487）：healed 这处伤已经好了；still 还是这样（之前判的"可能过时"作废）。"""
+    items = await store.items(user_id)
+    item = next((x for x in items if x.id == item_id and x.status == "active"), None)
+    if item is None or (word == "healed" and item.category != "injury"):
+        raise HTTPException(404, "这条记忆不存在")
+    await store.apply(user_id, healed(item, items) if word == "healed" else [Change("status", id=item_id, status="active")])
+    return {"id": item_id, "status": word}
 
 
 @router.put("/iron/api/memory-settings")
@@ -1016,6 +1045,11 @@ router.include_router(_machines)
 from ironm_agent.web_user_models import router as _my_model  # noqa: E402
 
 router.include_router(_my_model)
+
+# 喝水（spec [2026-10-23] §448）
+from ironm_agent.web_water import router as _water  # noqa: E402
+
+router.include_router(_water)
 
 # 成就勋章（spec [2026-11-09] §196）
 from ironm_agent.web_achievements import router as _achievements  # noqa: E402

@@ -51,6 +51,8 @@ def keys(item: Item) -> frozenset[str]:
     c, text = item.category, item.content
     if c == "followup" and item.evidence.startswith("auto:"):  # 系统生成的该问的：各是各的，不顶掉近况（复核 11-03）
         return frozenset({item.evidence})
+    if c == "goal":  # 现在多重另算一件事，不顶掉目标（§455）；没主题的旧目标和"目标"算同一件
+        return frozenset({"goal:体重"}) if item.data.get("topic") == "体重" else frozenset({"goal"})
     if item.key:  # 伤病、特殊情况有字段（§148）：按部位+左右、按代码算同一件事
         return _fact_keys(item)
     if c in _ONE:

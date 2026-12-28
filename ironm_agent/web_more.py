@@ -1183,7 +1183,7 @@ class GoalIn(BaseModel):
 
 def _old_goal_memories(items: Any, kind: str) -> list[list[str]]:
     """记忆里说目标方向、和新方向不一样的"目标"条和它原来的状态（确认改目标后作废，免得管家同时看到两个方向）。"""
-    from ironm_agent.plugin import _GOAL_WORDS, _said_goal
+    from ironm_agent.turn_actions import _GOAL_WORDS, _said_goal
 
     return [[x.id, x.status] for x in items if x.category == "goal" and x.status in ("active", "pending")
             and not _said_goal(kind, x.content)

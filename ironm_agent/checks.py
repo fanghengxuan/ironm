@@ -6,8 +6,7 @@
 - 没有资料出处、凭专业经验说的句子，在句末写〔经验〕：只能是不带数的判断和做法，带的数和别的句子一样要对得上出处（§359）；
 - 没标任何出处的句子不能有数字（用户自己说的数字除外）。
 
-核对不过、改了一次还不过的，不再整条作废，而是 repair：对不上的数所在的那一小段删掉、判断留下（§273、§359），
-引用个人数据却对不上的那句删掉（不能把人的数据说错）。
+对不上的数照发，只在运行记录里记类别和个数（§503，用户 12-25 定：不拦）。
 """
 
 from __future__ import annotations
@@ -32,7 +31,6 @@ def bracket_refs(text: str) -> str:
 _STATEMENT = re.compile(r"<statement>.*?</statement>", re.S)
 # 句子的结尾：句号、问号、叹号、分号、换行；紧跟在结尾后面的出处标记仍属于前一句
 _SENTENCE = re.compile(r"[^。！？；\n]*(?:[。！？；\n]|$)(?:[ \t]*〔(?:K\d{2,4}|C\d{1,3}|经验|估)〕)*")
-_END = re.compile(r"([。！？；]?)(\s*)$")
 
 
 def sentences(text: str) -> list[str]:
@@ -64,8 +62,31 @@ def _derived(loose: Sequence[float], known: Sequence[float], sentence: str | Non
     return [v for v in loose if not (traced(v, [total]) or traced(v, [], data=known))]
 
 
+# 加粗、标题里的列表序号（"**1. 减得慢一点**"）不是数（§492）；没加粗的 mirobody 取数时已经去掉
+_BOLD_HEAD = re.compile(r"^(\s*(?:#+\s*|[-•]\s*)?(?:\*\*|__)\s*)\d{1,2}[.、)）．](?!\d)")
+# "死虫式 3×每侧 8 次""臀桥 2×8–12"：写成"3 组 每侧 8 次""2 组 8–12 次"再核（§492）；算式（"10 × 75 公斤""3 × 10 = 30"）不动
+_SET_BY = re.compile(r"(?<![\d.])(\d{1,2})\s*[×xX]\s*(每[侧边]\s*)?(\d{1,3}(?:\s*[–\-~～至到]\s*\d{1,3})?)(?![\d.])"
+                     r"\s*(次|秒|下|分钟)?(?!\s*(?:公斤|千克|kg|千卡|大卡|毫?克|毫?升|[%％=＝×xX*+÷/]))")
+
+
+def _sets_plain(text: str) -> str:
+    return _SET_BY.sub(lambda m: f"{m.group(1)} 组 {m.group(2) or ''}{m.group(3)} {m.group(4) or '次'}", text)
+
+
+def _bare(sentence: str) -> str:
+    """核对用的句子：去掉出处标记和序号，组次写法统一成"几组 几次"（§492）。"""
+    text = _BOLD_HEAD.sub(r"\1", ANY_REF.sub("", sentence))
+    return _sets_plain(text)
+
+
 def _calc_numbers(text: str, calcs: Mapping[str, str]) -> list[float]:
-    return [v for c in CALC_REF.findall(text) if c in calcs for v in written_numbers(calcs[c])]
+    out = [v for c in CALC_REF.findall(text) if c in calcs for v in written_numbers(calcs[c])]
+    # 出处写"每周 -0.14 公斤"、回答写"每周降 0.14 公斤"（§492）：只有这个数前面说的是往下，才认去掉负号的
+    return out + [-v for v in out if v < 0 and any(
+        abs(float(n) + v) < 1e-9 for n in _FALL.findall(ANY_REF.sub("", text)))]
+
+
+_FALL = re.compile(r"(?:降|减|少|掉|瘦|低)[^\d，。；、涨升增高多\-−]{0,6}(\d+(?:\.\d+)?)")
 
 
 # 问他疼几分、吃力几分时写的刻度两头（0–10、6–20）是量表，不是要出处的数（§359 需求 4）；"吃力到 7 分就停"的 7 照旧要出处
@@ -179,24 +200,103 @@ def _of_weight(texts: Sequence[str], calcs: Mapping[str, str]) -> list[tuple[flo
     return out + [(w, _KG_UNITS) for w in weights] if out else []
 
 
+def _broken_ranges(plain: str, sources: Sequence[str], own: Sequence[float], other: Callable[[float], bool]) -> set[float]:
+    """写坏的范围（§498）：前面不比后面小（"360–150 克"），或出处里同一单位写的都是范围、没有一段装得下它（"还剩 2–4 次"对"2–3 次"）。
+    两头都是他说过的、按体重或剂量算出来的不管。"""
+    given = [(float(a), float(b), u) for t in sources for a, b, u in _spans(t) if b and u]
+    out: set[float] = set()
+    for a, b, u in _spans(plain):
+        if not b:
+            continue
+        lo, hi = float(a), float(b)
+        if all(any(abs(x - v) < 1e-9 for v in own) or other(x) for x in (lo, hi)):
+            continue
+        same = [(x, y) for x, y, g in given if _same_unit(u, g)] if u else []
+        # "从 75 到 72 公斤""11 到 2 月"是正常说法，只有用短横连着又带单位的才算写反
+        upside = lo >= hi and u and u != "月" and re.search(rf"{re.escape(a)}\s*[–\-~～]\s*{re.escape(b)}", plain)
+        if upside or (lo < hi and same and any(lo == x or hi == y for x, y in same) and not any(x <= lo and hi <= y for x, y in same)):
+            out |= {lo, hi}
+    return out
+
+
+_PER_WEEK = re.compile(r"每周|一周|每星期|一星期")  # "冲击 5–7 天，每天 22 克"的天不是次数
+
+
+def _as_times(text: str) -> str:
+    return re.sub(r"(\d)\s*天", r"\1 次", text)
+
+
+# 份量举例（"2 个鸡蛋加一杯奶"）、说自己排了几个动作：不是要出处的数（§499）
+_PORTION = re.compile(r"(?<![\d.–\-~])([1-4])\s*(?:个|杯|片|碗|份|根|盒|颗)\s*(?:水煮|煮|全)?(?:鸡?蛋|牛?奶|酸奶|豆浆|面包|吐司|米饭|香蕉|苹果|水果|玉米|红薯)")
+_LISTED = re.compile(r"(?<![\d.–\-~])([2-8])\s*个动作")
+
+
+def _portions(plain: str) -> list[float]:
+    return [float(x) for rx in (_PORTION, _LISTED) for x in rx.findall(plain)]
+
+
+# 每周几次对得上的只有这几条：成年人通用，不借老人、孩子、病人的（§499）
+_WEEK_KB = {"有氧": ("K06",), "力量": ("K03", "K05", "K01", "K02")}
+_CARDIO = re.compile(r"跑|有氧|骑|游泳|快走|单车")
+
+
+def _weekly_source(sentence: str, want: set[tuple[float, str]], entries: Mapping[str, Entry],
+                   calcs: Mapping[str, str]) -> tuple[str, list[Entry]] | None:  # fmt: skip
+    """每周练几次、每周减多少公斤：到通用指南里找出处（§499）。一句里跑步和力量各说各的，分小段找；有一个对不上返回 None。"""
+    if not _PER_WEEK.search(sentence):
+        return None
+    from ironm_agent.kb import default_kb
+
+    kb = {e.id: e for e in default_kb().entries} | dict(entries)
+    found: list[Entry] = []
+    left = {(v, "次" if u == "天" else u) for v, u in want}
+    kind = "有氧" if _CARDIO.search(sentence) else "力量"
+    for part in re.split(r"[，,、；;：:]", _as_times(sentence)):
+        kind = "有氧" if _CARDIO.search(part) else "力量" if re.search(r"力量|增肌|肌群|全身|抗阻", part) else kind
+        spans = [(float(a), float(b or a), u) for a, b, u in _spans(part) if {(float(a), u), (float(b or a), u)} & left]
+        for lo, hi, u in spans:
+            ids = _WEEK_KB[kind] if u == "次" else ("K37",) if u in _KG_UNITS and re.search(r"减|降|瘦", sentence) else ()
+            hit = next((kb[i] for i in ids if i in kb and lo <= hi and (
+                any(x <= lo and hi <= y and g == u for p in kb[i].points if "每周" in p.text
+                    for a, b, g in _spans(_as_times(p.text)) for x, y in [(float(a), float(b or a))])
+                if u == "次" else all(traced(v, [x for x, fam in _of_weight([kb[i].as_evidence()], calcs) if u in fam])
+                                      for v in (lo, hi))
+            )), None)  # fmt: skip
+            if hit is None:
+                return None
+            found.append(hit)
+            left -= {(lo, u), (hi, u)}
+    return ("".join(dict.fromkeys(f"〔{e.id}〕" for e in found)), found) if found and not left else None
+
+
 def _untraced(sentence: str, entries: Mapping[str, Entry], calcs: Mapping[str, str], own: list[float]) -> list[float]:
     """这句里对不上出处的数：所引资料（原值，或落在资料写的范围里）、所引计算、他说的（单位是一类的）、量表刻度都对不上，
     也不是由这句里对上的数加减出来的。"""
     refs = [r for r in KB_REF.findall(sentence) if r in entries]
     texts = [entries[r].as_evidence() for r in refs]
-    plain = ANY_REF.sub("", sentence)
-    pool = [v for t in texts for v in written_numbers(t)] + _scale(plain) + _phones(plain) + _calc_numbers(sentence, calcs)
+    plain = _bare(sentence)
+    dosed = _in_dose(plain, [calcs[c] for c in CALC_REF.findall(sentence) if c in calcs], calcs)
+    if _PER_WEEK.search(plain):  # "每周 3–4 次"和资料里的"每周 3–4 天"是一回事（§498、§499）
+        plain, texts = _as_times(plain), [_as_times(t) for t in texts]
+    pool = _scale(plain) + _phones(plain) + _portions(plain)
+    # 数和单位一起对（§498）："8 分钟"不能靠计算里的"8 次"过关；出处里没写单位的照旧只看数
+    given = [v for t in [*texts, *(calcs[c] for c in CALC_REF.findall(sentence) if c in calcs)] for v in said_numbers(_sets_plain(t))]
+    fallen = [v for v in _calc_numbers(sentence, calcs) if v > 0 and not any(abs(v - g) < 1e-9 for g in given)]
     written = written_numbers(plain)
     units = _units(plain)
-    by_weight = _of_weight(texts, calcs)
+    by_weight = _of_weight([*texts, *(calcs[c] for c in CALC_REF.findall(sentence) if c in calcs and "%" in plain)], calcs)  # 比例写在指标解读里的也认（§492）
 
     def weight(v: float) -> list[float]:
         found = {u for n, u in units if abs(n - v) < 1e-9 and u}
         return [x for x, fam in by_weight if found & fam]
 
+    sources = [_sets_plain(t) for t in [*texts, *(calcs[c] for c in CALC_REF.findall(sentence) if c in calcs)]]
+    broken = _broken_ranges(plain, sources, own, lambda v: bool(weight(v)) or float(v) in dosed)
+
     # 他说的数不再套换算（斤公斤在 said_numbers、_mine 里按单位换好了），免得"140 公斤"换成"140 斤"也对上
-    ok = [traced(v, pool + weight(v), conv=conversions(plain, v)) or traced(v, _mine(v, units, own))
-          or _ranged(v, plain, texts) for v in written]  # fmt: skip
+    ok = [traced(v, [*pool, *fallen, *weight(v), *_mine(v, units, given)], conv=conversions(plain, v)) or traced(v, _mine(v, units, own))
+          or _ranged(v, plain, texts) or float(v) in dosed for v in written]
+    ok = [y and float(v) not in broken for v, y in zip(written, ok, strict=True)]  # fmt: skip
     return _derived([v for v, y in zip(written, ok, strict=True) if not y],
                     [v for v, y in zip(written, ok, strict=True) if y], sentence)  # fmt: skip
 
@@ -316,135 +416,25 @@ def check_text(
             problems += _sentence_problems(
                 sentence, entries=entries, calcs=calcs, own=own, experience=experience, rows=bool(support)
             )
-    for sentence in sentences(_STATEMENT_TAG.sub("", _CITE.sub("", text))):
-        wrong = _false_zero(sentence)
-        if wrong:
-            problems.append(
-                f"「{sentence.strip()[:30]}」说可信范围跨过零，但 {wrong} 并不跨零：范围同号就说在上升或在下降"
-            )
     return problems
 
 
-# "可信范围 a 至 b……跨过零"：a、b 同号时说错了（§47）
-_RANGE = re.compile(r"(-?\d+(?:\.\d+)?)\s*(?:至|到|～|~|–|—)\s*(-?\d+(?:\.\d+)?)")
-_CROSS = re.compile(r"跨过\s*(?:零|0)")
-_CROSS_CLAUSE = re.compile(r"[，,]?[^，,。！？；\n〔<]*跨过\s*(?:零|0)[^，,。！？；\n〔<]*")
-
-
-def _false_zero(sentence: str) -> str | None:
-    """这句说可信范围跨过零，但写的范围不跨零：返回那个范围。"""
-    if not _CROSS.search(sentence):
-        return None
-    ranges = [(float(a), float(b)) for a, b in _RANGE.findall(sentence)]
-    if not ranges or any(a * b <= 0 for a, b in ranges):
-        return None
-    a, b = ranges[0]
-    return f"{a:g} 至 {b:g}"
-
-
-def _drop_false_zero(text: str) -> str:
-    """删掉说"跨过零"却和范围不符的分句，其余保留。"""
+def drop_wrong_refs(text: str, *, entries: Mapping[str, Entry], calcs: Mapping[str, str], question: str) -> str:
+    """数照发，但资料里一个都找不到这句的数时，不说出自那条资料（§503）：宁可不标，不标错。"""
+    own = said_numbers(question)
 
     def fix(m: re.Match[str]) -> str:
         sentence = m.group(0)
-        if _false_zero(_STATEMENT_TAG.sub("", _CITE.sub("", sentence))) is None:
+        refs = [r for r in KB_REF.findall(sentence) if r in entries]
+        if not refs or not _sentence_problems(sentence, entries=entries, calcs=calcs, own=own):
             return sentence
-        return _CROSS_CLAUSE.sub("", sentence)
+        nums = written_numbers(ANY_REF.sub("", sentence))
+        for r in refs:
+            if not any(traced(v, written_numbers(entries[r].as_evidence())) for v in nums):
+                sentence = sentence.replace(f"〔{r}〕", "")
+        return sentence
 
     return _SENTENCE.sub(fix, text)
-
-
-def _label_experience(sentence: str) -> str:
-    """去掉这句话里的出处标记，句末改标〔经验〕。"""
-    bare = ANY_REF.sub("", sentence)
-    m = _END.search(bare)
-    if m is None:
-        return bare + EXPERIENCE
-    return bare[: m.start()] + m.group(1) + EXPERIENCE + m.group(2)
-
-
-def repair(
-    text: str,
-    *,
-    support: Mapping[str, Sequence[float]],
-    entries: Mapping[str, Entry],
-    question: str,
-    calcs: Mapping[str, str] | None = None,
-    experience: Sequence[float] | None = None,
-) -> str:
-    """改不对的地方：对不上的个人数据句删掉；其余对不上出处的句子去掉错误的出处、改标〔经验〕，
-    带着对不上的数的那一小段删掉、判断留下（§273；§359 起经验句的数也要出处，不再改标经验就放行）。结果一定通过 check_text。"""
-    from mirobody.kernel.citations import parse
-
-    calcs = calcs or {}
-    own = said_numbers(question)
-    text = _drop_false_zero(text)
-    kept: list[str] = []
-
-    def hold(m: re.Match[str]) -> str:
-        whole = m.group(0)
-        seg = next((s for s in parse(whole) if s.statement), None)
-        if seg is None:
-            return ""
-        if _statement_problems(seg.text, seg.cites, support=support, entries=entries, calcs=calcs, own=own):
-            # 个人数据说不准就不说：只删对不上的那一小段，同一句里的判断留下（§273）
-            cite = "".join(f"[{c}]" for c in seg.cites)
-
-            def fits(part: str) -> bool:
-                return not _statement_problems(part, seg.cites, support=support, entries=entries, calcs=calcs, own=own)
-
-            left = trim(seg.text, fits)
-            if left is None:
-                return ""
-            whole = f"<statement>{left}<cite>{cite}</cite></statement>"
-        kept.append(whole)
-        return _tag(len(kept) - 1)
-
-    body = _STATEMENT.sub(hold, text)
-    body = re.sub(r"</?statement>|<cite>.*?</cite>", "", body)  # 不成对的残余标记
-    # 说他本人情况的数（"你最重 20 公斤""你体重 70"）哪都对不上：不改标经验说出去，删掉那一小段（§288）
-    # 他的情况只能出自他说的（含记忆里的数）、他的档案和计算、他的健康数据；资料里的数说的不是他
-    known = _units(question).union(*(_units(c) for c in calcs.values()))
-    rows = [v for vals in support.values() for v in vals]
-    out = []
-    for sentence in _SENTENCE.findall(body):
-        if not sentence.strip():
-            out.append(sentence)  # 换行原样留着，分段的回答修完还是分段（§42）
-            continue
-        unknown = [r for r in KB_REF.findall(sentence) if r not in entries]
-        unknown += [r for r in CALC_REF.findall(sentence) if r not in calcs]
-        if unknown or _sentence_problems(
-            sentence, entries=entries, calcs=calcs, own=own, experience=experience
-        ):
-            labeled = _label_experience(sentence)
-            if _sentence_problems(
-                labeled, entries=entries, calcs=calcs, own=own, experience=experience
-            ):
-                # 引了资料、计算的：先只删对不上的那一小段，其余照原来的出处留下（§359 需求 17：
-                # 以前整句改标经验、去掉出处，对得上的数也跟着删）
-                left = None if unknown or not (KB_REF.search(sentence) or CALC_REF.search(sentence)) else trim(
-                    sentence, lambda part: not _sentence_problems(
-                        part, entries=entries, calcs=calcs, own=own, experience=experience), label=True)
-                # 改标经验后还对不上（没出处的热量、整合时加出来的数）：只删那一小段，判断留下（§273）
-                # 留下的小段不带数（除了他自己说的）：删掉主语后剩下的数多半是同一件凭印象写的事
-                left = left or trim(labeled, lambda part: not [v for v in written_numbers(ANY_REF.sub("", part))
-                                                               if not traced(v, own)] and not _sentence_problems(
-                    part, entries=entries, calcs=calcs, own=own, experience=experience), label=True)
-                if left is not None:
-                    out.append(left)
-                continue
-            if experience is None and his_unknown(labeled, known, rows):
-                left = trim(labeled, lambda part: not his_unknown(part, known, rows))
-                if left is not None:
-                    out.append(left)
-                continue
-            out.append(labeled)
-        else:
-            out.append(sentence)
-    repaired = "".join(out)
-    for i, whole in enumerate(kept):
-        repaired = repaired.replace(_tag(i), whole, 1)
-    return after_cut(text, repaired.strip())
 
 
 _ITEM = re.compile(r"^(\s*)(\d{1,2})([.、．]\s*)")
@@ -498,21 +488,6 @@ _HIS_FACT = re.compile(
 )
 
 
-def his_unknown(text: str, known: set[tuple[float, str]], free: Sequence[float] = ()) -> bool:
-    """有一小段（逗号隔开）说的是他本人的情况，这一小段里有哪都对不上的数（§288）。
-    按小段看：同一句后面给的建议数（"每天吃 120 克"）不算他的情况。数连同单位要对得上（"20 公斤"不能
-    对上档案里不相干的"20"）；known 是带单位的已知数，free 是不带单位也算的（健康数据行）。"""
-    for part in _CLAUSE.findall(ANY_REF.sub("", text)):
-        if not part or not _HIS_FACT.search(part):
-            continue
-        for v, u in _units(part):
-            # 两边都写了单位才比单位；有一边没写（"体重 70"）只比数；数的比法和别处一样（容许约数）
-            pool = [k for k, ku in known if ku == u or not ku or not u] + list(free)
-            if not traced(v, pool):
-                return True
-    return False
-
-
 _CLAUSE = re.compile(r"[^，,、：:]*[，,、：:]?")
 _CJK = re.compile(r"[\u4e00-\u9fff]")
 _MIN_LEFT = 4  # 删掉对不上的小段后，剩下至少几个汉字才留（§273）
@@ -559,7 +534,11 @@ def trim(sentence: str, ok: Callable[[str], bool], *, label: bool = False) -> st
     core = body[: len(body) - len(end)]
     parts = [p for p in _CLAUSE.findall(core) if p]
     tail = end.strip() or "。"
-    kept = [p for p in parts if ok(p.rstrip("，,、：: ") + tail + marks)]
+    fine = [ok(p.rstrip("，,、：: ") + tail + marks) for p in parts]
+    for i in range(len(parts) - 1, 0, -1):  # "肩、髋、膝成一条线停 1 秒"：最后一段删了，前面并列的短词一起删（§498）
+        if not fine[i] and fine[i - 1] and parts[i - 1].endswith("、") and len(_CJK.findall(parts[i - 1])) <= 3:
+            fine[i - 1] = False
+    kept = [p for p, y in zip(parts, fine, strict=True) if y]
     named = bool(label and parts and kept and parts[0] is not kept[0] and (name := _label(parts[0])))
     if named:
         kept.insert(0, name)
@@ -684,13 +663,54 @@ def _operands(line: str) -> list[float]:
 
 
 # 计划里的"动作 组×次"（"臀桥 4×12–15"）；只认小整数，算式"2633 × 1.1"不算
-_SETS_REPS = re.compile(r"([\u4e00-\u9fff]{2,})\s*(\d{1,2})\s*[×xX]\s*(\d{1,3}(?:\s*[–\-~]\s*\d{1,3})?)(?![\d.])")
+_SETS_REPS = re.compile(r"([\u4e00-\u9fff]{2,})\s*(\d{1,2})\s*[×xX]\s*(?:每[侧边]\s*)?(\d{1,3}(?:\s*[–\-~]\s*\d{1,3})?)(?![\d.])(\s*秒)?")
 
 
 def _sets_of(text: str, sentence: str) -> str:
     """计划、预览里这句话点到名字的动作，写成"4 组 12–15 次"，让"臀桥改成 4 组"对得上（§359 自测 E08）。
     只取点到的动作：不然"每个动作做 3 组"会凑巧对上计划里别的动作的 3 组。"""
-    return "".join(f"\n{n} {a} 组 {b} 次" for n, a, b in _SETS_REPS.findall(text) if n[-2:] in sentence)
+    return "".join(f"\n{n} {a} 组 {b} {'秒' if s else '次'}" for n, a, b, s in _SETS_REPS.findall(text) if n[-2:] in sentence)
+
+
+_WEEKLY = re.compile(r"每周|一周|每星期|一星期|每天|一天|每月")
+_DOSE_LINE = re.compile(r"剂量：每组 (\d{1,3})–(\d{1,3}) 次、每个动作不超过 (\d{1,2}) 组")
+
+
+# 这些"几次"不是做几次：心率、还剩几次力气
+_NOT_REPS = re.compile(r"次\s*/|心率|呼吸|还剩|余力|还能再做")
+
+
+def _ends(reps: str) -> tuple[int, int]:
+    found = [int(x) for x in re.findall(r"\d+", reps)]
+    return found[0], found[-1]
+
+
+def _in_dose(sentence: str, given: Sequence[str], calcs: Mapping[str, str]) -> set[float]:
+    """这句里的组次，落在「今天这一次」给他算的剂量里的（"每组 8–12 次、每个动作不超过 3 组"，§492）。
+    计划、今天这次里写明了组次的动作要照写明的，不放宽；说一周几次的不算。"""
+    line = next((m for c in given if c.startswith(SESSION_HEAD) and (m := _DOSE_LINE.search(c))), None)
+    if line is None or _WEEKLY.search(sentence) or _NOT_REPS.search(sentence):
+        return set()
+    low, high, sets = map(int, line.groups())
+    units = _units(sentence)
+    reps = {(v, u) for v, u in units if u in ("组", "次")}
+    fixed = {(int(a), *_ends(b)) for c in calcs.values() for n, a, b, s in _SETS_REPS.findall(c) if n in sentence and not s}
+    if len(fixed) > 1:
+        return set()  # 一句里几个动作、组次还不一样：分不清哪个数说哪个动作，照旧核
+    if fixed:  # 写明了组次的动作：组数要一样，次数要在它自己的范围里（"臀桥 2×8–12"写成"2 组、每组 8–10 次"算）
+        inside = all(any(lo <= v <= hi if u == "次" else v == a for a, lo, hi in fixed) for v, u in reps)
+    else:
+        inside = all(low <= v <= high if u == "次" else 1 <= v <= sets for v, u in reps)
+    if not inside:
+        return set()  # 有一个在外面（"12–45 次"）：整句不放宽
+    return {v for v, _ in reps if {u for x, u in units if x == v} <= {"组", "次"}}
+
+
+def _elsewhere(w: tuple[float, str], text: str) -> bool:
+    """带小数的数，出处那一句里没跟单位、同一句别处写着这个单位（"平均 75.2 公斤，最低 74.7"），也算对得上（§492）。"""
+    v, u = w
+    return v != int(v) and any((v, "") in (got := _units(seg)) and any(_same_unit(u, x) for _, x in got if x)
+                               for seg in re.split(r"[。；;\n]", text))
 
 
 def _matches(w: tuple[float, str], text: str, *, ranges: bool = False) -> bool:
@@ -699,7 +719,7 @@ def _matches(w: tuple[float, str], text: str, *, ranges: bool = False) -> bool:
     v, u = w
     text = _flat(text)
     if u:
-        return any(abs(v - hv) < 1e-9 and _same_unit(u, hu) for hv, hu in _units(text)) or (
+        return any(abs(v - hv) < 1e-9 and _same_unit(u, hu) for hv, hu in _units(text)) or _elsewhere(w, text) or (
             ranges and u not in _NO_RANGE
             and any(b and hu == u and float(a) <= v <= float(b) for a, b, hu in _spans(text))
         ) or (u in _NO_RANGE and any(  # 算式里的热量（"每日总消耗 2513 × 1.1 = 2764"）：只认算式里的数，同一行写着千卡（§359 需求 18、20.6）
@@ -712,7 +732,8 @@ type Library = Callable[[str], Sequence[Entry]]
 
 def _source_for(sentence: str, loose: Sequence[float], *, cited: Sequence[str], entries: Mapping[str, Entry],
                 calcs: Mapping[str, str], support: Mapping[str, Sequence[float]],
-                library: Library | None = None) -> tuple[str, Entry | None] | None:  # fmt: skip
+                library: Library | None = None, doses: Mapping[str, str] | None = None,
+                ) -> tuple[str, Entry | None] | None:  # fmt: skip
     """先按指标名给没写单位的数找出处（§359 需求 21.2），剩下的数照 _by_units 找；有一个找不到返回 None。"""
     head = _LIST_HEAD.match(sentence)
     sentence = sentence[head.end():] if head else sentence  # 列表编号"2."不是数（不然凑成"没单位的 2"）
@@ -721,6 +742,11 @@ def _source_for(sentence: str, loose: Sequence[float], *, cited: Sequence[str], 
                  if v in bare and not _distinct(v) and (hits := _metric_calcs(sentence, v, calcs))}  # fmt: skip
     marks = "".join(dict.fromkeys(f"〔{c}〕" for c in by_metric.values()))
     rest = [v for v in loose if v not in by_metric]
+    doses = doses or {}
+    for c in doses:  # 组次落在给他算的剂量里（§492）
+        if fit := _in_dose(sentence, [doses[c]], doses) & set(rest):
+            marks += f"〔{c}〕" if f"〔{c}〕" not in marks else ""
+            rest = [v for v in rest if v not in fit]
     if not rest:
         return (marks, None) if marks else None
     got = _by_units(sentence, rest, cited=cited, entries=entries, calcs=calcs, support=support, library=library)
@@ -749,8 +775,9 @@ def _metric_calcs(sentence: str, v: float, calcs: Mapping[str, str]) -> list[str
 
 
 SESSION_HEAD = "今天这一次（代码算的）"  # casefile 里"今天这一次"那份计算的开头（§362 需求 1）
-_SESSION_TALK = re.compile(r"热身|消耗|组间|休息|还剩|成数|减组")
-_SESSION_MOVE = re.compile(r"([^\s、：:；;，,（）()]{2,}) \d+×")
+_SESSION_TALK = re.compile(r"热身|消耗|组间|休息|还剩|成数|减组|个动作|每次[^，。；\d]{0,4}\d+ ?分钟")
+_SESSION_NOW = re.compile(r"今天|今晚|这次|这一次|这套")  # 说的就是今天这一次（"今晚练腿，约 40 分钟"，§492）
+_SESSION_MOVE = re.compile(r"([^\s、：:；;，,（）()]{2,}?)(?: \d+×|各 \d+ 次)")
 
 
 def _for_sentence(sentence: str, calcs: Mapping[str, str]) -> Mapping[str, str]:
@@ -758,8 +785,16 @@ def _for_sentence(sentence: str, calcs: Mapping[str, str]) -> Mapping[str, str]:
     组间休息、还剩几次）。它里面小的数多，"一周练 3 次"会凑巧对上"还剩 2–3 次"（§362 自测）。模型自己标了编号的照常核对。"""
     if not any(v.startswith(SESSION_HEAD) for v in calcs.values()):
         return calcs
-    return {k: v for k, v in calcs.items() if not v.startswith(SESSION_HEAD) or _SESSION_TALK.search(sentence)
-            or any(n in sentence for n in _SESSION_MOVE.findall(v))}  # fmt: skip
+    now = _SESSION_NOW.search(sentence) and not _WEEKLY.search(sentence) and (
+        not re.search(r"心率|血压|睡|变异", sentence) or re.search(r"\d\s*组", sentence))  # "每个动作 1 组，因为没睡够"说的还是今天怎么练
+    out = {}
+    for k, v in calcs.items():
+        if not v.startswith(SESSION_HEAD) or now or _SESSION_TALK.search(sentence):
+            out[k] = v
+        elif names := [n for n in _SESSION_MOVE.findall(v) if n in sentence]:
+            # 只点了动作名的：只给写着这些动作的那几小段，"猫牛式各 15 次"不能对上别的动作的 15 次（§492）
+            out[k] = "；".join(x for x in re.split(r"[；;。]", v) if any(n in x for n in names))
+    return out
 
 
 def _metric_units(sentence: str, v: float, calcs: Mapping[str, str]) -> set[str]:
@@ -823,6 +858,9 @@ def _by_units(sentence: str, loose: Sequence[float], *, cited: Sequence[str], en
     def same(text: str, ranges: bool = False) -> bool:
         return all(_matches(w, text, ranges=ranges) for w in want)
 
+    def same_one(w: tuple[float, str], e: Entry) -> bool:
+        return _matches(w, e.as_evidence())
+
     def kb(ids: Sequence[str], ranges: bool = False) -> list[str]:
         return [r for r in ids if r in entries and same(entries[r].as_evidence(), ranges=ranges)]
 
@@ -832,6 +870,13 @@ def _by_units(sentence: str, loose: Sequence[float], *, cited: Sequence[str], en
             traced(v, [x for x, fam in _of_weight([entries[r].as_evidence()], calcs) if u in fam]) for v, u in want)]):
         return f"〔{hit[0]}〕", None
     texts = {c: calcs[c] + _sets_of(calcs[c], sentence) for c in calcs}
+    by_weight = {r: _of_weight([entries[r].as_evidence()], calcs) for r in entries if r not in cited}
+    ratio = {w for w in want if w[1] in ("%", "％")}  # 句子里得写着资料里的那个比例，不然体重乘什么都可能碰上
+    if hit := [r for r, got in by_weight.items() if ratio and all(same_one(w, entries[r]) for w in ratio) and any(traced(v, [x for x, fam in got if u in fam]) and not same_one((v, u), entries[r])
+                                                        for v, u in want)
+               and all(same_one(w, entries[r]) or traced(w[0], [x for x, fam in got if w[1] in fam]) for w in want)]:  # fmt: skip
+        # 查到了没标、又用他体重算了（"每周减 0.5–1%，就是 0.4–0.75 公斤"，§492）：标用词最接近的那条
+        return f"〔{max(hit, key=lambda r: len(_bigrams(sentence) & _bigrams(entries[r].as_evidence())))}〕", None
     if hit := [c for c in calcs if same(texts[c])]:  # 几份都有：标最贴近的那份，分不出的都标（§274、§359 需求 21.3）
         return "".join(f"〔{c}〕" for c in _closest(sentence, hit, calcs)), None
     # 没带单位的几个数一起出现在正好一份计算结果里（"肌酐从上次 91 降到这次 74"对上他上传的报告）：就是那份（§359）
@@ -917,7 +962,29 @@ def _covered(want: set[tuple[float, str]], *, cited: Sequence[str], entries: Map
     return "".join(marks) if marks and len(marks) <= 3 else None
 
 
-_LEAD = re.compile(r"\s*(?:[-•*]|\d+[.、)])?\s*")
+_PRESSURE = re.compile(r"(?<!\d)(\d{2,3})\s*/\s*(\d{2,3})(?!\d)")
+
+
+def _pressure(sentence: str, loose: Sequence[float], calcs: Mapping[str, str], support: Mapping[str, Sequence[float]]) -> str:
+    """说血压的句子，数都成对写着、每一对要么整对写在血压那份计算里，要么高压低压各有一行数据：返回要标的出处（§492）。
+    shortcut: 数据行不带日期，只核每个数在不在行里，错配成另一次的低压看不出；行里带上日期后再按对核
+    以前最近一次在计算里、上一次在数据行里，两边凑不齐就整句删掉，问血压只剩一句"仅供参考"。"""
+    pairs = _PRESSURE.findall(sentence)
+    if not pairs or not {float(v) for v in loose} <= {float(x) for p in pairs for x in p}:
+        return ""
+    calc = next((c for c, t in calcs.items() if t.startswith("血压：")), "")
+    known = set(_PRESSURE.findall(calcs[calc])) if calc else set()
+    rows: list[str] = []
+    for p in pairs:
+        if p in known:
+            continue
+        hit = [next((r for r, vals in support.items() if any(abs(v - float(x)) < 1e-9 for v in vals)), "") for x in p]
+        if not all(hit) or hit[0] == hit[1]:
+            return ""
+        rows += hit
+    if not rows:
+        return ""
+    return f"〔{calc}〕" * bool(calc) + "<cite>" + "".join(f"[{r}]" for r in dict.fromkeys(rows)) + "</cite>"
 
 
 def autocite(
@@ -954,7 +1021,7 @@ def autocite(
     def fix(m: re.Match[str]) -> str:
         nonlocal changed
         sentence = m.group(0)
-        if not sentence.strip() or "<" in sentence or "⟦" in sentence:
+        if not sentence.strip() or "⟦" in sentence:
             return sentence
         s2 = re.sub(r"〔(K\d{2,4}|C\d{1,3})〕", lambda r: r.group(0) if known(r.group(1)) else "", sentence)
         if not _sentence_problems(s2, entries=entries, calcs=calcs, own=own):
@@ -965,23 +1032,39 @@ def autocite(
             changed = changed or s2 != sentence
             return s2
         s3 = s2.replace(EXPERIENCE, "")  # 标了经验却带数：数找得到出处就换成那个出处（§359）
-        bare = ANY_REF.sub("", s3)
+        bare = _bare(s3)
         pool = [v for r in KB_REF.findall(s3) if r in entries for v in written_numbers(entries[r].as_evidence())]
         pool += _calc_numbers(s3, calcs) + own + _scale(bare) + _phones(bare)
+        pool += _portions(bare)
         loose = [v for v in written_numbers(bare) if not traced(v, pool)]
         got = (_source_for(bare, loose, cited=cited, entries=entries, calcs=_for_sentence(bare, calcs), support=support,
-                           library=library) if loose else None)  # fmt: skip
+                           library=library, doses=calcs) if loose else None)  # fmt: skip
         mark, new = got if got else (None, None)
+        if mark is None and loose and (week := _weekly_source(
+                bare, {(v, u) for v, u in _units(bare) if any(abs(v - x) < 1e-9 for x in loose)}, entries, calcs)):  # fmt: skip
+            out = s3.rstrip("\n") + week[0] + s3[len(s3.rstrip("\n")):]
+            extra = {e.id: e for e in week[1] if e.id not in entries}
+            if not _sentence_problems(out, entries={**entries, **extra}, calcs=calcs, own=own):
+                entries.update(extra)
+                if added is not None:
+                    added.update(extra)
+                changed = True
+                return out
+        if (mark is None or (mark.startswith("<cite>") and ANY_REF.search(s3))) and (
+                _ABOUT_HIM.search(bare) or CALC_REF.search(s3)) and (pair := _pressure(bare, loose, calcs, support)):  # 血压读数分在计算和几行数据里（§492）
+            core = s3.rstrip("\n")
+            out = f"{core}{pair}"
+            if not _statement_problems(out.split("<cite>")[0], re.findall(r"\[(r\d+)\]", pair), support=support, entries=entries, calcs=calcs, own=own):
+                changed = True
+                return f"<statement>{out}</statement>{s3[len(core):]}"
         body = s3.rstrip("\n")
         tail = s3[len(body) :]
         if mark is not None and mark.startswith("<cite>"):
             if ANY_REF.search(s3):  # 已经标了资料或计算、另一半是他的数据：说不准，照旧退回
                 changed = changed or s2 != sentence
                 return s2
-            lead = _LEAD.match(body)
-            n = lead.end() if lead else 0  # 列表的"- "、"1. "留在标记外面
             changed = True
-            return f"{body[:n]}<statement>{body[n:]}{mark}</statement>{tail}"
+            return f"<statement>{body}{mark}</statement>{tail}"
         if mark is None:  # 哪都找不到：不再标经验放行（§359），照旧退回模型改那几句
             changed = changed or s2 != sentence
             return s2
@@ -1038,7 +1121,6 @@ def cited_ids(text: str) -> list[str]:
 
 _CITE = re.compile(r"<cite>.*?</cite>", re.S)
 _STATEMENT_TAG = re.compile(r"</?statement>")
-_SPACE_BEFORE_PUNCT = re.compile(r"[ \t]+([，。！？；：、）])")
 # 核对时删掉一句后，前后的标点会挨在一起（"提醒一句：，先别…""…上限；。"）：留后面那个句末标点
 _LOOSE_PUNCT = re.compile(r"[，、；：,]+([。！？；])|([，、；：])[，、；：,]+|([。！？])[。]+")
 
@@ -1072,41 +1154,8 @@ _BROKEN_MARK = re.compile(r"[〔【\[](?:K\d{2,4}|C\d{1,3}|D\d{1,3}|r\d{1,4}|m\d
 def plain(text: str) -> str:
     """给用户看的正文：去掉出处标记、内部编号和数据引用的标签，只留话本身。"""
     out = _STATEMENT_TAG.sub("", _CITE.sub("", _ANY_MARK.sub("", ANY_REF.sub("", _BROKEN_MARK.sub("", text)))))
-    out = _SPACE_BEFORE_PUNCT.sub(r"\1", out).replace("（）", "").replace("()", "")
+    out = out.replace("（）", "").replace("()", "")
     return _LOOSE_PUNCT.sub(lambda m: m.group(1) or m.group(2) or m.group(3), out).strip()
-
-
-def loose_kinds(
-    text: str,
-    *,
-    entries: Mapping[str, Entry],
-    calcs: Mapping[str, str],
-    support: Mapping[str, Sequence[float]],
-    question: str,
-    found: Sequence[str] = (),
-) -> dict[str, int]:
-    """初稿里对不上的数各属于哪一类（§256，运行记录只记类别和个数，不记原文）：
-    given 这一轮系统给过（计算、资料、数据行、工具结果里有这个数）；derived 能由这句里对上的数相加减算出；
-    none 哪都没有（多半是凭记忆写的）。"""
-    from collections import Counter
-
-    own = said_numbers(question)
-    given = [*own, *(v for c in calcs.values() for v in written_numbers(c)),
-             *(v for e in entries.values() for v in written_numbers(e.as_evidence())),
-             *(v for vals in support.values() for v in vals), *(v for t in found for v in written_numbers(t))]  # fmt: skip
-    out: Counter[str] = Counter()
-    for sentence in sentences(_STATEMENT.sub("", text)):
-        if not _sentence_problems(sentence, entries=entries, calcs=calcs, own=own):
-            continue
-        refs = [r for r in KB_REF.findall(sentence) if r in entries]
-        pool = [v for r in refs for v in written_numbers(entries[r].as_evidence())] + own
-        pool += _calc_numbers(sentence, calcs)
-        written = _energy(sentence) if "〔估〕" in sentence else written_numbers(ANY_REF.sub("", sentence))  # 经验句的数也算（§359）
-        loose = [v for v in written if not traced(v, pool)]
-        known = [v for v in written if traced(v, given)]
-        for v in loose:
-            out["given" if traced(v, given) else "derived" if not _derived([v], known) else "none"] += 1
-    return dict(out)
 
 
 def loose_sources(
@@ -1170,14 +1219,6 @@ _METRICS: tuple[tuple[str, re.Pattern[str], re.Pattern[str]], ...] = (
     ("waist", re.compile(r"腰围"), re.compile(r"waist", re.IGNORECASE)),
     ("glucose", re.compile(r"血糖"), re.compile(r"glucose", re.IGNORECASE)),
 )
-_CLAUSE_SPLIT = re.compile(r"[，,；;。！？\n]")
-_METRIC_NAMES = {"hrv": "心率变异性", "resting_hr": "静息心率", "sleep": "睡眠", "weight": "体重", "steps": "步数",
-                 "bp": "血压", "body_fat": "体脂率", "waist": "腰围", "glucose": "血糖"}  # fmt: skip
-
-
-def _metric_of_row(label: str) -> str | None:
-    head = label.split("：")[0]
-    return next((k for k, zh, en in _METRICS if en.search(head) or zh.search(head)), None)
 
 
 def _metric_before(clause: str, at: int) -> str | None:
@@ -1190,25 +1231,3 @@ def _metric_before(clause: str, at: int) -> str | None:
     return best
 
 
-def mislabeled(text: str, support: Mapping[str, Sequence[float]], rows: Mapping[str, str]) -> list[tuple[float, str]]:
-    """数据句里说错了指标的数：(数, 说明)。"""
-    from mirobody.kernel.citations import parse
-
-    out: list[tuple[float, str]] = []
-    for m in _STATEMENT.finditer(text):
-        seg = next((s for s in parse(m.group(0)) if s.statement), None)
-        if seg is None or not seg.cites:
-            continue
-        body = ANY_REF.sub("", seg.text)
-        for clause in _CLAUSE_SPLIT.split(body):
-            if "分别" in clause:  # "静息心率和 HRV 分别是 62 和 48"：数前面最近的指标名不是它的（审查 12-02）
-                continue
-            for n in re.finditer(r"\d+(?:\.\d+)?", clause):
-                v = float(n.group(0))
-                said = _metric_before(clause, n.start())
-                hit = [c for c in seg.cites if c in support and traced(v, list(support[c]))]
-                kinds = {k for c in hit if (k := _metric_of_row(rows.get(c, ""))) is not None}
-                if said is not None and kinds and said not in kinds:
-                    rows_said = "、".join(_METRIC_NAMES[k] for k in sorted(kinds))
-                    out.append((v, f"{n.group(0)} 在所引的数据行里是{rows_said}，句子里说成了{_METRIC_NAMES[said]}"))
-    return out

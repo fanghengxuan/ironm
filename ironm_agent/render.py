@@ -72,6 +72,7 @@ def answer_text(composed: Composed, *, prefix: str = "", suffix: str = "") -> st
 
 
 SOURCES_ID = "sources"
+SOURCES_FULL = "全部"  # 完整的依据存在这一项里（§504）
 TURN_ID = "turn"  # 这一轮的编号（页面评价时带回，spec [2026-10-23] §31），页面上不显示
 SOURCES_NAME = "依据与来源"
 
@@ -123,8 +124,39 @@ _REF = re.compile(r"〔K\d+〕")
 _NUM_LINE = re.compile(r"^(\d+)\.\s*")
 
 
-def split_research(text: str) -> tuple[str, tuple[str, ...]]:
-    """只引了资料又带百分比的句子挪出正文，放进依据与来源（§417）；他的数据、算出来的数、说他的（有"你"）、第一句照留。"""
+_PCT_SPAN = re.compile(r"(\d+(?:\.\d+)?)\s*[%％]?\s*[–\-~～至到]\s*(\d+(?:\.\d+)?)\s*[%％]|(\d+(?:\.\d+)?)\s*[%％]")
+
+
+def _percents(text: str) -> set[float]:
+    """文字里的百分比，范围两头都算（"2–10%"是 2 和 10）。"""
+    return {float(x) for m in _PCT_SPAN.finditer(text) for x in m.groups() if x}
+
+
+def _doable(sent: str, entries: Sequence[Any]) -> bool:
+    """句子里有所引资料标明可照着做的百分比（"每周跑量增幅别超过 30%"），不是研究发现。"""
+    cited = set(_REF.findall(sent))
+    given = {v for e in entries if f"〔{e.id}〕" in cited for p in e.points if p.act for v in _percents(p.text)}
+    return bool(given & _percents(plain(sent)))
+
+
+_ADVICE = re.compile(r"别|不要|先|改成|换成|放到|控制|建议|最好|就行|可以|更省事|适合|留到|代替|再做|多做|少做|练[前后]做")
+_LEANS = re.compile(r"\s*(?:同时|而且|并且|而|但|其中|也|都|就|才|又|对|所以|因此|表现|平均|这|它|其|约|后者|前者|哪怕|即使)")
+
+
+def _advice_left(sent: str) -> str:
+    """挪走研究数字以后，这句里剩下的做法（"练前做动态热身，表现反而会提高约 1.3%"留前半）；没有做法、只剩半截话时返回空。"""
+    marks = "".join(_REF.findall(sent))
+    parts = re.findall(r"[^，,；;：:。！？!?]+[，,；;：:。！？!?]?", _REF.sub("", sent).strip())
+    kept = [p for i, p in enumerate(parts) if not _PCT.search(p) and not (i and _PCT.search(parts[i - 1]) and _LEANS.match(p))]
+    left = "".join(kept).strip().rstrip("，,；;：:。！？!? ")
+    if len(kept) == len(parts) or len(re.findall(r"[\u4e00-\u9fff]", left)) < 6 or not _ADVICE.search(left) or _LEANS.match(left):
+        return ""
+    return f"{left}{marks}。"
+
+
+def split_research(text: str, entries: Sequence[Any] = ()) -> tuple[str, tuple[str, ...]]:
+    """只引了资料又带百分比的句子挪出正文，放进依据与来源（§417）；他的数据、算出来的数、说他的（有"你"）、第一句照留，
+    资料里标明可照着做的百分比也照留。entries 是这份回答引用的资料。"""
     moved: list[str] = []
     lines: list[str] = []
     first = True
@@ -135,8 +167,11 @@ def split_research(text: str) -> tuple[str, tuple[str, ...]]:
         for sent in re.split(r"(?<=[。！？!?])", body):
             if not sent.strip():
                 continue
-            if not first and _PCT.search(sent) and _REF.search(sent) and not _MINE.search(sent) and "你" not in sent:
+            if not first and _PCT.search(sent) and _REF.search(sent) and not _MINE.search(sent) and "你" not in sent \
+                    and not _doable(sent, entries):
                 moved.append(plain(sent).strip())
+                if (left := _advice_left(sent)):  # 同一句里的做法留下（§498）
+                    keep.append(left)
             else:
                 keep.append(sent)
             first = False
@@ -189,6 +224,38 @@ def sources_text(composed: Composed, moved: Sequence[str] = ()) -> str:
     if moved:
         parts.append("资料里的数：\n" + "\n".join(f"- {x}" for x in moved))
     return "\n\n".join(parts)
+
+
+_INNER = re.compile(r"（代码算的）|^指标解读：")  # 写给模型的说法，不给他看
+
+
+def _brief_calc(detail: str) -> str:
+    """给他看的一条计算：没有数的、计划名不列；算式只留等式（§504）。"""
+    line = _INNER.sub("", _calc(detail))
+    if line.startswith(PLAN_ROW) or not re.search(r"\d", line):
+        return ""
+    how = next((x.strip().removeprefix("计算：") for x in detail.split("。") if x.strip().startswith("计算：")), "")
+    if how and line.endswith(f"（{how}）"):
+        line, bare = line.removesuffix(f"（{how}）"), how
+        while (cut := re.sub(r"（[^（）]*）", "", bare)) != bare:  # 括号里还有括号
+            bare = cut
+        sums = [x.strip() for x in re.split(r"[，；]", bare) if "=" in x]
+        line = line + (f"（{'，'.join(sums)}）" if sums else "")
+    return line
+
+
+def sources_brief(composed: Composed, moved: Sequence[str] = ()) -> str:
+    """展开"依据与来源"看到的那几条（§504）；完整的在 sources_text，存着给追问用。"""
+    named: dict[str, str] = {}
+    for _, d in composed.calcs:  # 同一个指标只列一遍（"每日蛋白质"和"每天蛋白质"）
+        if x := _brief_calc(d):
+            named.setdefault(x.split("：")[0].replace("每日", "每天"), x)
+    calcs = list(named.values())
+    calcs = [x for x in calcs if "的变化" not in x or not any(y.startswith(x.split("的变化")[0] + "：") for y in calcs)]
+    refs = [_ref(e) for e in composed.entries if e.publisher != "iron-m"]  # 自家动作库不算资料
+    parts = [("你的数据", list(dict.fromkeys(d for _, d in composed.rows))[:3]), ("计算", calcs[:3]),
+             ("资料", refs[:2]), ("资料里的数", list(moved))]  # fmt: skip
+    return "\n\n".join(f"{head}：\n" + "\n".join(f"- {x}" for x in lines) for head, lines in parts if lines)
 
 
 # ---- 预览卡片（spec [2026-10-23] §9）：一对"工具调用 / 结果"，id 以 card- 开头，网页显示成可以确认的卡片 ----

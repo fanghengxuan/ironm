@@ -10,7 +10,7 @@ import asyncio
 import logging
 import re
 from collections.abc import Awaitable, Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, datetime, timedelta
 from typing import Any
 
@@ -113,11 +113,12 @@ TURN_KEY = "turn"  # 回答开头那一块里存的这一轮编号（plugin 的 
 
 @dataclass(frozen=True)
 class Turn:
-    """本会话的一轮：他说的、你答的，加上这一轮的编号（用来找这一轮查到和做了的）。"""
+    """本会话的一轮：他说的、你答的，加上这一轮的编号（用来找这一轮查到和做了的）和他说话的日期。"""
 
     said: str
     answer: str
     turn: str = ""
+    day: date | None = None  # 隔几天回到同一个对话，看不出早先那句是哪天说的（§475）
 
 
 def _turn_id(row: Mapping[str, Any]) -> str:
@@ -125,6 +126,13 @@ def _turn_id(row: Mapping[str, Any]) -> str:
         if isinstance(block, dict) and block.get("type") == "tool_call" and block.get("id") == TURN_KEY:
             return str((block.get("args") or {}).get(TURN_KEY) or "")
     return ""
+
+
+def _day(row: Mapping[str, Any]) -> date | None:
+    try:
+        return datetime.fromisoformat(str(row.get("timestamp") or "")).astimezone().date()
+    except ValueError:
+        return None
 
 
 def turns_of(rows: Sequence[Mapping[str, Any]], current: str) -> list[Turn]:
@@ -135,11 +143,11 @@ def turns_of(rows: Sequence[Mapping[str, Any]], current: str) -> list[Turn]:
         if not isinstance(content, str) or not content.strip():
             continue
         if r.get("role") == "user":
-            out.append(Turn(content.strip(), ""))
+            out.append(Turn(content.strip(), "", day=_day(r)))
         elif r.get("role") == "assistant" and out:
             last = out[-1]
             answer = (last.answer + "\n" + content.strip()).strip()
-            out[-1] = Turn(last.said, answer, _turn_id(r) or last.turn)
+            out[-1] = replace(last, answer=answer, turn=_turn_id(r) or last.turn)
     if out and not out[-1].answer and " ".join(out[-1].said.split()) == " ".join(current.split()):
         out.pop()
     return out
@@ -221,7 +229,8 @@ def fit(
         summary, trimmed = "".join(sents), True
     kept = list(reversed(chosen))
     conv = Conversation(tuple(t for t, _, _ in kept), {t.turn: n for t, n, _ in kept if n and t.turn},
-                        summary, earlier, options, frozenset(t.turn for t, _, m in kept if m == "short"))  # fmt: skip
+                        summary, earlier, options, frozenset(t.turn for t, _, m in kept if m == "short"),
+                        "\n".join(t.said for t in turns))  # fmt: skip
     log = {"turns": len(kept), "earlier": earlier, "short_notes": sum(m == "short" for _, _, m in kept),
            "dropped_notes": sum(m == "dropped" for _, _, m in kept), "summary": bool(summary),
            "summary_trimmed": trimmed}  # fmt: skip
@@ -238,6 +247,7 @@ class Conversation:
     earlier: int = 0  # 更早没带原文的有几轮
     options: tuple[str, ...] = ()  # 最近两天推荐过的（§259），每项一行，带编号
     short: frozenset[str] = frozenset()  # 查到和做了的用的是要点的那几轮（§260）
+    said: str = ""  # 他这次对话里说过的原话，含没带原文的几轮：核对数字时算他说过的（§487）
 
 
 def conversation_text(conv: Conversation, register: Callable[[str], str] | None = None) -> str:
@@ -248,10 +258,11 @@ def conversation_text(conv: Conversation, register: Callable[[str], str] | None 
     if conv.earlier and conv.summary:
         parts.append(f"更早的 {conv.earlier} 轮（摘要）：{conv.summary}")
     if conv.turns:
-        parts.append("最近几轮原文（按先后；\"他\"是用户，\"你\"是你之前的回答）：")
-    n = len(conv.turns)
+        parts.append("最近几轮原文（按先后，最后一轮就是上一轮，日期是他说那句话的日子；\"他\"是用户，\"你\"是你之前的回答）：")
     for i, t in enumerate(conv.turns):
-        head = "上一轮" if i == n - 1 else f"前 {n - i} 轮"
+        head = f"第 {conv.earlier + i + 1} 轮"  # 编号不随新的一轮变，前面的能命中缓存（§487）
+        if t.day:
+            head += f"，{t.day.isoformat()}"
         block = [f"【{head}】他：{clip(t.said, SAY_MAX)}"]
         if t.answer:
             block.append(f"你：{clip(t.answer, ANSWER_MAX)}")
@@ -325,12 +336,15 @@ async def last_sources(session_id: str, tool_call_id: str) -> str | None:
             continue
         if is_explanation(str(row.get("content") or "")):
             continue  # 上一次追问来源的回复，往前找真正的回答
-        for block in row.get("content_dict") or []:
-            if (
-                isinstance(block, dict)
-                and block.get("type") == "tool_result"
-                and block.get("tool_call_id") == tool_call_id
-            ):
+        from ironm_agent.render import SOURCES_FULL
+
+        blocks = [b for b in row.get("content_dict") or [] if isinstance(b, dict)]
+        for block in blocks:  # 完整的那份（§504）；以前的对话只有给他看的
+            args = block.get("args")
+            if block.get("type") == "tool_call" and block.get("id") == tool_call_id and isinstance(args, dict) and args.get(SOURCES_FULL):
+                return str(args[SOURCES_FULL])
+        for block in blocks:
+            if block.get("type") == "tool_result" and block.get("tool_call_id") == tool_call_id:
                 return str(block.get("content") or "")
         return ""  # 上一条回答没有附来源
     return None
@@ -526,6 +540,51 @@ async def _own_sessions(owner: str) -> list[Mapping[str, Any]]:
     from mirobody.agent.chat.session import get_session_summaries
 
     return list(await get_session_summaries(owner))
+
+
+RECENT_LOOK, RECENT_SHOW = 5, 3  # 看最近几次聊天、带几次
+RECENT_LINES, RECENT_EACH = 6, 120  # 没写进摘要的原话最多几句、每句几个字
+
+
+@dataclass(frozen=True)
+class Chat:
+    """以前的一次聊天：最后说话的时间、摘要写完以后（没写过就是全部）他说的几句、最后一条回答的开头。"""
+
+    session: str
+    at: datetime
+    said: tuple[str, ...] = ()
+    reply: str = ""
+
+
+async def recent_chats(owner: str, current: str, covered: Callable[[str], Awaitable[int]]) -> list[Chat]:
+    """最近几次聊天（§506），新的在前。covered 给出那次的摘要写到他的第几句；读不到会话列表时抛给调用方。"""
+    listed = [s for s in await _own_sessions(owner)
+              if s.get("session_id") and s["session_id"] != current and str(s.get("query_user_id") or owner) == owner]  # fmt: skip
+    ids = [str(s["session_id"]) for s in sorted(listed, key=lambda s: str(s.get("timestamp") or ""), reverse=True)[:RECENT_LOOK]]
+
+    async def one(sid: str) -> Chat | None:
+        rows, done = await asyncio.gather(_history(owner, sid), covered(f"{owner}:{sid}"))
+        turns = turns_of(rows, "")
+        if not turns:
+            return None
+        at = max(datetime.fromisoformat(str(r["timestamp"])).astimezone() for r in rows if r.get("timestamp"))
+        new = turns[done:]
+        return Chat(f"{owner}:{sid}", at, tuple(_brief(t.said) for t in new[-RECENT_LINES:]), _brief(new[-1].answer) if new else "")
+
+    got = await asyncio.gather(*(one(s) for s in ids), return_exceptions=True)
+    return sorted((c for c in got if isinstance(c, Chat)), key=lambda c: c.at, reverse=True)[:RECENT_SHOW]
+
+
+def _brief(text: str) -> str:
+    text = " ".join(text.split())
+    return text if len(text) <= RECENT_EACH else text[:RECENT_EACH] + "…"
+
+
+def chat_line(chat: Chat, summary: str) -> str:
+    """一次聊天写成一段：摘要，加上摘要之后他说的原话。"""
+    said = "；".join(f"「{x}」" for x in chat.said)
+    raw = f"他说：{said}" + (f"，你最后答：{chat.reply}" if chat.reply else "") if said else ""
+    return "\n  后来又聊：".join(x for x in (summary, raw) if x)
 
 
 def chat_tool(

@@ -76,6 +76,11 @@ def _soft(item: Item) -> bool:
             and not (item.category == "goal" and _DATED.search(item.content)))  # fmt: skip
 
 
+def keeps_safe(item: Item) -> bool:
+    """不会因为一次没事就结束的：特殊情况（慢性病、孕期）、过敏和不耐受（§487）。"""
+    return item.category == "special" or (item.category == "diet" and bool(_KEEP_DIET.search(item.content)))
+
+
 def _quiet(item: Item, today: date) -> int:
     """多少天没再提（更新日期就是上次说或确认的日子）。"""
     return (today - item.updated.astimezone().date()).days

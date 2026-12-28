@@ -22,6 +22,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal
 
+from ironm_agent import jobs
+
 _log = logging.getLogger("ironm_agent.imports")
 
 SOURCE = "apple_health_export"
@@ -182,7 +184,7 @@ async def run_import(
     loop = asyncio.get_running_loop()
     queue: asyncio.Queue[list[Any] | _Done | BaseException] = asyncio.Queue(maxsize=3)
     stop = threading.Event()
-    workdir = Path(tempfile.mkdtemp(prefix="ironm-apple-"))
+    workdir = Path(tempfile.mkdtemp(prefix=jobs.temp_prefix("apple")))
 
     def put(item: list[Any] | _Done | BaseException) -> None:
         asyncio.run_coroutine_threadsafe(queue.put(item), loop).result()
@@ -253,7 +255,7 @@ def start(user_id: str, upload: Path, tz: str) -> ImportJob:
     """开始后台导入；同一个人已经有导入在跑时由调用方先拒绝。"""
     job = ImportJob(id=uuid.uuid4().hex[:12])
     _jobs[user_id] = job
-    task = asyncio.create_task(run_import(user_id, upload, tz, job))
+    task = asyncio.create_task(jobs.tracked(user_id, "apple_import", run_import(user_id, upload, tz, job)))
     _tasks.add(task)
     task.add_done_callback(_tasks.discard)
     return job

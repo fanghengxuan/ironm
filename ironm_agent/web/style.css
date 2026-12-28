@@ -1893,6 +1893,8 @@ body {
 .mem-group { display: flex; flex-direction: column; gap: 6px; }
 .mem-row { display: flex; align-items: flex-start; gap: 10px; padding: 9px 11px; border: 1px solid #e1ebe5; background: var(--sunken); }
 .mem-row p { flex: 1; min-width: 0; margin: 0; font-size: 14px; line-height: 1.55; }
+.mem-row .link { flex: none; font-size: 13px; }
+.mem-doubt { display: block; }
 .mem-del { flex: none; color: var(--heat); font-size: 13px; }
 .chat > .page-seg + .chat-bar { padding-top: 8px; }
 /* 其余组件跟上机甲风：搜索框、弹出页小圆角；旧的四角标记让给面板背景里的角标 */
@@ -4721,7 +4723,7 @@ svg.pv-turn { transform: rotate(90deg); }
 .pk-mk { display: flex; align-items: center; gap: 3px; font-size: 11px; color: var(--muted); }
 .pk-mk i { width: 7px; height: 7px; border-radius: 2px; background: var(--pk); }
 .pk-meal b { font-size: 15px; font-weight: 800; }
-.pk-meal b small { font-size: 10px; font-weight: 500; color: var(--muted); margin-left: 1px; }
+.pk-meal b small { font-size: 11px; font-weight: 500; color: var(--muted); margin-left: 1px; }
 .pk-mn { font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pk-mbar { display: flex; gap: 2px; height: 6px; border-radius: 3px; overflow: hidden; }
 .pk-mbar i { background: var(--pk); }
@@ -4800,3 +4802,169 @@ svg.pv-turn { transform: rotate(90deg); }
 .pz-note { text-align: center; font-size: 12px; margin: 0; }
 .pz-how p { margin: 0 0 8px; font-size: 14px; color: var(--ink-2); }
 .pz-link { color: inherit; text-decoration: none; }
+
+/* 拍照认完（§466）：照片当界面 */
+.pr { display: grid; gap: 10px; margin: 4px 0 6px; }
+.pr-pic { position: relative; border-radius: 18px; overflow: hidden; }
+.pr-pic img { display: block; width: 100%; height: auto; }
+.pr-hole { position: absolute; border-radius: 10px; box-shadow: 0 0 0 9999px rgba(0, 0, 0, .58); pointer-events: none; }
+.pr-tag { position: absolute; transform: translate(-50%, -7px); display: flex; flex-direction: column; align-items: center; gap: 4px;
+  background: none; border: 0; padding: 0; cursor: pointer; color: var(--ink); }
+.pr-tag i { width: 14px; height: 14px; border-radius: 50%; background: var(--ink); box-shadow: 0 0 0 4px rgba(255, 255, 255, .3), 0 2px 8px rgba(0, 0, 0, .45); }
+.pr-tag > span { display: flex; align-items: baseline; gap: 6px; white-space: nowrap; padding: 6px 12px; border-radius: 16px; font-size: 14px; font-weight: 600;
+  background: rgba(20, 20, 22, .7); border: 1px solid rgba(255, 255, 255, .22); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); }
+.pr-tag b { font-size: 16px; }
+.pr-tag em { font-style: normal; font-size: 11px; font-weight: 500; padding: 0 5px; border-radius: 6px; background: rgba(255, 255, 255, .2); }
+.pr-tag.on > span { background: var(--ink); color: var(--accent-ink); }
+.pr-strip { position: absolute; left: 8px; right: 8px; bottom: 8px; display: flex; flex-wrap: wrap; gap: 6px; }
+.pr-strip .pr-tag { position: static; transform: none; }
+.pr-head { display: flex; align-items: flex-end; justify-content: space-between; }
+.pr-head small { font-size: 14px; }
+.pr-big { display: block; font-size: 56px; line-height: 1; }
+.pr-big small, .pr-meal small { font-size: 14px; font-weight: 400; color: var(--muted); }
+.pr-meal { text-align: right; } .pr-meal b { display: block; font-size: 22px; }
+.pr-day { display: flex; height: 10px; border-radius: 5px; overflow: hidden; background: rgba(255, 255, 255, .1); }
+.pr-day i:first-child { background: rgba(255, 255, 255, .38); } .pr-day i:last-child { background: var(--ink); }
+.pr-dayl { display: flex; justify-content: space-between; margin-top: -6px; font-size: 12px; }
+.pr-bar { display: flex; gap: 2px; height: 6px; } .pr-bar i { border-radius: 3px; }
+.pr-p { background: var(--dz-pro); } .pr-c { background: var(--dz-carb); } .pr-f { background: var(--dz-fat); }
+.pr-leg { display: flex; flex-wrap: wrap; gap: 14px; font-size: 13px; color: var(--muted); margin-top: -4px; }
+.pr-leg i { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 5px; } .pr-leg b, .pr-leg b.num { color: var(--ink); font-size: 13px; }
+.pr-line { margin: 0; font-size: 15px; }
+.pr-ask { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-radius: 16px; background: rgba(255, 255, 255, .07); font-size: 14px; }
+.pr-ask span { flex: 1; }
+.pr-ask button { min-width: 44px; min-height: 36px; border: 0; border-radius: 12px; background: rgba(255, 255, 255, .12); color: var(--ink); font-weight: 600; cursor: pointer; }
+.pr-ask .pr-y { background: var(--ink); color: var(--accent-ink); }
+.mr-row.pr-on { outline: 2px solid var(--ink); border-radius: 14px; }
+
+/* 身体记录拨尺子（§467） */
+.rec-days { display: flex; gap: 8px; margin: 2px 0 6px; }
+.rec-days button { height: 34px; padding: 0 14px; border: 0; border-radius: 17px; background: var(--sunken); color: var(--muted); font: inherit; font-size: 14px; }
+.rec-days button.on { background: var(--ink); color: var(--surface); font-weight: 700; }
+.record-box > input[type="date"] { margin-bottom: 6px; }
+.rec-chips { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 8px 0 4px; }
+.rec-chip { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 8px 12px; border: 1.5px solid transparent; border-radius: 14px;
+  background: var(--sunken); color: var(--muted); font: inherit; text-align: left; }
+.rec-chip small { font-size: 12px; }
+.rec-chip b { font-size: 20px; color: var(--muted); }
+.rec-chip.done b { color: var(--ink); }
+.rec-chip.on { border-color: var(--ink); color: var(--ink); }
+.rec-item { padding: 6px 0 2px; }
+.rec-label { margin: 8px 0 0; font-size: 13px; color: var(--muted); }
+.rec-big { display: flex; justify-content: center; align-items: baseline; gap: 6px; }
+.rec-big span { font-size: 16px; font-weight: 700; color: var(--muted); }
+.rec-num { width: 4.4ch; padding: 0; border: 0; background: transparent; color: var(--ink); font: inherit; font-size: 64px; line-height: 1.05; font-weight: 800;
+  text-align: center; -moz-appearance: textfield; }
+.rec-num::-webkit-inner-spin-button, .rec-num::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+input.rec-num.scrub { background: none; }
+.rec-num.pre { color: var(--muted); opacity: .6; }
+.rec-num:focus { outline: 0; opacity: 1; }
+.rec-say { min-height: 20px; margin: 2px 0 0; text-align: center; font-size: 14px; color: var(--muted); }
+.tp { position: relative; height: 64px; margin: 6px 0 0; overflow: hidden; cursor: grab; touch-action: pan-y; user-select: none;
+  -webkit-mask-image: linear-gradient(90deg, transparent, black 20%, black 80%, transparent); mask-image: linear-gradient(90deg, transparent, black 20%, black 80%, transparent); }
+.tp:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; border-radius: 8px; }
+.tp-tape { position: absolute; top: 0; bottom: 0; left: 0; will-change: transform;
+  background: repeating-linear-gradient(90deg, var(--muted) 0 2px, transparent 2px var(--tp-m)) var(--tp-o) 18px / calc(100% + var(--tp-w)) 28px no-repeat,
+              repeating-linear-gradient(90deg, var(--line) 0 2px, transparent 2px var(--tp-w)) 0 32px / calc(100% + var(--tp-w)) 14px no-repeat; }
+.tp-tape span { position: absolute; bottom: 0; transform: translateX(-50%); font-size: 12px; color: var(--muted); }
+.tp-needle { position: absolute; left: 50%; top: 8px; height: 42px; width: 4px; margin-left: -1px; border-radius: 2px; background: var(--muted); }
+.tp.on .tp-needle { background: var(--ink); }
+.rec-week { display: flex; align-items: flex-end; gap: 6px; height: 82px; margin-top: 14px; }
+.rec-week div { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.rec-week i { display: block; width: 100%; border-radius: 6px 6px 3px 3px; background: var(--line); transition: height .2s; }
+.rec-week i.gap { height: 3px; }
+.rec-week .now i { background: var(--ink); }
+.rec-week span { font-size: 11px; color: var(--muted); }
+.record-box > .btn { width: 100%; margin-top: 16px; }
+
+/* 静息心率的心脏（§469）；类名别用 .hb，首页大卡片已经占了 */
+.hbt { position: relative; height: 250px; margin: 0 -20px; overflow: hidden; }
+.hbt canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.hb-heart { position: absolute; left: 50%; top: 50%; width: 220px; height: 220px; margin: -110px 0 0 -110px; border-radius: 50%; transform-origin: 50% 58%;
+  background: center / cover; -webkit-mask-image: radial-gradient(circle, black 56%, transparent 71%); mask-image: radial-gradient(circle, black 56%, transparent 71%); }
+.hb-glow { position: absolute; left: 50%; top: 50%; width: 260px; height: 260px; margin: -130px 0 0 -130px; border-radius: 50%; opacity: .5;
+  background: radial-gradient(circle, rgb(200 20 30 / 38%), transparent 62%); }
+.hbt.beat .hb-heart { animation: hb-lub var(--d) cubic-bezier(.3, 0, .3, 1); }
+.hbt.beat .hb-glow { animation: hb-glow var(--d) ease-out; }
+@keyframes hb-lub { 0% { transform: scale(1); } 12% { transform: scale(1.075); } 24% { transform: scale(.99); } 36% { transform: scale(1.04); } 60%, 100% { transform: scale(1); } }
+@keyframes hb-glow { 0% { opacity: .45; } 15% { opacity: 1; } 100% { opacity: .45; } }
+.hb-zone { display: flex; justify-content: space-between; margin: 10px 2px 0; font-size: 12px; color: var(--muted); }
+.hb-zone span.on { color: var(--ink); font-weight: 700; }
+
+/* 睡眠卧室、体重指针秤（§470） */
+.sl { position: relative; height: 210px; margin: 0 -20px; overflow: hidden; }
+.sl img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 40% 50%; }
+.sl .sl-dawn { transition: opacity .35s ease; }
+.sl::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 60px; background: linear-gradient(transparent, var(--surface)); }
+.sl-z { position: absolute; left: 24%; top: 36%; font-size: 18px; color: var(--ink); opacity: 0; animation: sl-z 3.2s linear infinite; pointer-events: none; }
+.sl-z:nth-of-type(2) { animation-delay: 1.05s; font-size: 14px; }
+.sl-z:nth-of-type(3) { animation-delay: 2.1s; font-size: 22px; }
+@keyframes sl-z { 0% { transform: translate(0, 0); opacity: 0; } 15% { opacity: .85; } 100% { transform: translate(38px, -90px); opacity: 0; } }
+.sl.up .sl-z { display: none; }
+.sc-wrap { padding: 4px 0 0; }
+.sc { display: block; width: 100%; max-width: 300px; margin: 0 auto; }
+.sc-ring { transition: transform .9s cubic-bezier(.3, 1.6, .5, 1); }
+@media (prefers-reduced-motion: reduce) { .sl-z { display: none; } .sc-ring, .sl .sl-dawn { transition: none; } }
+
+/* 血压表、体脂人、围度软尺（§471） */
+.bp-wrap { padding-top: 4px; }
+.bp { display: block; width: 100%; max-width: 260px; margin: 0 auto; }
+.bp-nd { transform-origin: 150px 150px; transition: transform .8s cubic-bezier(.3, 1.5, .5, 1); }
+.bf, .gt { position: relative; height: 280px; margin: 0 -20px; overflow: hidden; }
+.bf img { position: absolute; left: 50%; top: -8px; height: 600px; transform: translateX(-50%); }
+.bf .bf-soft { transition: opacity .3s ease; }
+.bf::after, .gt::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 56px; background: linear-gradient(transparent, var(--surface)); }
+.gt-cam { position: absolute; left: 50%; top: 0; width: 400px; height: 600px; margin-left: -200px; transform-origin: 50% 0; }
+.gt-cam img, .gt-cam svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.gt p { position: absolute; left: 20px; bottom: 10px; z-index: 1; margin: 0; font-size: 13px; color: var(--ink); max-width: 240px; }
+@media (prefers-reduced-motion: reduce) { .bp-nd, .bf .bf-soft { transition: none; } }
+/* 图四边淡出到记录表底色，不露出方框边 */
+.sl, .bf, .gt { -webkit-mask-image: linear-gradient(90deg, transparent, black 10%, black 90%, transparent), linear-gradient(black 72%, transparent); -webkit-mask-composite: source-in;
+  mask-image: linear-gradient(90deg, transparent, black 10%, black 90%, transparent), linear-gradient(black 72%, transparent); mask-composite: intersect; }
+.sl::after, .bf::after, .gt::after { display: none; }
+.gt p { bottom: 40px; left: 36px; }
+.gt p { top: 14px; bottom: auto; }
+
+/* 12-22 页面检查后的修改 */
+.rec-add { margin-top: 12px; }
+.door.d-machines { filter: brightness(.45) contrast(1.3); }  /* 白底器械图压暗，不跳 */
+.he-plates i.none { display: grid; place-items: center; font-size: 12px; font-weight: 700; color: var(--muted); }
+.vt-empty { font-size: 16px; font-weight: 600; color: var(--muted); }
+.week-msg-line { display: flex; align-items: center; gap: 6px; color: var(--ink); text-decoration: none; }
+.week-msg-line span { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 14px; }
+.dz-bal-top { text-shadow: 0 2px 16px rgb(0 0 0 / 75%), 0 0 2px rgb(0 0 0 / 60%); }
+.me-mail { display: block; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.seg.msg-seg.msg-seg a.on { background: none; color: var(--ink); }  /* 消息页分段是下划线样式，不用白底块 */
+.pv-credit { font-size: 11px; opacity: .55; margin-top: 18px; }
+.qa-recs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 10px; }
+.qa-rec { padding: 14px 0; border: 0; border-radius: 14px; background: var(--sunken); color: var(--ink); font-size: 14px; font-weight: 600; cursor: pointer; }
+.arm-t { display: none; }
+.set-row .live-x.arm, .live-head .live-drop.arm { width: auto; min-width: 52px; padding: 0 10px; border-radius: 12px; background: rgb(210 58 46); color: rgb(255 255 255); }
+.live-x.arm .arm-t, .live-drop.arm .arm-t { display: inline; font-size: 12px; font-weight: 700; margin-left: 2px; }
+.live-x.arm svg, .live-drop.arm svg { display: none; }
+.set-ro { min-width: 56px; text-align: center; font-size: 16px; font-weight: 700; color: var(--ink); }
+.profile-head .row-main { min-width: 0; flex: 1; }  /* 邮箱一行省略号要它能缩 */
+.card.me-head { grid-template-columns: minmax(0, 1fr); }
+/* 12-22 第三轮页面检查 */
+details.pv-credit summary { cursor: pointer; list-style: none; color: var(--muted); }
+details.pv-credit summary::-webkit-details-marker { display: none; }
+details.pv-credit[open] summary { margin-bottom: 4px; }
+.pz-blank { border-top: 1px solid var(--line); padding: 10px 14px 4px; }
+.pz-blank summary { cursor: pointer; color: var(--muted); font-size: 13px; }
+/* 文字链接看着小，点的范围放大到 44 高 */
+.section-head a, .link { position: relative; }
+.section-head a::before, .link::before { content: ""; position: absolute; inset: -12px -8px; }
+.ws-bar i { font-size: 11px; }
+.tabs-inner a { font-size: 12px; }
+/* 计划周卡一样大，今天靠光晕认（用户 12-22：「要么你就加光晕，要么就别动」） */
+.pv-week { align-items: center; padding-top: 14px; padding-bottom: 16px; }
+.pv-week .pv-day, .pv-week .pv-day.today { width: 124px; height: 180px; border-radius: 22px; }
+.pv-week .pv-rest { height: 180px; }
+.pv-day.today .pv-bot b { font-size: 22px; }
+.pv-week .pv-day.today { box-shadow: 0 0 0 2px var(--accent), 0 0 22px 2px color-mix(in srgb, var(--accent) 55%, transparent); }
+.pv-week .pv-day.today.sel { box-shadow: 0 0 0 3px var(--bg), 0 0 0 6px var(--accent), 0 0 26px 4px color-mix(in srgb, var(--accent) 55%, transparent); }
+.pv-day.today .pv-bot span { font-size: 12px; white-space: normal; }
+.pv-week .pv-rest { width: 124px; border-radius: 22px; padding: 14px 12px; }  /* 休息日跟练的天一样大（12-22「周三太小了」） */
+.pv-rest b { font-size: 26px; }
+.pv-rest i { font-size: 13px; }
+.pv-week .pv-rest span { align-self: flex-start; font-size: 13px; }

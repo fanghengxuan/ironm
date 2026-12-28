@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import time
 from collections.abc import Mapping, Sequence
@@ -104,6 +105,10 @@ class LLM(Protocol):
     ) -> Reply: ...
 
 
+_HOPELESS = frozenset({400, 401, 403, 404})  # 密钥、地址、模型名不对：再试也一样
+RETRY_WAIT_S = 1.0  # 第一次等 1 秒，第二次等 2 秒
+
+
 @dataclass
 class TurnLLM:
     """一轮对话用的模型客户端：次数上限按轮计算。"""
@@ -125,7 +130,10 @@ class TurnLLM:
         if not key:
             raise ModelUnavailable("missing_key")
         last: Exception | None = None
-        for _ in range(route.max_retries + 1):
+        tries = route.max_retries + 1
+        n = 0
+        while n < tries:
+            n += 1
             if len(self.calls) >= self.config.turn_budget:
                 raise ModelUnavailable("budget")
             start = time.perf_counter()
@@ -134,6 +142,13 @@ class TurnLLM:
             except Exception as e:  # 超时、网络、服务端出错：重试一次
                 self.calls.append(_record(stage, route, start, e))
                 last = e
+                code = int(getattr(e, "status_code", 0) or 0)
+                if code in _HOPELESS:
+                    break
+                if code == 429 or code >= 500:  # 限流、服务端出错回得快：等一下再试，多给一次（§498）；超时照旧马上重试
+                    tries = min(tries + 1, route.max_retries + 2)
+                    if n < tries:
+                        await asyncio.sleep(RETRY_WAIT_S * n)
                 continue
             self.calls.append(_record(stage, route, start, None, usage))
             return reply
@@ -149,6 +164,9 @@ def _record(
     )
 
 
+_NO_TEMPERATURE: set[str] = set()  # 只收默认温度的模型（GPT 推理模型），被拒过一次就记住（§506）
+
+
 async def _request(
     route: StageModel,
     key: str,
@@ -156,14 +174,16 @@ async def _request(
     tools: Sequence[Mapping[str, Any]] | None,
     json_mode: bool,
 ) -> tuple[Reply, tuple[int, int]]:
-    from openai import AsyncOpenAI, DefaultAsyncHttpxClient
+    from openai import AsyncOpenAI, BadRequestError, DefaultAsyncHttpxClient
 
     # 不跟跳转：地址是用户填的，存的时候只查过它本身，跳转能把请求带到内网（§429）
     client = AsyncOpenAI(
         api_key=key, base_url=route.base_url, timeout=route.timeout_s, max_retries=0,
         http_client=DefaultAsyncHttpxClient(follow_redirects=False),
     )  # fmt: skip
-    kwargs: dict[str, Any] = {"model": route.model, "messages": list(messages), "temperature": 0.3}
+    kwargs: dict[str, Any] = {"model": route.model, "messages": list(messages)}
+    if route.model not in _NO_TEMPERATURE:
+        kwargs["temperature"] = 0.3
     if tools:
         kwargs["tools"] = list(tools)
     if json_mode:
@@ -171,7 +191,14 @@ async def _request(
     if route.extra_body:
         kwargs["extra_body"] = route.extra_body
     try:
-        resp = await client.chat.completions.create(**kwargs)
+        try:
+            resp = await client.chat.completions.create(**kwargs)
+        except BadRequestError as e:
+            if "temperature" not in kwargs or "temperature" not in str(e).lower():
+                raise
+            _NO_TEMPERATURE.add(route.model)
+            del kwargs["temperature"]
+            resp = await client.chat.completions.create(**kwargs)
     finally:
         await client.close()
     msg = resp.choices[0].message

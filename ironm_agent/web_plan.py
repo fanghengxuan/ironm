@@ -35,7 +35,7 @@ class EditIn(BaseModel):
 async def _limits(
     user_id: str, memory: MemoryStore, pain: Any = None
 ) -> tuple[frozenset[Equipment] | None, tuple[str, ...], frozenset[str]]:
-    """他的器械、伤处、特殊情况（和对话里改计划用的同一份）；读不到当作不知道。"""
+    """他的器械、伤处、特殊情况（和对话里改计划用的同一份）；记忆读不到回 503。"""
     from ironm_agent.casefile import injured_parts
     from ironm_agent.facts import equipment as equipment_in
     from ironm_agent.memory_view import Recall
@@ -45,7 +45,7 @@ async def _limits(
         items = Recall.of(await memory.items(user_id)).items
     except Exception as e:
         _log.warning("memory unavailable: error_type=%s", type(e).__name__)
-        items = ()
+        raise HTTPException(503, "这次没读到你的伤病记录，先别改，过一会儿再试") from e  # 不能当成没有伤（§512）
     equipment = equipment_in(items)  # 读字段（§150）
     injured = injured_parts(items, "")
     if pain is not None:  # 最近 3 天说过疼的部位也避开（§158）
@@ -245,7 +245,7 @@ async def chat_intent(body: IntentIn, user_id: str = Depends(_verify())) -> dict
     """点了要改、排计划的按钮（§342）：紧接着的那一轮先装排计划规程，没出卡片提醒一次。"""
     from ironm_agent.chat_intent import put
 
-    put(user_id, body.kind)
+    await put(user_id, body.kind)
     return {"ok": True}
 
 

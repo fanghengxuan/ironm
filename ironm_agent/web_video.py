@@ -2,7 +2,7 @@
 
 - 上传先存到系统临时目录里的一个工作目录，读完时长不对的当场拒；转写在后台跑，整台服务器同时只转一个，
   别人在转时排队。工作目录在转完（成功或失败）后整个删掉：视频、声音都不留。
-- 进度放在内存里（服务重启就没了，这时显示"中断了，再传一次"）；转好的文字加密存在 DietStore 的 "videotext" 种类下。
+- 进度放在内存里（服务重启就没了，起来后写一条系统消息让他再传一次，§485）；转好的文字加密存在 DietStore 的 "videotext" 种类下。
 - 文字只是中间稿（§200 需求 5）：长期只留核对过的两份方案；下一步做好之前最多留 7 天，读列表、点开、再传时把过期的删掉；
   所有人过期的（连同方案、画面）服务起来后第一次用到时扫一遍、之后每天最多一次，他不回来也不一直留着。
 - 画面（§337 需求 10）：转完声音再每 2 秒取一帧，留下画面变了的最多 20 张小图，加密存在 "videoframes"（和文字同一个编号、
@@ -27,7 +27,7 @@ from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 
-from ironm_agent import asr, video_text
+from ironm_agent import asr, jobs, video_text
 from ironm_agent.notices import notify
 from ironm_agent.web_voice import _verify
 
@@ -227,7 +227,7 @@ async def upload_video(
         raise HTTPException(429, "上一个视频还在转，转完再传")
     if len(await _alive(store, user_id)) >= LIMIT:
         raise HTTPException(409, f"最多存 {LIMIT} 条视频文字，先删掉几条不用的")
-    work = Path(tempfile.mkdtemp(prefix="ironm-video-"))
+    work = Path(tempfile.mkdtemp(prefix=jobs.temp_prefix("video")))
     try:
         size = 0
         with (work / "upload").open("wb") as f:
@@ -249,7 +249,7 @@ async def upload_video(
         raise
     job = {"id": uuid.uuid4().hex[:12], "name": _clean_name(video.filename), "state": "queued", "progress": 0}
     _jobs[user_id] = job
-    task = asyncio.create_task(_run(user_id, job, work, store))
+    task = asyncio.create_task(jobs.tracked(user_id, "video_text", _run(user_id, job, work, store), store))
     _tasks.add(task)
     task.add_done_callback(_tasks.discard)
     return {"job": _job_view(job)}

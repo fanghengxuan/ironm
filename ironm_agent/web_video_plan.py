@@ -23,7 +23,7 @@ from typing import Any
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict
 
-from ironm_agent import video_plan
+from ironm_agent import jobs, video_plan
 from ironm_agent.notices import notify
 from ironm_agent.web_video import FRAME_KIND, KIND, PLAN_KIND, PLANS_LINK, STORE, _alive
 from ironm_agent.web_voice import _verify
@@ -242,7 +242,8 @@ async def start_plan(
         frames, screen = await _frames_of(store, user_id, text)
         job = {"id": item_id, "state": "working", "step": "screen" if frames else "original"}
         _jobs[user_id] = job
-    task = asyncio.create_task(_run(user_id, job, llm, list(text.get("sentences") or []), who, store, frames, screen))
+    task = asyncio.create_task(jobs.tracked(
+        user_id, "video_plan", _run(user_id, job, llm, list(text.get("sentences") or []), who, store, frames, screen), store))
     _tasks.add(task)
     task.add_done_callback(_tasks.discard)
     return {"plan_job": plan_job_view(user_id)}
@@ -311,7 +312,7 @@ async def readapt(
         who = await who_for(user_id, memory, training, pain)
         job = {"id": item_id, "state": "working", "step": "adapt"}
         _jobs[user_id] = job
-    task = asyncio.create_task(_run_adapt(user_id, job, llm, doc, body.which, who, store))
+    task = asyncio.create_task(jobs.tracked(user_id, "video_plan", _run_adapt(user_id, job, llm, doc, body.which, who, store), store))
     _tasks.add(task)
     task.add_done_callback(_tasks.discard)
     return {"plan_job": plan_job_view(user_id)}

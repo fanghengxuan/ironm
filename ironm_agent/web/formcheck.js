@@ -38,7 +38,8 @@ export const RULES = [
   // 深蹲（§218）
   { id: "valgus", kinds: ["squat", "jumpsquat"], view: "front", name: "膝盖内扣", cue: "膝盖往外", short: "膝盖内扣", rank: 1,
     measure: "两膝间距和两踝间距之比", when: "下蹲过程中，连续 4 帧", limit: 0.95, bad: "膝距小于踝距的 95%",
-    why: "臀部外侧没发力或重量太重", source: "K25（膝盖与脚尖方向一致）", threshold: "〔经验〕" },
+    why: "臀部外侧没发力或重量太重", source: "K25（膝盖与脚尖方向一致）", threshold: "〔经验〕",
+    off: "§449 先关：人站着膝距就比踝距小，斜拍、背拍、宽站距一蹲就报" },
   { id: "depth", kinds: ["squat"], view: "side", name: "蹲得不够深", cue: "再蹲低点", short: "没蹲够", rank: 2,
     measure: "最低点时髋比膝高多少（按腿长算）", when: "每一下的最低点", limit: 0.06, bad: "髋比膝高出腿长的 6% 以上",
     why: "脚踝或髋活动度不够，或者重量太重", source: "K25（蹲到大腿约与地面平行）", threshold: "〔经验〕：髋点是关节中心，留了余量" },
@@ -87,7 +88,8 @@ export const RULES = [
   // 平举（§219）
   { id: "shrug", kinds: ["raise"], view: "front", name: "耸肩", cue: "肩膀放下", short: "耸肩", rank: 1,
     measure: "耳朵到肩的高度，和开始时放松站着比", when: "抬起过程中，连续 4 帧", limit: 0.8, bad: "缩到开始时的 80% 以下",
-    why: "重量太重，斜方肌抢着发力", source: LIB("侧平举", "要点「不耸肩」、常见错误「抬得太高、耸肩」"), threshold: "〔经验〕" },
+    why: "重量太重，斜方肌抢着发力", source: LIB("侧平举", "要点「不耸肩」、常见错误「抬得太高、耸肩」"), threshold: "〔经验〕",
+    off: "§449 先关：手一抬，骨架的肩点自己往上移，跟真耸肩分不开" },
   // §220
   { id: "hipDrop", kinds: ["sideplank"], view: "any", name: "髋部下垂", cue: "髋往上顶", short: "髋往下塌", rank: 1,
     measure: "肩—髋—踝的夹角离 180° 差多少，髋在连线下面（靠地那边）", when: "撑着的过程中，连续 4 帧", limit: 15, bad: "差 15° 以上",
@@ -195,23 +197,7 @@ export const AWAY_MS = 5000;       // 做过之后人离开画面这么久，算
 const PLANK_OFF_MS = 1500;         // 平板支撑离开撑的姿势这么久，算这一组结束
 const READY_FRAMES = 15;           // 摆好、稳定这么多帧才开始
 const ANY_VIEW = ["curl"];         // 从哪拍都数次数，只在侧面拍时判那几条（§377）
-// §380：一组结束时回头修剪头尾：和相邻一次隔得超过平常间隔的这么多倍（且超过这么多毫秒）；末一下还看弯得是不是比平常浅这么多度
-// （力竭时的半程、放下器械都在末尾；开头几下关节点常量浅，B460 真的两下量成 76°，所以开头不看深浅）
-const TRIM = ["curl"], TRIM_FAR = 20, TRIM_GAP = 2, TRIM_GAP_MIN = 3000;
 const mid = (a) => { const s = [...a].sort((x, y) => x - y); return s[(s.length - 1) >> 1]; };
-// log：这一组每一下 { t: 完成时刻, far: 最远到了哪 }；low：停着时数值低（离开时变大）。返回去掉的序号（从 0 起）
-export function trimEdges(log, low = false) {
-  const k = log.map((_, i) => i), dropped = [];
-  while (k.length > 3) {  // 3 次以下的组不修剪
-    const far = mid(k.map((i) => log[i].far)), shallow = (i) => (low ? -1 : 1) * (log[i].far - far) > TRIM_FAR;
-    const iv = k.slice(1).map((i, j) => log[i].t - log[k[j]].t);
-    const lone = (gap, rest) => gap > TRIM_GAP_MIN && gap > TRIM_GAP * mid(rest);
-    if (lone(iv[0], iv.slice(1, 4))) dropped.push(k.shift());
-    else if (shallow(k.at(-1)) || lone(iv.at(-1), iv.slice(-4, -1))) dropped.push(k.pop());
-    else break;
-  }
-  return dropped.sort((a, b) => a - b);
-}
 
 // 一组的总结："8 个，第 5、6 个没蹲够"（只说最要紧的那一种问题）
 export function summary(reps, faultsByRep) {
@@ -448,9 +434,9 @@ function kinds(g) {
     // §377：正面、斜着拍也数次数；借力、大臂前移只在侧面拍时判
     // §380：借力看比这一组前 3 次多摆了多少（越做越甩），或本身摆得很大（整组都在甩）
     curl: {
-      view: "any", need: ["s", "e", "w", "h"], rest: "high", enter: 120, back: 150,
+      need: ["s", "e", "w", "h"],  // 次数由节奏给（§426），这里只管判断
+      bent: (j) => elbow(j) < 120,  // 弯到这儿才开始看身体晃没晃
       ready: (j) => elbow(j) > 150 && lean(j.s, j.h) < 20,
-      metric: elbow,
       start: () => ({ minElbow: 180, lo: Infinity, hi: -Infinity, driftRun: 0, drift: false }),
       frame: (j, r) => {
         r.minElbow = Math.min(r.minElbow, elbow(j));
@@ -597,9 +583,303 @@ function kinds(g) {
   };
 }
 
+// ---- 找节奏数次数（§426）：只看手相对肩的来回，不认动作 ------------------------------------------------
+// 每只手记两条线：手比肩高多少、手离肩多远，哪条动得多按哪条数。从低到高、再往回走一段，算一个来回。连着两个差不多的来回才算开始，前面像样的一起补上；
+// 之后到这一组平时一半高就算。停下先当暂停，接着做还是同一组。数值〔经验〕，按开发视频定（§426），考试前写死。
+export const RHYTHM = {
+  up0: [0.35, 0.25], up1: 0.15,  // 一个来回至少动这么多（躯干长）：找节奏时（按高低、按远近）、找到以后
+  low: [-0.5, -0.7],        // 放到底时手离肩至少这么远（弯举是伸直的手臂）：从胸前开始的比划不算
+  size: 0.8,        // 人在画面里大小差得比这多（走近走远）就不是同一组
+  turn: 0.4,        // 往回走了这个来回的四成，才算转向
+  alike: 0.55,      // 开始前两个来回：幅度之比不小于这么多
+  level: 0.35,      // ……最高点、最低点差不多，差不超过幅度的这么多
+  gap0: 10000,      // ……最高点隔得不超过这么久
+  alike1: 0.8, level1: 0.15, gap1: 6000,  // 头两个要像到这个程度才马上开始
+  half: 0.5,        // 开始后不到平时幅度的这么多不算
+  late: 0.85,       // 停久了（平时间隔 2 倍、且 3 秒以上）再来的，幅度要到平时的这么多
+  shift: 0.6,       // 人挪开超过这么多（躯干长）就不是同一组
+  idle: 8000, idleX: 3,  // 停这么久、且超过平时间隔这么多倍，这组先算结束
+  resume: 30000,    // 这么久以内接着做，还是同一组
+  bend: 0.4, bendMs: 400,  // 手到了膝盖以下、又比这组最低点低这么多（躯干长），持续这么久 = 弯腰放下器械
+  jump: 0.4,        // 0.1 秒里人挪了这么多（躯干长）以上，是认错了不是真动
+  lost: 1500,       // 手看不清超过这么久，这条线重新来
+};
+export function createRhythm() {
+  const C = RHYTHM;
+  const med = (a) => { const s = [...a].sort((x, y) => x - y); return s.length ? (s[(s.length - 1) >> 1] + s[s.length >> 1]) / 2 : 0; };
+  const arm = (_, i) => ({ how: i % 2, win: [], dir: -1, lo: null, hi: null, from: null, trace: [], seen: 0, pend: [], reps: [] });
+  let A, S, filled = false;  // filled：自动结束时已经填过一次次数、还没点完成
+  const clear = () => { A = [0, 1, 2, 3].map(arm); S = { n: 0, on: false, closed: false, again: false, last: 0, bentAt: null, at: null }; };
+  clear();
+  const stat = (a) => { const r = a.reps.slice(-5); return { up: med(r.map((c) => c.up)), lo: med(r.map((c) => c.lo)), x: med(r.map((c) => c.x)), y: med(r.map((c) => c.y)), size: med(r.map((c) => c.size)) }; };
+  const period = (a) => { const r = a.reps.slice(-6); return med(r.slice(1).map((c, i) => c.top - r[i].top)); };
+  const moved = (p, q) => Math.hypot(p.x - q.x, p.y - q.y) > C.shift * q.size || Math.min(p.size, q.size) < C.size * Math.max(p.size, q.size);
+  const like = (p, q, gap, alike = C.alike, level = C.level) => { const up = Math.min(p.up, p.hi - q.lo), u = Math.max(up, q.up); return q.top - p.top <= gap && Math.min(up, q.up) >= alike * u && p.lo - q.lo <= level * u && Math.abs(p.hi - q.hi) <= level * u && !moved(p, q); };
+  // 前一个看放下来那一半：第一下常是从地上拿起来直接做的，起点低得多
+  const fits = (a, c) => {
+    const s = stat(a), T = period(a), gap = c.top - a.reps.at(-1).top;
+    return c.up >= (gap > 2 * T && gap > 3000 ? C.late : C.half) * s.up && c.up <= 2 * s.up && Math.abs(c.lo - s.lo) <= C.half * s.up && Math.abs(c.x - s.x) <= C.shift * s.size && Math.abs(c.y - s.y) <= s.size;  // 快没劲时身子会前后倒：高低放宽，左右不放
+  };
+  // 两只手的来回在时间上叠着一半以上 = 双手同时的一次
+  const same = (p, q) => Math.min(p.end, q.end) - Math.max(p.start, q.start) > 0.5 * Math.min(p.end - p.start, q.end - q.start);
+  const main = () => {  // 每只手取动得多的那个量，再以动得多的那只手为准
+    const all = (a) => a.reps.reduce((n, c) => n + c.up, 0), more = (a, b) => (all(a) >= all(b) ? [a, b] : [b, a]);
+    return more(more(A[0], A[1])[0], more(A[2], A[3])[0]);
+  };
+  const merged = () => {
+    const [p, q] = main();
+    if (!q.reps.length) return p.reps;
+    const alone = q.reps.filter((c) => !p.reps.some((o) => same(o, c)));
+    if (q.reps.length >= 2 && alone.length > q.reps.length / 2) return p.reps;  // 左右交替：按做得多的那只手数
+    return [...p.reps, ...alone.filter((c) => c.blind)].sort((x, y) => x.top - y.top);  // 双手同时：这只手那会儿看不清，才用另一只手补
+  };
+  // 从最低点到现在这一段，整理成一个来回；幅度、高低不像样返回 null
+  const make = (a, t) => {
+    const s = a.reps.length;
+    const tr = a.trace, k = Math.max(0, tr.findIndex((p) => p.t >= a.hi.t)), top = tr[k];
+    let j = k;  // 这一下是从哪抬起来的：从最高点往回找，找到一直往下降的尽头（之前弯腰拿器械时更低的不算）
+    for (let i = k; i >= 0; i -= 1) { if (tr[i].v < tr[j].v) j = i; else if (tr[i].v > tr[j].v + 0.15 || (!s && tr[j].t - tr[i].t > 1000)) break; }
+    const lo = tr[j].v, mid = (lo + a.hi.v) / 2, start = (tr.slice(j).find((p) => p.v >= mid) || top).t;
+    const c = { up: a.hi.v - lo, lo, hi: a.hi.v, top: a.hi.t, start, end: t, from: tr[j].t, floor: tr[j].hand, x: top.x, y: top.y, size: top.size };
+    return c.up >= (s ? C.up1 : C.up0[a.how]) && lo <= C.low[a.how] ? c : null;
+  };
+  // 一条线走一帧；成了一个来回就返回它
+  const walk = (a, t, hand, body) => {
+    let v = hand && hand.v[a.how];
+    if (v == null) { if (a.seen && t - a.seen > C.lost) { a.lo = a.hi = a.from = null; a.dir = -1; a.trace = []; a.win = []; } return null; }
+    a.seen = t; a.win.push({ t, v }); while (a.win.length > 1 && t - a.win[0].t > 300) a.win.shift();
+    v = med(a.win.map((p) => p.v));
+    const s = a.reps.length ? stat(a) : null;
+    a.trace.push({ t, v, hand: hand.y, ...body });
+    if (a.dir < 0) {
+      if (!a.lo || v <= a.lo.v) { a.lo = { t, v }; a.trace = a.trace.slice(-1); }
+      if (v > a.lo.v + Math.max(0.1, s ? 0.3 * s.up : C.up0[a.how] * 0.7)) { a.dir = 1; a.from = a.lo; a.hi = { t, v }; }
+      return null;
+    }
+    if (v > a.hi.v) a.hi = { t, v };
+    const up = a.hi.v - a.from.v;
+    if (a.hi.v - v < Math.max(0.08, C.turn * Math.min(up, s ? 1.2 * s.up : 1))) return null;  // 起点偶尔量得离谱，往回走多少不跟着它变
+    const c = make(a, t);
+    a.dir = -1; a.lo = { t, v }; a.trace = a.trace.slice(-1);
+    return c;
+  };
+  const tell = (out, t) => {  // 次数涨了就报
+    const R = merged();
+    if (R.length <= S.n) return;
+    if (S.closed) { S.closed = false; S.again = true; }
+    const first = S.n; S.on = true;
+    R.slice(first).forEach((rep, i, all) => out.push({ type: "rep", n: first + i + 1, rep, late: !first && i < all.length - 1 }));  // 只有开始时补上的算 late；中途一下涨 2 个都要念
+    S.n = R.length; S.last = t;
+  };
+  const close = (out, hard, t, flush = false) => {
+    if (flush && S.on) {  // 最后一下刚举到顶就点了完成：也算
+      for (const a of A) { const c = a.dir > 0 && a.reps.length ? make(a, t) : null; if (c && fits(a, c)) a.reps.push(c); }
+      tell(out, t);
+    }
+    // 才一两下多半是比划：自己不结束；点完成时，前面没有填好的一组才算数（别拿 2 盖掉刚做完的 10）
+    if (S.on && !S.closed && (S.n > 2 || (flush && !filled))) { out.push({ type: "set", reps: S.n, again: S.again }); S.closed = true; S.again = false; filled = true; }
+    if (hard) clear();
+  };
+  return {
+    // 正在收的这一下是从什么时候开始的；没在数、没在收给 null（过程中说口令用）
+    get lift() { const a = S.on && !S.closed ? main()[0] : null; return a && a.dir > 0 ? a.from.t : null; },
+    // hands：左右手各 { v: [手比肩高多少, 手离肩多远取负]（躯干长，都是越往上收越大）, y: 手的高低（像素） }，看不清给 null；body：两肩中点 x、y，膝盖高低 knee，躯干长 size（像素），人不在画面给 null
+    // 返回 { type: "rep", n, rep }（开始时连着给前几次，late = 补上的）、{ type: "set", reps, again }
+    step(t, hands, body) {
+      const out = [];
+      if (!body) { if (S.seen && t - S.seen > AWAY_MS) close(out, true, t); return out; }
+      if (S.at && Math.hypot(body.x - S.at.x, body.y - S.at.y) > C.jump * body.size * Math.max(1, (t - S.at.t) / 100) && t - S.at.t < AWAY_MS) return out;  // 骨架一下跳到别处（认到别人、认歪）：这几帧不看
+      S.at = { x: body.x, y: body.y, t };
+      S.seen = t;
+      if (S.on) {  // 弯腰放下
+        const down = A.some((a, i) => a.reps.length && hands[i >> 1] && hands[i >> 1].y > Math.max(body.knee, med(a.reps.slice(-3).map((c) => c.floor)) + C.bend * body.size));
+        S.bentAt = down ? S.bentAt ?? t : null;
+        if (S.bentAt != null && t - S.bentAt > C.bendMs) { close(out, true, t); return out; }
+      }
+      const other = (i) => A[3 - i];
+      A.forEach((_, i) => {
+        let a = A[i];
+        const c = walk(a, t, hands[i >> 1], body);
+        if (!c) return;
+        c.blind = c.top - other(i).seen > 200 || !other(i).seen;
+        if (a.reps.length && !S.closed && fits(a, c)) { a.reps.push(c); a.pend = []; return; }
+        a.pend.push(c); if (a.pend.length > 6) a.pend.shift();
+        const k = a.pend.length;
+        if (k < 2 || !like(a.pend[k - 2], c, C.gap0)) return;
+        let j = k - 2;
+        while (j > 0 && like(a.pend[j - 1], a.pend[j], C.resume)) j -= 1;
+        const fresh = a.pend.slice(j);
+        if (fresh.length < 3 && !like(fresh[0], c, C.gap1, C.alike1, C.level1)) return;  // 头两个很像就开始数，不太像再等一个
+        if (S.closed && a.reps.length && fresh.every((x) => fits(a, x))) { a.reps.push(...fresh); a.pend = []; return; }  // 歇久了又接着做：也要连着两个才算
+        if (a.reps.length) {  // 换了一种节奏：人挪了地方，或者幅度更大（之前那几下多半是比划）= 另起一组；只是变浅的不算
+          if (!moved(c, stat(a)) && c.up < stat(a).up) return;
+          close(out, true, t);
+        }
+        a = A[i]; a.reps = fresh; a.pend = [];
+      });
+      tell(out, t);
+      if (S.on) {
+        const T = Math.max(...A.map((a) => period(a) || 0)), idle = t - S.last;
+        if (!S.closed && idle > Math.max(C.idle, C.idleX * T)) close(out, false, t);
+        if (idle > C.resume) close(out, true, t);
+      }
+      return out;
+    },
+    // 点"完成这组"：马上结束；没找到节奏、但只有一个像样的来回，按 1 次
+    end(t = 0) {
+      const out = [], one = A.flatMap((a) => a.pend).filter((c) => c.up >= 2 * C.up0[1]);
+      const single = one.length && one.every((c) => same(c, one[0]) || c === one[0]) ? one[0] : null;
+      if (!S.on && single && !filled) out.push({ type: "rep", n: 1, rep: single }, { type: "set", reps: 1 });
+      close(out, true, t, true);
+      filled = false;
+      return out;
+    },
+  };
+}
+
 // ---- 只看关节点的判断（不碰摄像头、页面，node 里也能跑） ---------------------------------------
 // step(lm, t) 每帧调一次，lm 是 33 个点（x、y 是 0–1 的画面坐标，visibility 是认得多确定），t 毫秒。
 // 返回这一帧发生的事：status（入镜提示）、start、cue（过程中马上说）、rep（做完一下）、tick（平板支撑的秒数）、set（一组结束）。
+// ---- 通用计数（§428 定版 period/cycles.mjs 93e904f1 原样搬来，§443 接进产品；只多给了每一下的 span）------------
+// 每条线从低到高、再往回走四成，算一个来回；连着两个像的才开始，前面像的一起补上。不知道从上面还是下面开始，两个方向都找，取多的。
+// 只有周期不够：站着身体轻轻晃也有周期，所以每个动作要说清至少动多大（躯干长）。数值〔经验〕，按开发视频定（§428），考试前写死。
+export const CYCLES = {
+  turn: 0.4,         // 往回走了四成才算转向
+  alike: 0.55, level: 0.4, shape: 0.5,  // 开始前两个来回：幅度之比、最高最低点差（占幅度）、样子的相关
+  half: 0.5, high: 0.6,  // 开始后：幅度不到平时一半、最高点差得多的不算
+  gap: 10000,        // 头两个隔得不超过这么久
+  idle: 8000, idleX: 3,  // 停这么久、且超过平时间隔这么多倍，这组结束
+  lost: 1500,        // 看不清、或不是这个动作的样子超过这么久，正在找的来回作废
+  cut: 0.6,          // 前后各三分之一秒髋左右差这么多（躯干长）= 切了镜头或认错人；上下不看，蹲得快也会差很多
+};
+// 每类动作看哪几条线、至少几条数得差不多、至少动多大；pose：这个动作该有的样子
+export const CYCLE_KINDS = {
+  squat: { lines: ["shoulder", "hip", "head", "leg"], agree: 3, min: 0.5 },
+  pullup: { lines: ["shoulder", "hip", "head"], agree: 1, min: 0.4, pose: (q) => (q.hand == null ? null : q.hand > -0.1) },  // 手在肩上方
+  hands: { lines: ["hand", "reach"], agree: 1, min: 0.25 },  // 举、推、拉、弯：只看手。没考过
+};
+const median = (a) => { const s = [...a].sort((x, y) => x - y); return s.length ? (s[(s.length - 1) >> 1] + s[s.length >> 1]) / 2 : 0; };
+const alikeness = (a, b) => {  // 两段样子的相关，-1 到 1
+  const ma = a.reduce((x, y) => x + y, 0) / a.length, mb = b.reduce((x, y) => x + y, 0) / b.length;
+  let s = 0, p = 0, q = 0;
+  a.forEach((x, i) => { s += (x - ma) * (b[i] - mb); p += (x - ma) ** 2; q += (b[i] - mb) ** 2; });
+  return s / (Math.sqrt(p * q) + 1e-9);
+};
+function createWave(min) {  // 一条线的一个方向
+  const C = CYCLES;
+  let dir, lo, hi, win, trace, reps, pend, seen;
+  const cut = () => { dir = -1; lo = hi = null; win = []; pend = []; };
+  const clear = () => { cut(); trace = []; reps = []; seen = 0; };
+  clear();
+  const shape = (a, b) => {  // 这一段取 24 个点
+    const p = trace.filter((q) => q.t >= a && q.t <= b);
+    let k = 0;
+    return p.length < 4 ? null : Array.from({ length: 24 }, (_, i) => { const t = a + ((b - a) * i) / 23; while (k < p.length - 1 && p[k + 1].t < t) k += 1; return p[k].v; });
+  };
+  const like = (p, q) => {
+    const up = Math.max(p.up, q.up);
+    return q.top - p.top <= C.gap && Math.min(p.up, q.up) >= C.alike * up && Math.abs(p.hi - q.hi) <= C.level * up && Math.abs(p.lo - q.lo) <= C.level * up
+      && (!p.shape || !q.shape || alikeness(p.shape, q.shape) >= C.shape);
+  };
+  return {
+    clear, cut, get reps() { return reps; },
+    step(t, raw) {
+      if (raw == null) { if (seen && t - seen > C.lost) { dir = -1; lo = hi = null; win = []; } return; }
+      seen = t; win.push({ t, v: raw }); while (win.length > 1 && t - win[0].t > 300) win.shift();
+      const v = median(win.map((p) => p.v)), last = reps.slice(-5), usual = median(last.map((c) => c.up));
+      trace.push({ t, v }); if (trace.length > 900) trace.splice(0, 300);
+      if (dir < 0) { if (!lo || v <= lo.v) lo = { t, v }; if (v > lo.v + Math.max(min * 0.7, 0.3 * usual)) { dir = 1; hi = { t, v }; } return; }
+      if (v > hi.v) hi = { t, v };
+      const up = hi.v - lo.v;
+      if (hi.v - v < Math.max(min * 0.5, C.turn * Math.min(up, usual ? 1.2 * usual : up))) return;
+      const c = { up, lo: lo.v, hi: hi.v, from: lo.t, top: hi.t, end: t, shape: shape(lo.t, hi.t) };
+      dir = -1; lo = { t, v };
+      if (up < min) return;
+      if (reps.length && up >= C.half * usual && up <= 2 * usual && Math.abs(c.hi - median(last.map((q) => q.hi))) <= C.high * usual) { reps.push(c); pend = []; return; }
+      pend.push(c); if (pend.length > 6) pend.shift();
+      let j = pend.length - 1; while (j > 0 && like(pend[j - 1], pend[j])) j -= 1;
+      const fresh = pend.slice(j);
+      if (fresh.length < (reps.length ? 3 : 2)) return;
+      reps = reps.length && c.up <= usual ? [...reps, ...fresh] : fresh;  // 换了更大的节奏：前面那几下多半是比划
+      pend = [];
+    },
+  };
+}
+const steadiness = (reps, min) => {  // 0–1：间隔、幅度、样子有多稳，动得多大
+  const c = reps.slice(-8), up = c.map((q) => q.up), m = median(up), gaps = c.slice(1).map((q, i) => q.top - c[i].top), G = median(gaps), s = c.filter((q) => q.shape);
+  const spread = (a) => 1 / (1 + 2 * median(a));
+  return Math.max(0, s.length > 1 ? median(s.slice(1).map((q, i) => alikeness(q.shape, s[i].shape))) : 0.7)
+    * spread(gaps.map((x) => Math.abs(Math.log(x / G)))) * spread(up.map((x) => Math.abs(x / m - 1))) * Math.min(1, m / (min * 2));
+};
+export function createCycles(kind) {
+  const C = CYCLES, K = CYCLE_KINDS[kind], L = Object.fromEntries(K.lines.map((k) => [k, { vis: 1, waves: [createWave(K.min), createWave(K.min)] }])), waves = Object.values(L).flatMap((l) => l.waves);
+  let n, last, gap, hips = [], posed = -1e9;
+  const clear = () => { waves.forEach((w) => w.clear()); n = 0; last = 0; gap = 0; };
+  clear();
+  return {
+    // q：{ hand, x 髋的左右（像素）, size 躯干长（像素）, lines: { 名字: { v 躯干长, vis } } }，v 看不清给 null
+    // 返回 { type: "rep", n, at, late }（开始时连着给前几次，late = 补上的）、{ type: "set", reps }
+    step(t, q) {
+      const out = [];
+      hips.push({ t, x: q.x }); while (hips[0].t < t - 700) hips.shift();
+      const [a, b] = [hips.filter((p) => p.t < t - 350), hips.filter((p) => p.t >= t - 350)];
+      if (a.length > 2 && b.length > 2 && Math.abs(median(a.map((p) => p.x)) - median(b.map((p) => p.x))) > C.cut * q.size) { waves.forEach((w) => w.cut()); hips = b; }
+      const p = K.pose ? K.pose(q) : true;
+      if (p) posed = t;
+      if (t - posed > C.lost && p != null) waves.forEach((w) => w.cut());
+      if (t - posed <= C.lost) for (const k of K.lines) {
+        const { v, vis } = q.lines[k], l = L[k];
+        l.vis = l.vis * 0.98 + vis * 0.02; l.waves[0].step(t, v); l.waves[1].step(t, v == null ? null : -v);
+      }
+      const votes = {}, many = {};
+      for (const { vis, waves: [up, down] } of Object.values(L)) {
+        const { reps } = down.reps.length > up.reps.length ? down : up, c = reps.length;
+        if (c < 2 || t - reps.at(-1).end > Math.max(6000, 3 * gap)) continue;
+        many[c] = (many[c] || 0) + 1; votes[c] = (votes[c] || 0) + steadiness(reps, K.min) ** 2 * (0.3 + vis);
+      }
+      const near = (o, c, w) => (o[c] || 0) + w * ((o[c - 1] || 0) + (o[c + 1] || 0));  // 差 1 个的算一半
+      const best = Object.keys(votes).map(Number).reduce((x, c) => (x == null || near(votes, c, 0.5) > near(votes, x, 0.5) ? c : x), null);
+      if (best > n && near(many, best, 1) >= K.agree && votes[best] > 0.02) {
+        if (n) gap = gap ? gap * 0.7 + (t - last) * 0.3 : t - last;
+        const span = (i) => {  // 这一下从哪到哪（§443：拿来对原来判法认出的那一下）：取数到 best 的那条线
+          for (const { waves: [up, down] } of Object.values(L)) { const { reps } = down.reps.length > up.reps.length ? down : up; if (reps.length === best) return [reps[i - 1].from, reps[i - 1].end]; }
+          return null;
+        };
+        for (let i = n + 1; i <= best; i += 1) out.push({ type: "rep", n: i, at: t, late: !n && i < best, span: span(i) });  // 只有开始时补上的算 late
+        n = best; last = t;
+      }
+      if (n && t - last > Math.max(C.idle, C.idleX * gap)) out.push(...this.end());
+      return out;
+    },
+    end() { const out = n ? [{ type: "set", reps: n }] : []; clear(); return out; },
+  };
+}
+// 33 个关节点（x、y 是 0–1 的画面坐标）→ 上面要的几条线。看不清、出了画面的点是编出来的，不用；size：躯干长（像素）
+export function cycleLines(lm, W, H, size) {
+  const ok = (i) => lm[i].visibility >= 0.5 && lm[i].x > 0.005 && lm[i].x < 0.995 && lm[i].y > 0.005 && lm[i].y < 0.995, near = [11, 13, 15, 23, 25, 27].reduce((s, i) => s + lm[i].visibility - lm[i + 1].visibility, 0) >= 0 ? 0 : 1;
+  const mid = (i) => [((lm[i].x + lm[i + 1].x) / 2) * W, ((lm[i].y + lm[i + 1].y) / 2) * H], S = mid(11), P = mid(23), F = mid(27), see = (i) => (ok(i) && ok(i + 1)) || ok(i + near);
+  const line = (v, good, vis) => ({ v: good ? v / size : null, vis }), vis = (i) => lm[i + near].visibility, hands = [0, 1].filter((i) => ok(11 + i) && ok(15 + i));
+  return {
+    x: P[0], size, hand: hands.length ? (hands.reduce((s, i) => s + (lm[11 + i].y - lm[15 + i].y) * H, 0) / hands.length) / size : null,
+    lines: { hand: line(hands.length ? (hands.reduce((s, i) => s + (lm[11 + i].y - lm[15 + i].y) * H, 0)) / hands.length : 0, hands.length, vis(15)),
+      reach: line(hands.length ? hands.reduce((s, i) => s + Math.hypot((lm[11 + i].x - lm[15 + i].x) * W, (lm[11 + i].y - lm[15 + i].y) * H), 0) / hands.length : 0, hands.length, vis(15)),
+      shoulder: line(-S[1], see(11), vis(11)), hip: line(-P[1], see(23), vis(23)), head: line(-lm[0].y * H, ok(0), lm[0].visibility), leg: line(Math.hypot(P[0] - F[0], P[1] - F[1]), ok(23 + near) && ok(27 + near), Math.min(vis(23), vis(27))) },
+  };
+}
+// 给骨架就能用：createCounter("squat", 宽, 高).step(毫秒, 33 个点)
+export function createCounter(kind, W, H) {
+  const c = createCycles(kind), T = [];
+  return {
+    step(t, lm) {
+      if (!lm) return [];
+      const mid = (i) => [((lm[i].x + lm[i + 1].x) / 2) * W, ((lm[i].y + lm[i + 1].y) / 2) * H], S = mid(11), P = mid(23);
+      if (!T.length || [23, 24].some((i) => lm[i].visibility >= 0.5 && lm[i].y < 0.995)) { T.push(Math.hypot(S[0] - P[0], S[1] - P[1])); if (T.length > 45) T.shift(); }
+      return c.step(t, cycleLines(lm, W, H, [...T].sort((a, b) => a - b)[T.length >> 1] || 1));
+    },
+    end: () => c.end(),
+  };
+}
+
 export function createAnalyser({ width, height, move = "自重深蹲" }) {
   const kind = MOVES[move] || "squat";
   const W = width, H = height;
@@ -620,12 +900,17 @@ export function createAnalyser({ width, height, move = "自重深蹲" }) {
   const HOLD = kind === "plank" || kind === "sideplank";  // 计时的：数姿势对的秒数
   const K = ["squat", "jumpsquat", "raise", "shrugs"].includes(kind) || HOLD ? null : kinds({ ang, lean, dist, horiz, line, W, H, side: () => S.view === "side",
     base: () => (S.amounts.length >= 3 ? mid(S.amounts.slice(0, 3)) : null) })[kind];
-  let S;
+  // §443：这几类的次数、开始、结束由通用计数给；原来的判法照跑，只取口令和每一下的问题
+  const CK = { squat: "squat", pullup: "pullup", pushup: "hands", bench: "hands", raise: "hands", jacks: "hands" }[kind];
+  let S, R, G;
+  const freshG = () => { G = { c: createCounter(CK, W, H), reps: [], found: [], seen: 0, started: G?.started ?? false, status: G?.status ?? "" }; };
+  if (CK) freshG();
   const fresh = (keepView = false) => {
+    if (kind === "curl") R = createRhythm();
     S = { reps: 0, phase: "up", rep: null, faults: [], view: keepView ? S.view : null, started: keepView ? S.started : false,
       ready: 0, viewVote: null, standLeg: null, standHeel: null, standHipY: null, smooth: null, valgusRun: 0,
       lastRepAt: 0, lastSeen: 0, lastStatus: "", ear: keepView ? S.ear : null, peak: null,
-      log: [], amounts: [], hold: 0, holdFrom: null, offSince: null, holdCounts: kind === "sideplank" ? { hipDrop: 0 } : { sag: 0, pike: 0 }, sagRun: 0, pikeRun: 0, inFault: null, lastTick: 0 };
+      amounts: [], frames: [], torso: [], sure: [-1e9, -1e9], hold: 0, holdFrom: null, offSince: null, holdCounts: kind === "sideplank" ? { hipDrop: 0 } : { sag: 0, pike: 0 }, sagRun: 0, pikeRun: 0, inFault: null, lastTick: 0 };
   };
   fresh();
   const smooth = (lm) => {  // 指数平滑，减少抖动
@@ -640,9 +925,7 @@ export function createAnalyser({ width, height, move = "自重深蹲" }) {
       const seconds = Math.round(S.hold);
       if (seconds) out.push({ type: "set", seconds, counts: { ...S.holdCounts }, text: holdSummary(seconds, S.holdCounts) });
     } else if (S.reps) {
-      const drop = TRIM.includes(kind) ? trimEdges(S.log, K.rest === "low") : [];  // §380
-      const reps = S.reps - drop.length, faults = S.faults.filter((_, i) => !drop.includes(i));
-      out.push({ type: "set", reps, faults, dropped: drop.map((i) => i + 1), text: summary(reps, faults) });
+      out.push({ type: "set", reps: S.reps, faults: S.faults, text: summary(S.reps, S.faults) });
     }
     fresh(true);
   };
@@ -651,7 +934,6 @@ export function createAnalyser({ width, height, move = "自重深蹲" }) {
     faults = faults.filter(Boolean).sort((a, b) => RULE[a].rank - RULE[b].rank);
     S.faults.push(faults);
     if (K?.amount) S.amounts.push(K.amount(S.rep));
-    S.log.push({ t, far: S.rep?.far });
     out.push({ type: "rep", n: S.reps, faults, detail });
   };
   // 过程中说口令（§223）：一下里同一个问题只说一次，几个一起出现先说最要紧的；看不清的那一下不说
@@ -685,7 +967,111 @@ export function createAnalyser({ width, height, move = "自重深蹲" }) {
   };
   const UPPER = ["raise", "shrugs", "pullup"].includes(kind);  // 只要上半身
 
+  // 弯举（§426）：次数、开始、结束由节奏给；一次的起止定了以后，用那一段画面判借力、大臂
+  const KEEP_MS = 45000, viewOf = (wide) => (wide > 0.45 ? "front" : wide < 0.28 ? "side" : "slant");
+  function curl(raw, t) {
+    const out = [];
+    S.lastSeen = t;
+    if (!raw) {
+      rhythm(out, R.step(t, [null, null], null));
+      status(out, "站到画面里，全身都要拍到");
+      return out;
+    }
+    const lm = smooth(raw), X = (i) => lm[i].x * W, Y = (i) => lm[i].y * H, x = (X(11) + X(12)) / 2, y = (Y(11) + Y(12)) / 2, hipY = (Y(23) + Y(24)) / 2;
+    const long = Math.hypot(x - (X(23) + X(24)) / 2, y - hipY) || 1;
+    S.torso.push({ t, v: long }); while (t - S.torso[0].t > 1000) S.torso.shift();
+    const size = S.torso.map((p) => p.v).sort((p, q) => p - q)[S.torso.length >> 1];  // 躯干长取近 1 秒的中间值，当尺子
+    // 有一只手看得清就只用那只；两只都看不清（背对手机时手在胸前被身子挡住）、人又站直着，接着跟刚才看清过的
+    const clear = [15, 16].map((w) => lm[w].visibility >= 0.5), up = hipY - y > 0.7 * long;
+    S.sure = clear.map((c, i) => (c ? t : S.sure[i]));
+    const hands = [[11, 15], [12, 16]].map(([s, w], i) => (!clear[i] && (clear[1 - i] || !up || t - S.sure[i] > 3000) ? null
+      : { v: [(Y(s) - Y(w)) / size, -Math.hypot(X(s) - X(w), Y(s) - Y(w)) / size].map((v) => Math.max(-1.6, Math.min(1.2, v))), y: Y(w) }));
+    const knee = Math.max(lm[25].visibility, lm[26].visibility) > 0.5 ? Math.min(Y(25), Y(26)) : hipY + 0.9 * size;
+    const j = pick(lm, K.need), wide = dist(lm[11], lm[12]) / long;
+    S.frames.push({ t, j, wide }); while (t - S.frames[0].t > KEEP_MS) S.frames.shift();
+    const ev = R.step(t, hands, { x, y, size, knee });
+    S.ready = j && K.ready(j) ? S.ready + 1 : 0;
+    if (!S.started && (S.ready >= READY_FRAMES || ev.length)) { S.started = true; S.view = viewOf(wide); out.push({ type: "start", view: S.view }); }
+    rhythm(out, ev);
+    status(out, !j ? (S.started ? "看不清，调一下手机" : "往后退一点，身体都要在画面里") : !S.started ? "开始做就行，做两三次后报数" : S.view === "side" ? "侧面：看借力、大臂" : "只数次数，侧面拍才看借力");
+    // 正在往上收：一出现借力、大臂前移就说，不等放下
+    const from = R.lift;
+    if (from == null) S.rep = null;
+    else if (j) {
+      if (S.rep?.from !== from) S.rep = { ...K.start(), from };
+      if (S.rep.go ||= K.bent(j)) { K.frame(j, S.rep, t); cue(out, S.rep, K.live(S.rep)); }
+    }
+    return out;
+  }
+  function rhythm(out, events) {
+    for (const e of events) {
+      if (e.type === "set") { out.push({ type: "set", reps: e.reps, faults: S.faults, again: e.again, text: summary(e.reps, S.faults) }); continue; }
+      if (e.n === 1) { S.faults = []; S.amounts = []; S.wides = []; }
+      const fr = S.frames.filter((f) => f.t >= e.rep.from && f.t <= e.rep.end), on = fr.slice(Math.max(0, fr.findIndex((f) => f.j && K.bent(f.j))));
+      const r = K.start();
+      // 从哪拍：看这一组每次手垂到底时肩有多宽（手一抬，肩的点会跟着跑）
+      S.wides.push(mid(fr.filter((f) => f.t - e.rep.from < 300).map((f) => f.wide))); S.view = viewOf(mid(S.wides));
+      for (const f of on) if (f.j) K.frame(f.j, r, f.t);
+      const faults = on.every((f) => f.j) ? K.judge(r).filter(Boolean).sort((p, q) => RULE[p].rank - RULE[q].rank) : [];  // 有一段没看清，不判断问题
+      S.reps = e.n; S.faults.push(faults); S.amounts.push(K.amount(r));
+      out.push({ type: "rep", n: e.n, faults, detail: K.detail(r), at: e.rep.end / 1000, late: e.late });
+    }
+  }
+
   function step(raw, t) {
+    if (kind === "curl") return curl(raw, t);
+    return CK ? counted(raw, t) : judge(raw, t);
+  }
+
+  // §443：通用计数数次数；原来的判法认出的一下落在哪一下的 span 里，问题就记到哪一下（落不进去的只当没认出）。
+  // 数到以后等原来的判法判完这一下（最多 1.5 秒）再报，报数和问题一起说；原来的判法还没开始看就不等
+  const WAIT_MS = 1500;
+  const say = (out, text) => { if (text !== G.status) { G.status = text; out.push({ type: "status", text }); } };
+  const attach = (t) => {
+    for (const f of G.found) {
+      const r = G.reps.filter((x) => !x.got && x.span && f.t >= x.span[0] - 300 && f.t <= x.span[1] + 1500).at(-1);
+      if (r) { r.got = f.used = true; r.faults.push(...f.faults); r.detail = f.detail; }
+    }
+    G.found = G.found.filter((f) => !f.used && t - f.t < 4000);
+  };
+  const flush = (out, t) => {
+    for (const r of G.reps) {
+      if (r.sent) continue;
+      if (!r.got && t < r.due) break;
+      r.sent = true;
+      if (!G.started) { G.started = true; out.push({ type: "start", view: r.view }); }
+      out.push({ type: "rep", n: r.n, faults: r.faults, detail: r.detail, late: r.late });
+    }
+  };
+  const ended = (out, ev) => {
+    flush(out, Infinity);
+    for (const e of ev) if (e.type === "set") { const f = G.reps.map((r) => r.faults); out.push({ type: "set", reps: e.reps, faults: f, text: summary(e.reps, f) }); }
+    G.reps = []; G.found = [];
+  };
+  const NEED = kind === "squat" ? "侧对或正对手机、" : kind === "raise" || K?.view === "front" ? "正对手机、" : "侧对手机、";
+  function counted(raw, t) {
+    const out = [];
+    for (const e of judge(raw, t)) {
+      if (e.type === "cue") out.push(e);
+      else if (e.type === "rep") G.found.push({ t, faults: e.faults, detail: e.detail });
+      else if (e.type === "status" && S.started) say(out, e.text);
+    }
+    if (!S.started) say(out, !raw ? (UPPER ? "站到画面里，上半身都要拍到" : "站到画面里，全身都要拍到") : !G.started ? "开始做就行，做两三次后报数" : `只数次数；${NEED}停一下才看动作`);
+    if (raw) {
+      G.seen = t;
+      const sh = [(raw[11].x + raw[12].x) / 2, (raw[11].y + raw[12].y) / 2], hp = [(raw[23].x + raw[24].x) / 2, (raw[23].y + raw[24].y) / 2];
+      const view = S.view || viewOf(dist(raw[11], raw[12]) / (Math.hypot((sh[0] - hp[0]) * W, (sh[1] - hp[1]) * H) || 1));
+      for (const e of G.c.step(t, raw)) {
+        if (e.type === "set") ended(out, [e]);
+        else G.reps.push({ n: e.n, late: e.late, span: e.span, faults: [], detail: "", view, due: S.started ? t + WAIT_MS : t });
+      }
+    }
+    attach(t); flush(out, t);
+    if (!raw && G.reps.length && t - G.seen > AWAY_MS) ended(out, G.c.end());
+    return out;
+  }
+
+  function judge(raw, t) {
     const out = [];
     if (!raw) {
       if (HOLD && S.started && S.hold) { offPlank(out, t); return out; }
@@ -713,13 +1099,13 @@ export function createAnalyser({ width, height, move = "自重深蹲" }) {
     }
     if (!S.started) {
       // 侧平板支撑对着镜头侧撑时两肩上下叠着，看起来像正面：不限从哪拍（§220）
-      if (kind !== "sideplank" && !ANY_VIEW.includes(kind) && vote !== (front ? "front" : "side")) { S.ready = 0; status(out, front ? "正对手机，别侧着、别斜着" : "侧对手机，别正对、别斜着"); return out; }
+      if (kind !== "sideplank" && vote !== (front ? "front" : "side")) { S.ready = 0; status(out, front ? "正对手机，别侧着、别斜着" : "侧对手机，别正对、别斜着"); return out; }
       const set = HOLD ? horiz(j.s, j.a) < 35 : K.ready(j);
       S.ready = set ? S.ready + 1 : 0;
       if (S.ready < READY_FRAMES) { status(out, set ? "摆好别动，马上开始" : HOLD ? "撑好再开始" : "摆好起始姿势"); return out; }
       S.started = true; S.view = vote;
       out.push({ type: "start", view: vote });
-      status(out, !ANY_VIEW.includes(kind) ? "开始吧" : vote === "side" ? "侧面：看借力、大臂" : "只数次数，侧面拍才看借力");
+      status(out, "开始吧");
     }
     if (HOLD) return plank(j, t, out);
     cycle(j, t, out);
@@ -788,7 +1174,7 @@ export function createAnalyser({ width, height, move = "自重深蹲" }) {
       if (S.ready < READY_FRAMES) { status(out, down ? "站好别动，马上开始" : "手臂放下，肩膀放松"); return out; }
       S.started = true; S.view = "front";
       out.push({ type: "start", view: "front" });
-      status(out, kind === "shrugs" ? "正面：数耸肩" : "正面：看耸肩");
+      status(out, kind === "shrugs" ? "正面：数耸肩" : RULE.shrug.off ? "正面：只数次数" : "正面：看耸肩");
     }
     if (kind === "shrugs") return shrugs(ear, t, out);
     if (S.phase === "up") {
@@ -798,7 +1184,7 @@ export function createAnalyser({ width, height, move = "自重深蹲" }) {
       const r = S.rep;
       r.top = Math.max(r.top, lift);
       r.shrugRun = ear < S.ear * RULE.shrug.limit ? r.shrugRun + 1 : 0;
-      if (r.shrugRun >= 4) r.shrug = true;
+      if (r.shrugRun >= 4 && !RULE.shrug.off) r.shrug = true;
       cue(out, r, [r.shrug && "shrug"]);  // §223：一耸就说
       if (lift < -0.6) finishRep(out, r.unclear ? [] : [r.shrug && "shrug"], `抬到肩高的 ${Math.round((1 + r.top) * 100)}%`, t);
     }
@@ -839,7 +1225,7 @@ export function createAnalyser({ width, height, move = "自重深蹲" }) {
       if (S.ready < READY_FRAMES) { status(out, standing ? "站好别动，马上开始" : "先站直"); return out; }
       S.started = true; S.view = vote;
       out.push({ type: "start", view: vote });
-      status(out, vote === "side" ? "侧面：看深度、前倾、脚跟" : "正面：看膝盖内扣");
+      status(out, vote === "side" ? "侧面：看深度、前倾、脚跟" : RULE.valgus.off ? "正面：只数次数" : "正面：看膝盖内扣");
     }
     if (S.view === "side") squatSide(lm, t, out); else squatFront(lm, t, out);
     if (S.reps && S.phase === "up" && t - S.lastRepAt > SET_IDLE_MS) endSet(out);
@@ -886,15 +1272,15 @@ export function createAnalyser({ width, height, move = "自重深蹲" }) {
     const r = S.rep;
     r.maxDrop = Math.max(r.maxDrop, drop);
     S.valgusRun = kneeW < ankW * RULE.valgus.limit ? S.valgusRun + 1 : 0;
-    if (S.valgusRun >= 4 && !r.valgus) { r.valgus = true; out.push({ type: "cue", id: "valgus" }); }  // 会伤膝盖：过程中就说
+    if (S.valgusRun >= 4 && !r.valgus && !RULE.valgus.off) { r.valgus = true; out.push({ type: "cue", id: "valgus" }); }  // 会伤膝盖：过程中就说
     if (drop < 0.08) finishRep(out, r.unclear ? [] : [r.valgus && "valgus"], `髋下降了腿长的 ${Math.round(r.maxDrop * 100)}%`, t);
   }
 
   return {
     step, kind,
-    reset: () => fresh(),
-    endSet: () => { const out = []; endSet(out); return out; },
-    get reps() { return S.reps; },
+    reset: () => { fresh(); if (CK) { G = null; freshG(); } },
+    endSet: () => { const out = []; if (R) { rhythm(out, R.end(S.lastSeen)); fresh(true); } else if (CK) { ended(out, G.c.end()); fresh(true); } else endSet(out); return out; },
+    get reps() { return CK ? G.reps.length : S.reps; },
     get seconds() { return Math.round(S.hold); },
   };
 }
@@ -912,7 +1298,7 @@ export function createVoice(speak) {
         if (e.type === "start") say("好，开始");
         else if (e.type === "cue" && mode === "cue" && e.id !== lastFault) { say(RULE[e.id].cue, true); lastFault = e.id; saidThisRep = true; }
         else if (e.type === "tick") { if (e.seconds % 10 === 0) say(`${e.seconds} 秒`); lastFault = null; }  // 姿势回来了，再塌腰要再提醒
-        else if (e.type === "rep") {
+        else if (e.type === "rep" && !e.late) {  // 开始时补上的头几下不念，从现在这下念起（§426）
           const top = e.faults[0] || null;
           if (mode === "cue" && top && top !== lastFault && !saidThisRep) say(`${e.n}，${RULE[top].cue}`, true);
           else say(String(e.n));
@@ -1035,14 +1421,10 @@ export function createRecorder(move) {
     for (const e of events) {
       if (e.type === "status") r.status = e.text;
       else if (e.type === "start") { r.started = true; r.view = e.view; }
-      else if (e.type === "rep") r.reps.push({ n: r.reps.length + 1, at, faults: e.faults, detail: e.detail });
+      else if (e.type === "rep") r.reps.push({ n: r.reps.length + 1, at: e.at ?? at, faults: e.faults, detail: e.detail });
       else if (e.type === "cue") r.cues.push({ id: e.id, at });
       else if (e.type === "set") {
-        if (e.dropped?.length) {  // §380：这组头尾修剪掉的那几下不算
-          const base = r.reps.length - e.reps - e.dropped.length;
-          r.reps = r.reps.filter((_, i) => !e.dropped.includes(i - base + 1));
-          r.reps.forEach((x, i) => { x.n = i + 1; });
-        }
+        if (e.again) r.sets.pop();  // 歇了一下接着做的，还是那一组（§426）
         r.sets.push({ ...e, at });
       }
     }
@@ -1069,7 +1451,7 @@ export function videoReport(r) {
     ids = [...new Set(r.cues.map((c) => c.id))];
   } else {
     lines.push(`结果：${summary(r.reps.length, r.reps.map((x) => x.faults)) || "没数到完整的一下"}`);
-    for (const x of r.reps) if (x.faults.length) lines.push(`第 ${x.n} 个（${sec(x.at)}）：${x.faults.map((id) => RULE[id].name).join("、")}（${x.detail}）`);
+    for (const x of r.reps) if (x.faults.length) lines.push(`第 ${x.n} 个（${sec(x.at)}）：${x.faults.map((id) => RULE[id].name).join("、")}${x.detail ? `（${x.detail}）` : ""}`);
     const good = r.reps.filter((x) => !x.faults.length).map((x) => x.n);
     if (good.length && good.length < r.reps.length) lines.push(`没查出问题的：第 ${good.join("、")} 个`);
     ids = [...new Set(r.reps.flatMap((x) => x.faults))];

@@ -21,7 +21,9 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from typing import Any
 
+from ironm_agent import durations
 from ironm_agent.memory_extract import norm
+from ironm_agent.memory_recheck import doubt_line, doubt_of
 from ironm_agent.memory_store import CATEGORIES, Item, absolute, happened
 from ironm_agent.memory_view import (
     ADVICE_KEEP,
@@ -68,8 +70,62 @@ def _day(x: Item) -> date:
     return x.created.astimezone().date()
 
 
+def _sick_band(x: Item, today: date, band: str) -> str:
+    """生病受伤的近况多半结束了也不悄悄丢，先问（§451 药和伤病拿不准就问；§462 跟画像里的伤病一致）；
+    过了这类事最长的估计（先验只剩 2%）才不带。"""
+    kind = durations.kind_of(x)
+    if band == "over" and kind in durations.HIGH:
+        days = (today - durations.began(x)).days
+        return "unsure" if days <= durations.horizon(kind, str(x.data.get("span") or "none")) else "over"
+    return band
+
+
+def _asked_how(x: Item, today: date) -> str:
+    """这几天问过、他还没说（§464）：不再问；按代价算多半已经好了的从轻一点开始，别的按还没好答。"""
+    kind = durations.kind_of(x)
+    if kind in durations.PRIORS and durations.band(kind, durations.still(x, today)) == "over":
+        return "问过他、还没听他说好了，多半已经好了：不再问，从轻一点开始，不舒服就停"
+    return "问过他、还没听他说好了：不再问，按还没好的稳妥做法答"
+
+
+def _injury_note(x: Item, today: date) -> str:
+    """伤病、特殊情况什么时候先问：会好转的伤病多半还没好不问，拿不准或多半已好就问（§462）；
+    别的照 §451，说了 2 天以上没更新就问。"""
+    ask = "他这句问的跟它无关（问吃的、问知识、练别处）就只答、不提它；用到时（今天练不练、能不能做）先问一句现在怎么样"
+    if durations.asked_lately(x, today):
+        return "，" + _asked_how(x, today)
+    if (kind := durations.kind_of(x)) in durations.PRIORS:
+        return "" if durations.band(kind, durations.still(x, today)) == "still" else f"，没听他说好了，拿不准好没好：{ask}"
+    quiet = (today - x.updated.astimezone().date()).days
+    return f"，{quiet}天没听他说了：{ask}" if quiet >= INJURY_ASK else ""
+
+
 def _md(d: date) -> str:
     return f"{d.month}月{d.day}日"
+
+
+def _event_on(items: Sequence[Item], advice: Item, today: date) -> bool:
+    """属于估的近况的建议跟着那件近况（§459）：多半结束就不带；拿不准时只有生病受伤的照带。"""
+    ev_id, ev_key = advice.data.get("event"), advice.data.get("event_key")
+    ev = next((x for x in items if x.category == "event" and x.status != "superseded"
+               and (x.id == ev_id or (ev_key and x.key == ev_key))), None)  # fmt: skip
+    if ev is None or (kind := ev.data.get("kind")) not in durations.PRIORS or ev.status != "active":
+        return True  # 没写属于哪件、或期限是他说的：照 §109
+    band = _sick_band(ev, today, durations.band(str(kind), durations.still(ev, today)))
+    return band == "still" or (band == "unsure" and kind in durations.HIGH)
+
+
+def _basis_note(items: Sequence[Item], advice: Item) -> str:
+    """建议依据的那条后来改了（§453）：提醒作答时核对；没改、没记依据的不写。"""
+    by_id, newer = {x.id: x for x in items}, {x.supersedes: x for x in items if x.supersedes}
+    first = cur = by_id.get(str(advice.data.get("because") or ""))
+    while cur is not None and cur.id in newer and newer[cur.id] is not first:
+        cur = newer[cur.id]
+    if first is None or cur is None or cur is first:
+        return ""
+    if cur.status == "resolved":
+        return f"；当时依据的「{said(first)}」后来说不成立了：这条建议不再适用"
+    return f"；当时依据的「{said(first)}」后来改成了「{said(cur)}」：先看还适不适用"
 
 
 def said(x: Item) -> str:
@@ -105,6 +161,7 @@ class Layers:
     episodes: list[str] = field(default_factory=list)
     asks: list[str] = field(default_factory=list)
     stale: list[str] = field(default_factory=list)  # 很久没确认的记忆和上次确认的日期（事实，§182）
+    doubts: list[str] = field(default_factory=list)  # 他后来的话跟它对不上、可能过时的（§487）
     more: int = 0  # 画像太多、这一轮没列出的条数（§205）
 
     def text(self, today: date, summaries: Sequence[str] = ()) -> str:
@@ -116,6 +173,11 @@ class Layers:
             "情景记忆（最近发生、还在影响训练的事和给过的建议；更早的用 recall_memory 查）：\n"
             + ("\n".join(self.episodes) or "（没有）"),
         ]
+        if self.doubts:
+            parts.append(
+                "可能过时的旧记忆（系统核对过，他后来说的跟它对不上：不当事实用，照每条最后写的做；"
+                "他说还是这样就 confirm、好了就 resolve、变了就 update）：\n" + "\n".join(self.doubts)
+            )
         if self.asks:
             parts.append(
                 "该问的、到期的跟进（一次最多提一件；他在问急事、说身体不适时不提。到期的跟进是答应过他的事（他要的提醒、你说过要问的），"
@@ -131,7 +193,7 @@ class Layers:
             )
         if summaries:
             parts.append(
-                "之前的会话（摘要，只用来接上话，不当成这次的问题）：\n" + "\n".join(summaries)
+                "最近几次聊天（新的在前，第一个就是上次；只用来接上话，不当成这次的问题，里面没回的问话不追着问）：\n" + "\n".join(summaries)
             )
         return "\n\n".join(parts)
 
@@ -161,18 +223,22 @@ def layers(items: Sequence[Item], today: date) -> Layers:
     chosen: list[Item] = []
     for x in sorted((x for x in live if x.category in cats),
                     key=lambda x: (PROFILE.index(x.category), x.updated)):  # fmt: skip
-        if x.status == "resolved" and x.category != "injury":
+        fixed = x.status == "resolved" and x.data.get("corrected") is True  # 他更正过的：一直带着，免得再问（§454）
+        if x.status == "resolved" and x.category != "injury" and not fixed:
             continue  # 旧伤好了还带着（写明已好），别的已解决的长期情况不带
         if x.status == "pending" and (today - _day(x)).days > PENDING_DAYS:
             continue  # 推测的过了几天没确认：不再当事实带（§154），查记忆还查得到
-        if x.id not in counts:
+        if x.id not in counts and not fixed:
             continue  # 喜好这类四个月没再提（§157）、训练记录得出的偏好没再被支持（§17）：不带，查记忆还查得到
         chosen.append(x)
     kept = trim(chosen)  # 太多时照 §17 的上限：每类留最近的若干条，伤病、特殊情况排最前（§205）
     out.more = len(chosen) - len(kept)
     for x in kept:
+        if (doubt := doubt_of(x)) is not None:
+            out.doubts.append(f"{handle(x)}｜{doubt_line(x, doubt, today)}")
+            continue
         mark = "？" if x.status == "pending" else ""
-        state = "（已好）" if x.status == "resolved" else ""
+        state = "（更正过）" if x.status == "resolved" and x.data.get("corrected") is True else "（已好）" if x.status == "resolved" else ""
         src = ("推测的" if x.status == "pending" else "从记录看出来的" if x.origin == "data"
                else FORM if x.evidence == FORM else "你说的")  # 建档、档案表单填的（§244 需求 5）  # fmt: skip
         h = handle(x)
@@ -186,9 +252,8 @@ def layers(items: Sequence[Item], today: date) -> Layers:
         start = _starts(x)
         if start is not None and start > today:  # 以后才开始的事（§451）
             stale += f"，打算{_md(start)}开始，还没开始：现在按平时答"
-        elif (x.category in ("injury", "special") and x.status == "active"
-              and (quiet := (today - x.updated.astimezone().date()).days) >= INJURY_ASK):  # fmt: skip
-            stale += f"，{quiet}天没听他说了：用到时（今天练不练、能不能做）先问一句现在怎么样"  # §451：药、伤病拿不准就问
+        elif x.category in ("injury", "special") and x.status == "active" and x.data.get("recovers") is not False:
+            stale += _injury_note(x, today)  # §451：药、伤病拿不准就问；会好转的伤病按持续时间（§462）
         out.profile.append(f"{h}｜{CATEGORIES[x.category]}{state}：{said(x)}{mark}"
                            f"（{since_text(x)}{_md(x.updated.astimezone().date())}，{src}{stale}）")  # fmt: skip
         if x.status == "pending":
@@ -200,6 +265,22 @@ def layers(items: Sequence[Item], today: date) -> Layers:
         start = _starts(x)
         if start is not None and start > today:  # 以后才开始的事（§451）
             out.episodes.append(f"{handle(x)}｜{said(x)}（{_md(_day(x))}说的，打算{_md(start)}开始，还没开始：现在按平时答）")
+        elif (kind := x.data.get("kind")) in durations.PRIORS:  # 估的期限按可能性和代价选怎么答（§457）
+            p = durations.still(x, today)
+            b = _sick_band(x, today, durations.band(str(kind), p))
+            head = f"{said(x)}（{since_text(x)}{_md(_day(x))}说的"
+            if b == "still":
+                out.episodes.append(f"{handle(x)}｜{head}）")  # 跟没到期的一样写：写"多半"作答会两头说（12-21 模拟）
+            elif b == "unsure":
+                h = handle(x)
+                lately = durations.asked_lately(x, today)
+                how = (_asked_how(x, today) if lately and kind in durations.HIGH else
+                       "他这句问的跟它无关（问吃的、问知识、练别处）就只答、不提它；有关（今天练不练、能不能做）才先问一句现在怎么样，没问清楚前按还没好的稳妥做法答" if kind in durations.HIGH
+                       else "按平时的情况答，补一句如果还没结束怎么办")  # fmt: skip
+                out.episodes.append(f"{h}｜{head}，没听他说结束，拿不准还在不在：{how}）")
+                if not lately and durations.unsure_since(x, today) <= GUESS_ASK:  # 只在刚进入拿不准的几天问
+                    out.asks.append(f"{h}｜「{said(x)}」没听他说结束：可以问一句现在怎么样了")
+            # over：多半已经结束，不带，按平时答
         elif end >= today:
             until = f"，{'估计' if guess else ''}到{_md(end)}" if x.until else ""
             out.episodes.append(f"{handle(x)}｜{said(x)}（{since_text(x)}{_md(_day(x))}说的{until}）")
@@ -213,9 +294,9 @@ def layers(items: Sequence[Item], today: date) -> Layers:
                 out.asks.append(f"{h}｜「{said(x)}」估计到{_md(end)}，没听他说结束：可以问一句结束了没有")
         # 说的期限过了：不再带、不再问，按平时答（§451，用户 12-18）；整理记忆时 30 天内照样看得到（§448）
     advice = [x for x in live if x.category == "advice" and x.status == "active"
-              and x.id in counts]  # 过期的建议不再带（§109）  # fmt: skip
+              and x.id in counts and _event_on(items, x, today)]  # 过期的建议不再带（§109）  # fmt: skip
     for x in sorted(advice, key=_day)[-ADVICE_KEEP:]:
-        out.episodes.append(f"{handle(x)}｜给过的建议：{said(x)}（{_md(_day(x))}）")
+        out.episodes.append(f"{handle(x)}｜给过的建议：{said(x)}（{_md(_day(x))}{_basis_note(items, x)}）")
 
     due = [x for x in live if x.category == "followup" and x.status == "active" and x.until
            and x.until <= today and (today - x.until).days <= DUE_KEEP]  # fmt: skip
@@ -239,6 +320,7 @@ def _unconfirmed(x: Item, today: date) -> bool:
         x.status == "active"
         and x.category in STALE_DAYS
         and x.origin not in ("data", "system")
+        and doubt_of(x) is None  # 已经列在"可能过时的"里（§487）
         and (today - x.updated.astimezone().date()).days >= STALE_DAYS[x.category]
     )
 

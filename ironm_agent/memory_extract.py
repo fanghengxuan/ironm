@@ -17,7 +17,8 @@ from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta
 from typing import Any, Literal, cast
 
-from ironm_agent.facts import STRUCTURED, key_of, said_side, structured
+from ironm_agent import durations
+from ironm_agent.facts import PARTS, STRUCTURED, key_of, parts_in, said_side, side_in, structured
 from ironm_agent.llm import LLM, ModelUnavailable, parse_json
 from ironm_agent.memory_store import (
     CATEGORIES,
@@ -47,7 +48,7 @@ _PROMPT = """你负责替健身管家 IronM 记住"这个用户本人"的情况�
 - schedule 可练时间与作息：哪几天能练、几点、每次多久，几点睡、几点起
 - diet 饮食限制与习惯：素食、过敏、不耐受、忌口、正在吃的补剂和剂量、饮食习惯
 - preference 喜好与讨厌：喜欢或讨厌的运动、动作、训练方式
-- goal 目标：增肌、减脂、力量、耐力等，目标数字和期限，现在的情况（如现在多重）
+- goal 目标：增肌、减脂、力量、耐力等，目标数字和期限，现在的情况（如现在多重）。现在多重这类数和增肌、减脂、备赛这些目标分开记，各一条，写 topic：现在多重、体脂这类数写"体重"，增肌、减脂、备赛这些写"目标"；说了新体重只更新原来记体重的那条，不动目标那条（§455）
 - style 回答风格：希望回答是什么样（简短、不讲原理、多举例等）
 - event 近期事件：最近几天发生、会影响这几天训练的事（练后酸痛、感冒、出差、没睡好等）
 - level 训练水平：零基础 / 练了不到 6 个月 / 6 个月到 2 年 / 2 年以上（持续规律地练），加上做过的主要动作和用过的重量（如"练了一年，深蹲 60 公斤"）；变了用 update
@@ -58,19 +59,22 @@ _PROMPT = """你负责替健身管家 IronM 记住"这个用户本人"的情况�
 1. 只记用户明确说的、关于他本人的情况。不记：打招呼和闲聊；一般知识提问（问"肌酸怎么吃"不代表他在吃）；别人的情况（"我爸有高血压"是他爸的事）；假设（"如果我膝盖疼怎么办"不代表他膝盖疼）；否定的说法不能记成有（"没有伤病"不能记出任何伤病）；问句里带出的事不等于他有这件事（"肌酐含量高了怎么办""今天不是周一吗"不能记成他肌酐高、今天练什么），问句里顺带说了自己的近况（"我吃了布洛芬能练吗"）可以记那部分。
 2. content 是一句简短的陈述，不超过 40 字，保留原话里的具体信息：部位和左右、重量、时间、次数、程度、原因；不加原话里没有的推测和判断（如"未痊愈""没有就医""需要注意"）。数字照原话写，不换算。只写他说了的：教练这一轮怎么安排、建议了什么不写进他的记忆（关键决定记成 advice），也不写"还没说""没问"这类旁白。一句话里说了几类事（目标和器械）分开记。别的记忆里的事不当背景写进这一条（建议写"先减少跑量"，不写"针对左膝旧伤，先减少跑量"；饮食写"现在能吃一点辣"，不写"去成都出差一周后能吃一点辣"）：背景变了（改口成右膝、出差结束）这条就跟着错了。
 3. quote 是从用户这一轮的话里一字不差摘出的一段，能支撑这条记忆；advice 的 quote 从教练这一轮的回答里一字不差地摘。
-4. 和已有记忆是同一件事的新情况，用 update，target 写那条记忆的编号，content 写合并后的完整新说法（如原来"家里有一对哑铃"，现在说"最重的是 15 公斤"，更新成"家里有一对哑铃，最重 15 公斤"；目标、可练时间、伤病情况变了也用 update）。已经好了、不再适用的，用 resolve，target 写编号，content 写现在的情况；他说好了、结束了、取消了（"身体好了""不出差了"），把还在生效的那几条近况和待跟进都 resolve，不新增"已结束"。他没直接说结束，但这一轮说的事表明某件近况、临时情况已经不在了（又照原来那样做了，如说过跑道在修、现在说在小区跑了一圈），也 resolve 那一条（§451）。改了以前给过的建议（同一件事给了新的量），用 update 指向那条建议。他说已有的长期情况还是这样、推测的（待确认）那条说对了，用 confirm，target 写编号，content 不写；推测的说不对，resolve 那条。新的、不同的事用 add。后来说的、新买的器械是给原来那条器械补充，用 update，content 写合起来的（原来"在家练，有哑铃"，现在说"还买了壶铃"，更新成"在家练，有哑铃和壶铃"）。
+4. 和已有记忆是同一件事的新情况，用 update，target 写那条记忆的编号，content 写合并后的完整新说法（如原来"家里有一对哑铃"，现在说"最重的是 15 公斤"，更新成"家里有一对哑铃，最重 15 公斤"；目标、可练时间、伤病情况变了也用 update）。已经好了、不再适用的，用 resolve，target 写编号，content 写现在的情况；他说好了、结束了、取消了（"身体好了""不出差了"），把还在生效的那几条近况和待跟进都 resolve，不新增"已结束"。他说伤、疼、病好了（"不疼了""好利索了""走路没事了"），哪怕没说是哪一处，已有记忆里对得上的伤病、特殊情况和近况也 resolve（§460）。他没直接说结束，但这一轮说的事表明某件近况、临时情况已经不在了（又照原来那样做了，如说过跑道在修、现在说在小区跑了一圈），也 resolve 那一条（§451）。改了以前给过的建议（同一件事给了新的量），用 update 指向那条建议。他说已有的长期情况还是这样、推测的（待确认）那条说对了，用 confirm，target 写编号，content 不写；推测的说不对，resolve 那条。新的、不同的事用 add。后来说的、新买的器械是给原来那条器械补充，用 update，content 写合起来的（原来"在家练，有哑铃"，现在说"还买了壶铃"，更新成"在家练，有哑铃和壶铃"）。
 5. inferred 只在内容是你根据他的话推测出来、他并没有直接说的时候写 true。能不推测就不推测。
 6. 每条写 lasting：long（以后一直要照顾到：习惯、伤病、器械、目标、水平）或 short（只关于某一天、这几天：这顿吃了什么、今天练了什么、今天累、这周出差）；short 的系统记成 event。一顿饭吃了什么、一次训练练了什么不记（饮食记录、训练记录里有）。明显是临时的变化（"这两周出差""下周旅游""最近加班"）记成 event，不要 update 或 resolve 原来的器械、时间和目标；长期的变化（"我换健身房了""现在每天只有半小时"）才 update 原来那条。
    临时的变化暂时代替了一条已有的长期记忆（"蛋白粉喝完了，这几天先吃鸡蛋"代替"每天一勺蛋白粉"，"孩子发烧，这几天只能早上练"代替"晚上 8 点练"）：记成 event，写 instead_of：被代替的那条的编号，原来那条不 update、不 resolve，到期后它照常算数。
 7. 没有要记的，输出空列表。
 
-8. event 写 until（到哪天为止，YYYY-MM-DD，含这天），按今天的日期算："这周"写这周日，"这两天"写明天，"这几天"写 3 天后，"下周"写下周日，说了具体日子照写；他没说多久的，按这类事一般多久估一个日子（等快递到货几天、感冒一周左右、扭伤两三周、出差按说的行程）。同时写 until_by：他说了具体日子或明确多久（这周、这两天、下周一、出差到周五）写 said，要你估的（这几天、先……、还没到货）写 guess。过了估的日子他说还没结束：update 那一条，重新估到哪天（§447）。
+8. event 写 until（到哪天为止，YYYY-MM-DD，含这天），按今天的日期算："这周"写这周日，"这两天"写明天，"这几天"写 3 天后，"下周"写下周日，说了具体日子照写；他没说多久的，按这类事一般多久估一个日子（等快递到货几天、感冒一周左右、扭伤两三周、出差按说的行程）。同时写 until_by：他说了具体日子或明确多久（这周、这两天、下周一、出差到周五）写 said，要你估的（这几天、先……、还没到货）写 guess。估的还要写 kind：这件事属于哪类（illness 生病、minor_injury 小伤或酸痛、facility 场地设施暂时用不了、travel 出差旅行、waiting 等东西到、busy 忙一阵、family 家里有事、other 其他），和 span：他说的长短（few：这几天、这两天；while：这阵子、最近、暂时、先……；none：没说）；系统按这类事一般多久算它还在不在（§457）。之后他说这件事还没结束：confirm 那一条。他没直接说，但这一轮的话像是已经结束了或像是还在（说过健身房装修，现在说路过看到里面灯亮着有人练；说过感冒，现在说还有点咳嗽），写 evidence：target 写那条的编号，sign 写 ended（像是结束了）或 ongoing（像是还在）；教练这一轮问了他某条近况、伤病现在怎么样、好了没有，也写 evidence，sign 写 asked（只记问过，他答了什么照旧另写）；明说结束了、又照原来那样做了，照旧 resolve。
 9. preference、diet、style、event、advice、followup 写 topic：这条说的是哪样东西、关于什么事，一个词（跑步、牛肉、蛋白粉、回答长短；出差、感冒、搬家；深蹲、蛋白质），要是他的话或 content 里有的词（advice 是回答或 content 里有的）。已有记忆写了主题、说的又是同一样东西，就用同一个词；同一样东西有了新说法（原来喜欢、现在不想了；原来不吃、现在吃了），用 update 指向原来那条。
 10. 他说的是以前发生、以前开始的事（"上周三扭了脚""上个月开始吃肌酸""去年做过手术""三天前开始咳嗽"），写 since：那天或开始那天（YYYY-MM-DD），按今天的日期算；说的是一段时间（上个月、去年）写那段时间的第一天。今天的事、只说"最近""以前""一直"看不出哪天的不写。
-11. advice 只在某件近况期间有效的（"出差那几天用跑步机""断货期间多吃鸡蛋""脚好之前先骑车"），写 during：那条近况的编号；是这一轮新记的近况写 new。那件事结束了，这条建议也就不用了。
+11. advice 只在某件近况期间有效的（"出差那几天用跑步机""断货期间多吃鸡蛋""脚好之前先骑车"），写 during：那条近况的编号；是这一轮新记的近况写 new。那件事结束了，这条建议也就不用了。advice 是因为他的某条情况（伤病、特殊情况、饮食、目标、体重身体、可练时间、器械）才这样给的，写 because：那条记忆的编号；是这一轮新记的写 new。他后来改正、推翻了那条（"之前说的是记错了""不是我，是我爸"），或那条变了、建议跟着不对了，resolve 或 update 依据它的建议（§453）。
+12. resolve 的是他说以前那条本来就不对（记错了、说错了、说的是别人），写 corrected: true，content 写更正后的说法（"没有乳糖不耐受，不耐受的是他老婆""膝盖没做过手术，做手术的是他爸"）；医生看过说没问题、是别的原因（"医生说膝盖没问题，是姿势不对"）也是以前那条不成立：resolve 并写 corrected，不用 update 改成新说法（§455）；只是好了、结束了的不写（§454）。
 12. 说的是以后才开始的事（"下周开始控糖""下周搬家""月底开始备赛"），写 starts：开始那天（YYYY-MM-DD），按今天的日期算；现在已经在做的不写（§451）。
+13. injury、special 写 recovers：会随时间好转或变化的（扭伤、拉伤、酸痛、感冒发烧、术后恢复、停药观察中、吃一个疗程的药）写 true；长期的（脂肪肝、高血压在吃药、糖尿病、腰椎间盘突出）写 false（§452）。
+14. injury 写 parts：练的时候哪些关节的动作会碰到这处伤，按意思判断，不必是他的原词，从 joint.shoulder（肩）、joint.elbow（手肘）、joint.wrist（手腕）、joint.cervical（颈椎）、joint.lumbar（腰）、joint.hip（髋）、joint.knee（膝）、joint.ankle（踝）里选，都碰不到写 []。injury、special 写 codes：他本人属于哪几种，从 pregnancy（孕期）、cardiac（心脏病）、diabetes（糖尿病）、hypertension（高血压）、surgery（近期手术）里选，按意思判断，不必说出病名；都不是写 []（§515）。
 
-只输出 JSON：{"ops": [{"op": "add|update|resolve|confirm", "target": "已有记忆的编号（add 不写）", "category": "...", "content": "...", "quote": "...", "inferred": false, "lasting": "long|short", "until": "event 才写", "until_by": "said|guess，写了 until 才写", "topic": "preference、diet、style、event、advice、followup 才写", "since": "以前发生、以前开始的才写", "instead_of": "临时代替已有长期记忆时才写", "during": "advice 只在某件近况期间有效时才写", "starts": "以后才开始的事才写"}]}"""
+只输出 JSON：{"ops": [{"op": "add|update|resolve|confirm|evidence", "target": "已有记忆的编号（add 不写）", "category": "...", "content": "...", "quote": "...", "inferred": false, "lasting": "long|short", "until": "event 才写", "until_by": "said|guess，写了 until 才写", "kind": "估的 event 才写", "span": "few|while|none，估的 event 才写", "sign": "ended|ongoing|asked，evidence 才写", "topic": "preference、diet、style、event、advice、followup、goal 才写", "since": "以前发生、以前开始的才写", "instead_of": "临时代替已有长期记忆时才写", "during": "advice 只在某件近况期间有效时才写", "because": "advice 依据某条情况时才写", "corrected": "resolve 以前那条本来就不对时写 true", "starts": "以后才开始的事才写", "recovers": "injury、special 才写 true|false", "parts": "injury 必写，列表", "codes": "injury、special 必写，列表"}]}"""
 
 # 回答后既要整理记忆又要记今天的状态时，合成一次调用（§207）：在上面的提示词后面加这一段
 _STATE_PROMPT = """
@@ -205,6 +209,7 @@ class Op:
     data: dict[str, Any] = field(default_factory=dict)  # 伤病、特殊情况的字段（§148）
     key: str = ""
     doubt: str = ""  # 证据对不上、改记成待确认的原因（§315）；空的是核对通过的
+    quiet: bool = False  # 不是他说的（只记问过，§464）：说的日期、更新日期、来源照旧
 
 
 @dataclass
@@ -270,8 +275,9 @@ def _confirm(
 ) -> tuple[Op | None, str]:
     """确认一条画像记忆（§154）：要按编号指向还在用的那条，原话是他说的；内容和字段照旧。"""
     target = items.get(str(raw.get("target") or ""))
-    if target is None or target.status not in ("active", "pending") or target.category not in _PROFILE:
-        return None, "确认的目标不存在，或不是还在用的画像记忆"
+    timed = target is not None and target.category == "event" and target.data.get("kind") in durations.PRIORS
+    if target is None or target.status not in ("active", "pending") or (target.category not in _PROFILE and not timed):
+        return None, "确认的目标不存在，或不是还在用的画像记忆"  # 估的近况他说还没结束也能确认（§457）
     quote = str(raw.get("quote") or "").strip()
     q, said = norm(quote), norm(f"{user_text}\n{held}")  # 标点、全半角不同也算同一句（复核 11-03）
     if len(q) < 2 or q not in said:
@@ -297,6 +303,42 @@ def _confirm(
     return Op("confirm", target.category, content, quote, target, data=data, key=target.key or ""), ""
 
 
+def _evidence(raw: Mapping[str, Any], items: Mapping[str, Item], today: date | None = None) -> tuple[Op | None, str]:
+    """后来的话像是结束了 / 像是还在（§457）：只改那条估的近况的可能性，内容和从哪天算不变；
+    asked：教练问过他现在怎么样（§464），只记问的日子，说的日期、更新日期都不动。"""
+    target, day = items.get(str(raw.get("target") or "")), today or date.today()
+    sign = raw.get("sign")
+    if target is None or target.category not in ("event", "injury", "special") or target.status != "active":
+        return None, "证据只给还在的近况、伤病"
+    op = Op("update", target.category, target.content, target.evidence, target, False, target.until, key=target.key)
+    if sign == "asked":
+        return replace(op, data={**target.data, "asked": day.isoformat()}, quiet=True), ""
+    if durations.kind_of(target) not in durations.PRIORS:
+        return None, "这条近况的期限不是估的"
+    if sign not in durations.SIGN:
+        return None, "sign 只能是 ended、ongoing 或 asked"
+    return replace(op, data={**target.data, **durations.hint(target, str(sign), day)}), ""
+
+
+def _other_side(raw: Mapping[str, Any], target: Item, content: str, quote: str) -> bool:
+    """更正的是左右（§487）：同一处、他说了另一侧，而且说的不是没有这个伤。"""
+    if raw.get("corrected") is not True or target.category != "injury" or raw.get("category") not in (None, "injury"):
+        return False
+    parts, old = parts_in(content), str(target.data.get("side") or "")
+    side = side_in(content, len(parts))
+    return (old in ("左", "右") and side in ("左", "右") and side != old and said_side(side, quote)
+            and set(parts) == set(target.data.get("parts") or []) and not re.search(r"没有|没事|好了|不疼", content))
+
+
+def _with_side(content: str, data: Mapping[str, Any]) -> str:
+    """更新时没再说左右：内容里也补上原来的（§487，以前只有字段里有）。"""
+    side, parts = str(data.get("side") or ""), data.get("parts") or []
+    if side not in ("左", "右") or len(parts) != 1 or re.search(r"左|右|两侧|双", content):
+        return content
+    m = PARTS[parts[0]].search(content)
+    return content[: m.start()] + side + content[m.start() :] if m else content
+
+
 def _find_all(text: str, part: str) -> list[int]:
     out, i = [], text.find(part)
     while i >= 0:
@@ -318,6 +360,8 @@ def _problem(
     kind = raw.get("op")
     if kind == "confirm":  # 他说还是这样、推测的说对了：确认那一条（§154）
         return _confirm(raw, items, user_text, held)
+    if kind == "evidence":  # 后来的话像是结束了 / 像是还在（§457）
+        return _evidence(raw, items, today)
     if kind not in ("add", "update", "resolve"):
         return None, "未知的操作"
     target = None
@@ -342,6 +386,8 @@ def _problem(
     if len(content) > MAX_CONTENT:
         return None, "内容太长"
     quote = str(raw.get("quote") or "").strip()
+    if not quote and kind == "resolve" and target is not None and set(parts_in(user_text)) & set(target.data.get("parts") or []):
+        quote = user_text.strip()  # 判对了只是漏写原话：他这句说到了同一处，就用他这句（§506）
     source = (answer if category == "advice"
               else f"{user_text}\n{held}\n{answer}" if category == "followup"  # 答应的事可能是教练说的
               else f"{user_text}\n{held}")  # fmt: skip
@@ -383,6 +429,8 @@ def _problem(
         inferred = True  # 左右、诊断词原话里没有（更新时原来那条里也没有，§215）：是推测的，先放着等他确认
     if category in _PROFILE_FACTS and kind == "add" and asked_in(quote, f"{user_text}\n{held}"):
         inferred = True  # 问句里带出的（"肌酐高了怎么办"）不等于他有这件事：待确认（§109 需求 2）
+    if category in ("injury", "special") and raw.get("lasting") == "short":
+        raw = {**raw, "lasting": "long", "recovers": True}  # 会好的伤病照记伤病，不转成只关于今天（§462）
     short = (raw.get("lasting") == "short" and category in _PROFILE) or once  # 只关于某一天、这几天
     if short or (
         category in _LONG_TERM
@@ -396,10 +444,17 @@ def _problem(
         during = str(raw.get("during") or "")
         event = items.get(during)
         if event is not None and event.category == "event" and event.status == "active":  # 属于哪件近况（§445）
-            until = event.until or event.created.astimezone().date() + timedelta(days=7)  # 没写到期日的近况按 7 天（§73）
+            until = (None if event.data.get("kind") else  # 估的近况到期日是远端，不抄，跟着近况显示（§459）
+                     event.until or event.created.astimezone().date() + timedelta(days=7))  # 没写到期日的近况按 7 天（§73）
             link = {"event": event.id, "event_key": event.key or ""}
         elif during == "new":  # 这一轮新记的近况：validate 里接上
             link = {"event": "new"}
+        because = str(raw.get("because") or "")
+        basis = items.get(because)
+        if basis is not None and basis.category not in EPISODIC:  # 依据哪条情况（§453）
+            link["because"] = basis.id
+        elif because == "new":  # 这一轮新记的：写进库时接上
+            link["because"] = "new"
     given = until_of(raw.get("until"), today)
     if category in ("event", "followup"):
         until = given or (target.until if target else None)
@@ -423,6 +478,8 @@ def _problem(
     )  # 伤病说好了也按结束（§158）；原话是"好多了、还有点"这类好转的说法不算好了，旧伤照旧生效（§215）
     if ended and category == "event" and given is not None and given > (today or date.today()):
         ended = False  # 模型给了今天以后的新期限：还在继续，"还没结束"不当结束（§448）
+    if kind == "resolve" and target is not None and _other_side(raw, target, content, quote):
+        kind, raw = "update", {**raw, "corrected": False}  # "不是左膝，是右膝"：伤还在，只是换一侧（§487）
     if (kind == "resolve" and category == "injury" and target is not None and target.status != "pending"
             and (_EASING.search(content) or _EASING.search(quote))):  # fmt: skip
         kind = "update"  # 模型直接交"已解决"、原话却是好转的说法：同样按更新记（§285）；推测的说不对照旧作废（§154）
@@ -449,12 +506,23 @@ def _problem(
         data, key = dict(target.data), target.key
     elif category in STRUCTURED:  # 伤病、特殊情况带字段，和原话对不上就退回（§148）
         category, data, why = structured(category, raw, content, quote)
+        if why and target is not None and target.category == "special" and target.data.get("codes") and not (raw.get("codes") or raw.get("code")):
+            category, data, why = "special", {"codes": list(target.data["codes"])}, ""  # 更新同一种特殊情况，新说法里没提病名（§452）
+        if why and category == "special" and not (raw.get("codes") or raw.get("code")):
+            category, data, why = structured("injury", raw, content, quote)  # 不是那五种：当会好转的伤病，不丢（§462）
+            if not isinstance(raw.get("recovers"), bool):
+                raw = {**raw, "recovers": True}
         if why:
             return None, why
+        if isinstance(raw.get("recovers"), bool):  # 会不会好转：模型判断（§452）
+            data["recovers"] = raw["recovers"]
+        elif target is not None and "recovers" in target.data:
+            data["recovers"] = target.data["recovers"]
         if (target is not None and target.category == category and not data.get("side")
                 and data.get("parts") == target.data.get("parts") and target.data.get("side")):  # fmt: skip
             # 改的是同一处、这次没说左右：沿用原来的（复核 11-03）
             data["side"] = target.data["side"]
+            content = _with_side(content, data)
         key = key_of(category, data)
         side = str(data.get("side") or "")
         known_side = target is not None and target.category == category and target.data.get("side") == side
@@ -478,6 +546,9 @@ def _problem(
         if data.get("kind") == "术后" and not data.get("since"):
             data["since"] = (today or date.today()).isoformat()
         key = key_of(category, data)  # 沿用了原来的字段（每周几次、左右）：键按最后的字段算（§150）
+    elif category == "goal":  # 现在多重和目标分开（§455）：主题由模型写，只分这两种
+        aspect = "体重" if str(raw.get("topic") or "").strip() == "体重" else "目标"
+        data, key = {"topic": aspect}, f"goal:{aspect}"
     elif topic:  # 近况、建议写了主题（§321）
         data, key = {"topic": topic}, f"{category}:{norm(topic)}"
     elif category in TOPICAL:  # 喜好、饮食、风格：同类同主题是同一件事，新说法替换旧的（§207）
@@ -491,13 +562,17 @@ def _problem(
             if (kind == "add" and same is not None and norm(same.content) != norm(content)
                     and not (inferred and same.status == "active")):  # 推测的不顶掉他说过的  # fmt: skip
                 kind, target = "update", same
+    again = (target is not None and target.category == "event" and (tk := durations.kind_of(target)) in durations.PRIORS
+             and (target.status != "active" or durations.band(tk, durations.still(target, today or date.today())) == "over"))  # 上次多半早过了：新的一次（§464）  # fmt: skip
     # 补说以前的事：记下发生、开始的那天（§286）；更新时没再说就沿用原来那条的
     if kind != "resolve" and category not in ("advice", "followup"):
         since = since_of(raw.get("since"), today, quote)
         if since is not None:
             data = {**data, "since": since.isoformat()}
-        elif target is not None and target.data.get("since") and "since" not in data:
+        elif target is not None and target.data.get("since") and "since" not in data and not again:
             data = {**data, "since": target.data["since"]}
+        if kind == "update" and category == "injury":  # 又说起这处伤：今天还在；分不清没好还是又犯，起始日照留（§464）
+            data = {**data, "seen_on": (today or date.today()).isoformat(), "seen_p": 1.0}
     if kind != "resolve" and category not in ("advice", "followup"):  # 以后才开始的事：开始那天（§451）
         starts = starts_of(raw.get("starts"), today)
         if starts is not None:
@@ -506,10 +581,22 @@ def _problem(
             data = {**data, "starts": target.data["starts"]}
     if category == "event" and kind != "resolve" and _guessed(raw, given, target, until, today):
         data = {**data, "guessed_until": True}  # 期限是估的：过了先当"没确认"，不悄悄丢掉（§447）
+        old = target.data if target is not None and target.category == "event" else {}
+        dk = raw.get("kind") if raw.get("kind") in durations.PRIORS else old.get("kind")
+        if dk in durations.PRIORS:  # 按类别算还在不在（§457）：从哪天算、证据沿用原来那条，到期日由先验定
+            span = str(raw.get("span") if raw.get("span") in durations.SPAN else old.get("span", "none"))
+            data = {**data, "kind": dk, "span": span,
+                    "seen_on": (today or date.today()).isoformat(), "seen_p": 1.0}  # 今天说的：今天还在（§464）
+            start = (durations.began(target) if target is not None and old.get("kind") and not again else
+                     date.fromisoformat(data["since"][:10]) if data.get("since") else today or date.today())  # fmt: skip
+            data["began"] = start.isoformat()
+            until = start + timedelta(days=durations.horizon(dk, span))
     if instead is not None:
         data = {**data, "instead_of": instead.id}
     if link:
         data = {**data, **link}
+    if kind == "resolve" and raw.get("corrected") is True and category in _PROFILE:  # 记错了的更正也是要记住的事（§454）
+        data = {**data, "corrected": True}
     content = absolute(content, today or date.today())  # "今天"写成日期（§103），数字核对在这之前
     op = Op(cast(Literal["add", "update", "resolve", "confirm"], kind), cast(Category, category), content,
             quote, target, inferred, until, data, key, doubt)  # fmt: skip
@@ -528,8 +615,8 @@ _ONE_OFF = re.compile(
 _HABIT = re.compile(r"每天|每周|每次|一直|平时|经常|习惯|通常|总是|开始")
 _PROFILE_FACTS: frozenset[str] = frozenset({"injury", "special", "goal", "level", "diet"})
 _ASKING = re.compile(
-    r"[？?]|吗$|呢$|怎么办|怎么改善|怎么|如何|能不能|可不可以|要不要|是不是|为什么|有没有|行不行|会不会"
-)
+    r"[？?]|吗$|(什么|哪|谁|多少|几|多久|咋)[^，。]*呢$|怎么办|怎么改善|怎么|如何|能不能|可不可以|要不要|是不是|为什么|有没有|行不行|会不会"
+)  # "呢"结尾只有带疑问词才算问："麻着呢""还疼着呢"是在说（§462）
 
 
 def _cover(text: str, source: str) -> float:
@@ -723,7 +810,7 @@ def validate(
     ops: list[Op] = []
     rejected: list[str] = []
     touched: set[str] = set()
-    for one in ops_raw[: MAX_OPS * 2]:
+    for one in sorted(ops_raw[: MAX_OPS * 2], key=lambda x: isinstance(x, Mapping) and x.get("sign") == "asked"):
         if not isinstance(one, Mapping):
             rejected.append("操作不是对象")
             continue
@@ -731,6 +818,8 @@ def validate(
         if op is None:
             rejected.append(problem)
             continue
+        if op.quiet and any(o.target is op.target for o in ops):
+            continue  # 他这一轮自己说到了这条：按他说的，不用记问过（§464）
         twin = next((i for i, o in enumerate(ops)
                      if op.key and o.key == op.key and o.op not in ("resolve", "confirm")), None)  # fmt: skip
         if (
@@ -815,14 +904,17 @@ def _tie_advice(ops: list[Op], items: Mapping[str, Item], touched: set[str], tod
             data = {k: v for k, v in o.data.items() if k != "event"}
             if new_event is not None:
                 data["event_key"] = new_event.key
-                o = replace(o, until=new_event.until or today + timedelta(days=7), data=data)  # 没写到期日按 7 天（§73）
+                until = None if new_event.data.get("kind") else new_event.until or today + timedelta(days=7)  # §459、§73
+                o = replace(o, until=until, data=data)
             else:
                 o = replace(o, data=data)
         out.append(o)
-    for ended in [o.target for o in out if o.op == "resolve" and o.target is not None and o.target.category == "event"]:
+    for ended in [o.target for o in out if o.op == "resolve" and o.target is not None and o.target.category != "advice"]:
         for x in items.values():
             if (x.category == "advice" and x.status == "active" and x.id not in touched
-                    and (x.data.get("event") == ended.id or (ended.key and x.data.get("event_key") == ended.key))):  # fmt: skip
+                    and (x.data.get("because") == ended.id  # 依据被推翻、结束（§453）
+                         or (ended.category == "event" and (x.data.get("event") == ended.id
+                             or (ended.key and x.data.get("event_key") == ended.key))))):  # fmt: skip
                 touched.add(x.id)
                 out.append(Op("resolve", "advice", x.content, x.evidence, x))
     return out
@@ -875,7 +967,9 @@ def changes_of(ops: Sequence[Op], at: datetime | None = None) -> list[Change]:
     """把核对过的操作变成存储上的改动：改动原来那条 = 旧的标为被取代 + 新增一条。"""
     at = at or now()
     out: list[Change] = []
-    for op in ops:
+    ids = [new_id() for _ in ops]
+    basis = next((i for i, o in zip(ids, ops, strict=True) if o.op in ("add", "update") and o.category not in EPISODIC), None)
+    for item_id, op in zip(ids, ops, strict=True):
         if op.target is not None and op.op == "confirm" and op.target.status != "pending":
             out.append(Change("status", id=op.target.id, status="active"))  # 还是这样：更新日期改成今天（§154）
             continue
@@ -891,8 +985,14 @@ def changes_of(ops: Sequence[Op], at: datetime | None = None) -> list[Change]:
         )
         if op.target is not None:
             out.append(Change("status", id=op.target.id, status="superseded"))
-        item = Item(new_id(), op.category, op.content, op.quote, origin, status, at, at,
-                    op.target.id if op.target else None, op.until, op.data, op.key)  # fmt: skip
+        if op.quiet and op.target is not None:
+            out.append(Change("insert", item=replace(op.target, id=item_id, supersedes=op.target.id, data=op.data)))
+            continue
+        data = op.data
+        if data.get("because") == "new":  # 依据这一轮新记的情况（§453）；没有就不留链接
+            data = {k: v for k, v in data.items() if k != "because"} | ({"because": basis} if basis else {})
+        item = Item(item_id, op.category, op.content, op.quote, origin, status, at, at,
+                    op.target.id if op.target else None, op.until, data, op.key)  # fmt: skip
         out.append(Change("insert", item=item))
     return out
 

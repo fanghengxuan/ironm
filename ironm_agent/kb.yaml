@@ -1,6 +1,7 @@
 # 依据库（首批）。只收公开可得的资料（教材类注明），摘要与要点用自己的话写，不复制原文。
 # review: claude_draft = Claude 依据对这些公开资料的了解撰写，尚未逐条对照原文核实；
 #         approved     = 已对照原文核实并在审定记录里登记。
+# act: true = 这条里的百分比是可以照着做的量（负荷、增幅、目标、上限），回答里留在正文；没标的是研究发现，挪进依据与来源。
 # 领域：training 训练、exercise 动作、nutrition 营养、recovery 恢复、safety 安全、data 指标解读
 version: "0.1"
 
@@ -58,14 +59,17 @@ entries:
     points:
       - text: 新手采用约 60–70% 最大重量（1RM）的负荷，每组 8–12 次，1–3 组。
         where: Novice training — loading and volume
+        act: true
       - text: 新手每周训练 2–3 天（全身）；中级 3–4 天；高级 4–5 天。
         where: Frequency
       - text: 中级指持续抗阻训练约 6 个月的人，高级指有多年抗阻训练经验的人；没有训练经验或经验很少的是新手。
         where: Introduction / Progression models（训练水平的划分）
       - text: 当能连续两次训练都比目标次数多做 1–2 次时，负荷增加 2–10%。
         where: Progression — load
+        act: true
       - text: 以增肌为目标时，新手和中级者用 70–85% 1RM、8–12 次、1–3 组；高级者以 6–12 次为主，3–6 组。
         where: Muscular hypertrophy
+        act: true
       - text: 大重量的多关节主要动作，组间休息至少 2–3 分钟；辅助动作 1–2 分钟。
         where: Rest periods
     keywords: [组数, 次数, 重量, 加重, 增肌, 力量, 新手, 休息多久, 一周几次]
@@ -116,10 +120,13 @@ entries:
     points:
       - text: 中等强度约为最大心率的 64–76%，主观用力程度（6–20 分）12–13 分；高强度约为最大心率的 77–95%，14–17 分。
         where: Table — Classification of exercise intensity
+        act: true
       - text: 每次训练包括至少 5–10 分钟低到中等强度的热身，结束时至少 5–10 分钟的放松。
         where: Components of the exercise training session
       - text: 柔韧练习每周至少 2–3 天，每个静态拉伸保持 10–30 秒，每个动作累计约 60 秒。
         where: Flexibility exercise
+      - text: 有氧（跑步、骑车、游泳等）中等强度每周至少 5 天，或高强度每周至少 3 天，或两种搭配每周 3–5 天。
+        where: Cardiorespiratory exercise — Frequency
     keywords: [心率区间, 强度, 有氧, 跑步, 热身, 拉伸, 放松]
     url: https://journals.lww.com/acsm-msse/fulltext/2011/07000/quantity_and_quality_of_exercise_for_developing.26.aspx
     review: claude_draft
@@ -234,6 +241,7 @@ entries:
     points:
       - text: 运动中避免因失水导致体重下降超过 2%。
         where: Recommendations — during exercise
+        act: true
       - text: 运动前至少 4 小时，缓慢饮水约 5–7 毫升/公斤体重。
         where: Recommendations — before exercise
       - text: 喝水超过出汗量会有低钠血症的风险，不宜过量饮水。
@@ -685,6 +693,7 @@ entries:
     points:
       - text: 每周减重约为体重的 0.5–1%，有利于保住肌肉。
         where: Caloric intake
+        act: true
       - text: 减脂期蛋白质每天 2.3–3.1 克/公斤去脂体重。
         where: Protein
     keywords: [减脂, 掉肌肉, 保肌, 减肥, 热量缺口, 一周瘦多少]
@@ -1087,10 +1096,12 @@ entries:
         where: "Practical Applications 1"
       - text: "每个主要肌群做 1–2 个多关节动作，逐步做到 2–3 组，强度达到 70–85% 1RM，每周 2–3 次；包括用 40–60% 1RM、向上发力尽量快的爆发力练习。"
         where: "Practical Applications 2"
+        act: true
       - text: "初学者和体弱的人从每个动作 1 组开始，逐步加到 2–3 组；初学者用较轻的重量做 10–15 次。"
         where: "Table 1（Sets、Repetitions）"
       - text: "从能承受的重量开始，逐步加到 70–85% 1RM；初学、体弱、有心血管病或骨质疏松的人用较轻的重量；不练到力竭以减少关节负担。"
         where: "Table 1（Intensity）"
+        act: true
       - text: "每个肌群每周练 2–3 次，安排在不连续的日子。"
         where: "Table 1（Frequency）"
       - text: "初学、体弱或活动受限的人适合用固定器械、弹力带和静力练习；能力较好的老年人加上自由重量更有益；加入模仿日常动作、改变支撑面和身体姿势的练习。"
@@ -1113,8 +1124,10 @@ entries:
     points:
       - text: "没练过的孩子开始时用低训练量（1–2 组）和中低强度（不超过 60% 1RM），练多种动作模式；刚学深蹲这类多关节动作时每组只做 1–3 次、每次都给反馈。"
         where: "Progression of volume and intensity"
+        act: true
       - text: "动作掌握后可以进阶，例如每个动作 2–4 组、每组 6–12 次，强度不超过 80% 1RM。"
         where: "Progression of volume and intensity"
+        act: true
       - text: "每周 2–3 次、安排在不连续的日子，最适合提高儿童青少年的力量。"
         where: "Training frequency"
       - text: "训练中要一直看着动作是否正确；组间、动作间休息不足的高强度循环练法可能让动作变形。"
@@ -1305,6 +1318,7 @@ entries:
         where: "Abstract（Results）"
       - text: "作者建议新手每周跑量增幅控制在 30% 以内，但说明这是探索性研究，需要随机试验验证。"
         where: "Abstract（Conclusion）"
+        act: true
     keywords: ["跑量", "加量", "新手跑步", "跑步受伤", "髂胫束", "胫骨疼", "膝盖疼"]
     url: https://doi.org/10.2519/jospt.2014.5164
     review: claude_draft
@@ -1573,8 +1587,10 @@ entries:
         where: "Abstract（Results、Conclusions）"
       - text: "组数和相对强度相同时，速度下降不超过 25% 就停对提高力量更有利。"
         where: "Abstract（Results、Conclusions）"
+        act: true
       - text: "速度下降超过 20%–25% 再停，因为累积了更多训练量，对增肌更有利。"
         where: "Abstract（Results、Conclusions）"
+        act: true
     keywords: ["自我调节", "按状态调", "今天重量", "加不加重", "降重量", "RPE训练", "速度训练"]
     url: https://doi.org/10.1186/s40798-021-00404-9
     review: claude_draft
@@ -1697,8 +1713,10 @@ entries:
     points:
       - text: "增肌期热量比维持水平多约 10–20%。"
         where: "Section 2（Energy）"
+        act: true
       - text: "新手和中级训练者每周体重增加约为体重的 0.25–0.5%。"
         where: "Abstract；Section 2（Energy）"
+        act: true
       - text: "训练年限长的人热量盈余和每周增重都应更保守，取范围的低端；脂肪涨得明显时再往下调。"
         where: "Abstract；Section 2（Energy）"
       - text: "热量盈余过大会带来不必要的脂肪增加。"
@@ -2165,8 +2183,10 @@ entries:
         where: "正文；Figure 1"
       - text: "第 2 阶段（至少 2 天）做轻活动，心率低于最大心率的 70%、少于 15 分钟，不做力量训练。"
         where: "Figure 1（Stage 2）"
+        act: true
       - text: "第 3A、3B 阶段（各至少 1 天）心率低于 80%，时长分别少于 30、45 分钟；第 4 阶段（至少 2 天）心率低于 80%、少于 60 分钟；第 5 阶段最早在第 17 天恢复常规训练。"
         where: "Figure 1（Stages 3A–5）"
+        act: true
       - text: "过程中出现任何症状（包括过度疲劳），退回前一阶段，无症状休息至少 24 小时后再进。"
         where: "正文 setbacks"
       - text: "有糖尿病、心血管病、肾病，或病情复杂、住过院的人，开始前要先做医学评估。"
@@ -2471,10 +2491,12 @@ entries:
     points:
       - text: "推荐蛋白质占总能量 15–20%、碳水化合物 45–60%、脂肪 20–35%；按每天 1800–2000 千卡算，碳水约 200–300 克"
         where: "三（二）及（三）"
+        act: true
       - text: "全谷物和杂豆等低 GI 食物应占主食的三分之一以上；进餐时先吃菜、最后吃主食"
         where: "三（三）"
       - text: "超重或肥胖的患者减重 3–5% 就有临床意义；建议每月减 1–2 千克，3–6 个月减掉体重的 5–10%"
         where: "三（二）"
+        act: true
       - text: "每天吃蔬菜 500 克，深色蔬菜占一半以上；烹调油不超过 25 克，盐不超过 5 克"
         where: "三（一）及（五）"
       - text: "每周至少运动 5 天、每次 30–45 分钟，一半以上为中等强度；没有禁忌的话每周做 2 次抗阻训练"
@@ -2539,12 +2561,15 @@ entries:
     points:
       - text: "BMI 在 24.0 到 32.5 之间的人，起始目标是每周减 0.5–1 千克、每月 2–4 千克，6 个月内减掉体重的 5–15% 并保持"
         where: "三、超重肥胖的干预和治疗（开头）"
+        act: true
       - text: "每天少吃 500–1000 千卡或减少 30% 的总能量；碳水、脂肪、蛋白质分别占 50–60%、20–30%、15–20%"
         where: "三（一）1.（1）限制能量饮食"
+        act: true
       - text: "高蛋白饮食指蛋白质供能超过 20%，一般不超过 30%；低碳水饮食指碳水供能 ≤40%、脂肪 ≥30%"
         where: "三（一）1.（3）"
       - text: "间歇性能量限制包括隔日禁食、4:3 和 5:2，禁食日的能量一般不超过平时需要量的 25%；代餐是每天替换一到两餐"
         where: "三（一）1.（4）"
+        act: true
     keywords: ["减重", "超重肥胖", "限能量", "高蛋白饮食", "代餐", "间歇性能量限制", "5:2轻断食", "减重速度"]
     url: https://www.nhc.gov.cn/ylyjs/zcwj/202412/75cb79c171c94def9e768193e65484f7/files/1736390749000_59785.pdf
     review: claude_draft
@@ -2563,6 +2588,7 @@ entries:
         where: "摘要 第3条"
       - text: "举例：每周减体重的 0.7% 比减 1.4% 保肌效果更好；健美备赛建议每周减体重的 0.5–1.0%"
         where: "Conclusions and recommendations"
+        act: true
       - text: "做力量训练的瘦人在能量不足时，可能需要每公斤去脂体重 2.3–3.1 g 蛋白质"
         where: "摘要 第6条"
       - text: "间歇性能量限制改善身体成分的效果，没有比每天限能量更好"
@@ -2794,6 +2820,7 @@ entries:
     points:
       - text: "三餐的能量分配和间隔要合理，一般早餐、晚餐各占 30%，午餐占 40%。"
         where: "四、健康体重的管理与维持（二）合理膳食"
+        act: true
     keywords: ["三餐", "早餐吃多少", "午饭吃多少", "晚餐吃多少", "一顿吃多少", "热量分配"]
     url: https://www.nhc.gov.cn/ylyjs/zcwj/202412/75cb79c171c94def9e768193e65484f7/files/1736390749000_59785.pdf
     review: claude_draft
@@ -2912,6 +2939,7 @@ entries:
         where: "Results；Discussion"
       - text: "用 80–90% 最大重量做 1–5 次的热身组，可能提高随后的力量表现。"
         where: "Results"
+        act: true
       - text: "有效的研究里，热身到正式组之间休息 3–10 分钟。"
         where: "Discussion"
     keywords: ["热身", "热身组", "怎么热身", "热身多久", "大重量前"]
@@ -2934,4 +2962,82 @@ entries:
         where: "Conclusions and Practical Applications"
     keywords: ["放松", "主动恢复", "练后有氧", "休息日", "恢复"]
     url: https://doi.org/10.1007/s40279-018-0916-2
+    review: claude_draft
+
+  - id: K144
+    domains: [safety, data, recovery]
+    title: "肌酸激酶多高要停练就医（美军运动性横纹肌溶解临床指南）"
+    source: "Clinical Practice Guideline for the Management of Exertional Rhabdomyolysis in Warfighters"
+    publisher: "美军卫生系统 CHAMP/WHEC"
+    year: 2025
+    level: guideline
+    population: "现役军人，健身人群参考"
+    summary: "近期大量运动后，肌肉严重疼痛、发僵或没力，加上肌酸激酶达到 5000 IU/L，可以诊断运动性横纹肌溶解；达到 20000 IU/L 属于考虑住院的高危情况。恢复活动要看症状、肌酸激酶和尿检。"
+    points:
+      - text: "诊断要三样都有：近期大量运动、严重的肌肉症状（疼痛、发僵、没力）、肌酸激酶达到 5000 IU/L。"
+        where: "Section 1（Executive Summary），p1"
+      - text: "高危、考虑住院的情况包括：肌酸激酶达到 20000 IU/L、尿色变深、急性肾损伤、电解质异常、怀疑骨筋膜室综合征。"
+        where: "Section 1（Inpatient Admission），p1"
+      - text: "恢复第 1 阶段不做重量训练，24–72 小时复查；活动度和酸痛好转、肌酸激酶低于 5000 IU/L 或在下降、尿检正常，才考虑进入第 2 阶段。"
+        where: "Appendix 1，Phase 1，p34"
+      - text: "第 2 阶段可以开始轻的力量训练，但避免练到力竭；从轻到中等的过程可能要 3–4 周。"
+        where: "Appendix 1，Phase 2，p35"
+      - text: "也有共识建议把诊断线提高到 10000 IU/L；有些运动人群肌酸激酶很高也没有症状。"
+        where: "Section 1（Additional Guidance）；Section 4 注释 3"
+    keywords: ["肌酸激酶", "CK", "肌酸激酶高", "横纹肌溶解", "尿色变深", "酱油尿", "肌肉肿痛"]
+    url: https://champ.usuhs.edu/sites/default/files/2025-09/WHEC_Clinical_Practice_Guidelines_ER.pdf
+    review: approved
+
+  - id: K145
+    domains: [safety, data]
+    title: "肌钙蛋白高于参考上限说明心肌有损伤（第四版心肌梗死通用定义）"
+    source: "Fourth Universal Definition of Myocardial Infarction (2018)"
+    publisher: "ESC/ACC/AHA/WHF，Thygesen 等"
+    year: 2018
+    level: consensus
+    population: "成年人"
+    summary: "肌钙蛋白高于参考上限（第 99 百分位）就算心肌损伤；是不是心梗要结合症状、心电图和前后两次的变化，单看一次分不出来。长时间耐力运动后也可能升高，同样要由医生判断。"
+    points:
+      - text: "肌钙蛋白至少一次高于参考上限第 99 百分位，定义为心肌损伤；数值有升有降的是急性损伤。"
+        where: "定义部分（据检索摘要，未逐页核对原文）"
+      - text: "急性心肌损伤加上心肌缺血的临床证据，才诊断急性心肌梗死。"
+        where: "定义部分（据检索摘要，未逐页核对原文）"
+    keywords: ["肌钙蛋白", "cTnI", "cTnT", "心肌标志物", "心肌损伤", "心梗"]
+    url: https://doi.org/10.1161/CIR.0000000000000617
+    review: claude_draft
+
+  - id: K146
+    domains: [training]
+    title: "力量和有氧同一天练，中间最好隔 6 小时以上"
+    source: "Specific Training Effects of Concurrent Aerobic and Strength Exercises Depend on Recovery Duration（J Strength Cond Res 30(3):672–683）"
+    publisher: "Robineau 等"
+    year: 2016
+    level: rct
+    population: "业余橄榄球运动员"
+    summary: "7 周训练里比较力量和有氧连着做、隔 6 小时、隔 24 小时：连着做的力量进步最少；研究者建议同一天的两次训练至少隔 6 小时，隔 24 小时更好。"
+    points:
+      - text: "力量和有氧排在同一天时，两次训练隔开至少 6 小时，力量进步受影响较小。"
+        where: "Abstract"
+      - text: "力量和有氧隔 24 小时，效果比隔 6 小时更好。"
+        where: "Abstract"
+    keywords: ["力量和有氧", "先力量后跑步", "同一天", "跑步和力量", "隔开"]
+    url: https://pubmed.ncbi.nlm.nih.gov/25546450/
+    review: claude_draft
+
+  - id: K147
+    domains: [data]
+    title: "查血脂要空腹多久（梅奥诊所）"
+    source: "Cholesterol test"
+    publisher: "Mayo Clinic"
+    year: 2024
+    level: health_info
+    population: "成年人"
+    summary: "查血脂一般空腹约 9–12 小时，只喝水，多排在早上抽血；有些血脂检查不用空腹，按开单医生说的来。"
+    points:
+      - text: "抽血查血脂前一般空腹约 9–12 小时，只喝水。"
+        where: "How you prepare"
+      - text: "有些血脂检查不需要空腹，按医生的要求准备。"
+        where: "How you prepare"
+    keywords: ["血脂", "胆固醇", "空腹", "抽血", "体检"]
+    url: https://www.mayoclinic.org/tests-procedures/cholesterol-test/about/pac-20384601
     review: claude_draft

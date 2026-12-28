@@ -4,7 +4,7 @@
 - 伤病：部位（关节编码，可多个）、左右、类型、哪些动作会疼、不能做什么、轻重；一句话里同时说了特殊情况
   （"怀孕 20 周，最近腰疼"）的，特殊情况的代码也带在这一条上，风险提醒照样读得到；
 - 特殊情况：代码（孕期、心脏病、糖尿病、高血压、近期手术），一句话里说了几种就带几种。
-管家交的字段要和原话对得上（防编）；没给字段的（后台提取、旧的写法）写入时按内容补一次，读到还没补的当场补。
+影响哪个关节、属于哪种情况由模型判断，不拿词表否它（§515；原话摘没摘对另有核对）；没给字段的（后台提取、旧的写法）写入时按内容补一次，读到还没补的当场补。
 读的地方只读字段；补不出的（只说了体态等）照旧按句子认。
 """
 
@@ -181,8 +181,6 @@ def structured(
     for code in given:
         if code not in SPECIALS:
             return category, {}, "特殊情况的代码不对（孕期、心脏病、糖尿病、高血压、近期手术）"
-        if not SPECIALS[code][1].search(said):
-            return category, {}, "特殊情况和原话对不上"
     if category == SPECIAL:
         codes = list(dict.fromkeys(given or specials_in(said)))
         return (SPECIAL, {"codes": codes}, "") if codes else (category, {}, "认不出是哪种特殊情况")
@@ -194,8 +192,6 @@ def structured(
         picked = [_part_code(x) for x in (got if isinstance(got, list) else [got])]
         if any(c is None for c in picked):
             return category, {}, "部位要写关节：肩、手肘、手腕、颈椎、腰椎、髋、膝、踝"
-        if [c for c in picked if c and c not in hurt_parts(said)]:
-            return category, {}, "部位和原话对不上"
         data["parts"] = [c for c in dict.fromkeys(picked) if c]
     side = str(raw.get("side") or "")
     if side:

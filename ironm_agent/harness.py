@@ -49,6 +49,7 @@ SIGNALS: dict[str, tuple[str, str]] = {
     "health_failed": ("data", "健康数据读取失败"),
     "health_empty": ("data", "查了没有记录"),
     "snapshot_failed": ("data", "没读到档案"),
+    "memory_failed": ("data", "没读到记忆"),
     "expert_silent": ("answer", "专业 Agent 没发言"),
     "expert_failed": ("answer", "专业 Agent 失败"),
     "check_fixed": ("answer", "核对第一次没通过、改写后通过"),
@@ -210,6 +211,8 @@ def diagnose(run: Mapping[str, Any]) -> list[Signal]:
         add(Signal("constraint_fixed"))
     if run.get("snapshot_failed"):
         add(Signal("snapshot_failed"))
+    if run.get("memory_failed"):
+        add(Signal("memory_failed"))
     if run.get("preview") == "invalid":
         add(Signal("preview_invalid"))
     if run.get("plan_check") in ("failed", "partly"):

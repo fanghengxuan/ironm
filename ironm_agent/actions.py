@@ -268,7 +268,7 @@ REMEMBER_SCHEMA: dict[str, Any] = {
             "已有的不重复记。只写他说了的：问句带出的不算（「肌酐高了怎么办」「久坐圆肩怎么改善」不记）；你的安排不写进去；"
             "圆肩驼背是体态不是 injury。一顿饭、一次训练不记（那是 log_meal、log_workout）。"
             "伤病（injury）写 parts、side（他说了左右才写）、哪些动作会疼 triggers、不能做的 avoid；"
-            "孕期、心脏病、糖尿病、高血压、近期手术记成 special，写 codes（几种都写）。器材、场地不用这个记（先问他，确认了用 save_equipment，§344）；可练时间（schedule）写 per_week、days、minutes。系统按原话核对部位，对不上会退回。"
+            "孕期、心脏病、糖尿病、高血压、近期手术记成 special，写 codes（几种都写）。器材、场地不用这个记（先问他，确认了用 save_equipment，§344）；可练时间（schedule）写 per_week、days、minutes。"
             "目标方向（减脂、增肌……）和目标体重用 propose_goal，goal 记忆只记力量、动作、比赛这类目标和为什么。"
             "short 的（今天累、这周出差）系统记成近期的事，until：\"这周\"写周日、\"这两天\"写明天，看不出写 7 天后。"
             "长期的情况变了 update 那一条；他说好了、结束了、取消了，resolve 还在生效的近况和跟进，不新增\"已结束\"。"
@@ -304,7 +304,7 @@ REMEMBER_SCHEMA: dict[str, Any] = {
                                       "description": "他说的是以前发生、以前开始的事（上周三扭了脚、上个月开始吃肌酸）：那天或开始那天 YYYY-MM-DD；"
                                                      "今天的、看不出哪天的不写（§286）"},
                             "parts": {"type": "array", "items": {"type": "string", "enum": _JOINTS},
-                                      "description": "injury：哪个关节（肩、手肘、手腕、颈椎、腰椎、髋、膝、踝），要是他说到的"},
+                                      "description": "injury 必写：练的时候哪些关节的动作会碰到这处伤，按意思判断，不必是他的原词（大腿根是髋，小腿是踝）；都碰不到写 []"},
                             "side": {"type": "string", "enum": ["左", "右", "两侧"],
                                      "description": "injury：左右；他没说就不写"},
                             "kind": {"type": "string", "enum": ["旧伤", "急性", "慢性", "术后"]},
@@ -315,7 +315,7 @@ REMEMBER_SCHEMA: dict[str, Any] = {
                                       "description": "injury：不能做的（他或医生说的），如[\"跳跃\"]"},
                             "codes": {"type": "array", "items": {"type": "string", "enum": [
                                 "pregnancy", "cardiac", "diabetes", "hypertension", "surgery"]},
-                                      "description": "special（伤病里顺带说了也写）：孕期、心脏病、糖尿病、高血压、近期手术"},
+                                      "description": "special 必写（伤病里顺带说了也写）：他的情况属于哪几种，按意思判断，不必说出病名（打胰岛素是 diabetes）"},
                             "per_week": {"type": "integer", "description": "schedule：每周能练几次"},
                             "days": {"type": "array", "items": {"type": "integer"},
                                      "description": "schedule：哪几天（1 是周一）"},

@@ -261,7 +261,7 @@ async def adjust(
 
     hit = assess(said)
     if hit.level != "none":  # 急症：不改训练，建议结束（§86 的做法）
-        from ironm_agent.plugin import _replies
+        from ironm_agent.turn_checks import _replies
 
         sections = four_section(_replies(), hit)
         spoken = await say(llm, URGENT, "\n".join(f"{x.title}：{x.text}" for x in sections), said,

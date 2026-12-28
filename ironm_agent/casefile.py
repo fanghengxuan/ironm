@@ -16,6 +16,7 @@ from datetime import date, datetime
 from ironm_agent import body_limits as _body_limits
 from ironm_agent import body_risks as _body_risks
 from ironm_agent import facts as _facts
+from ironm_agent.memory_recheck import doubt_of
 from ironm_agent.memory_store import Item
 from ironm_agent.memory_view import Recall, until_text
 from ironm_agent.metrics import ACTIVITY, GOALS, Metric, Point, Profile, Readings
@@ -561,7 +562,7 @@ def build(
         + ("（已解决）" if x.status == "resolved" else "")
         + (_LACTOSE if "乳糖不耐" in x.content and x.status != "resolved" else "")
         for x in recall.items
-        if x.category in LIMIT_CATEGORIES
+        if x.category in LIMIT_CATEGORIES and doubt_of(x) is None  # 可能过时的只在记忆里列，写着怎么答（§487）
     )
     bmr = next((m.value for m in metrics if m.key == "bmr" and m.value is not None), None)
     plan_id = ""

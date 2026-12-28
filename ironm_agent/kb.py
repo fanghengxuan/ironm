@@ -56,6 +56,7 @@ DOMAINS = frozenset({"training", "exercise", "nutrition", "recovery", "safety", 
 class Point(ContractModel):
     text: Annotated[str, Field(min_length=1)]  # 一句可以核对的陈述
     where: Annotated[str, Field(min_length=1)]  # 在原文中的位置
+    act: bool = False  # 里面的百分比是可以照着做的量，不是研究发现（回答里留在正文，render.split_research）
 
 
 class Entry(ContractModel):

@@ -6,11 +6,14 @@
 - 肾功能明显偏低：eGFR < 60（KDIGO 的 G3 起）→ 蛋白质不往上加、不吃肌酸〔K127〕〔K90〕〔K10〕；
 - 在用会引起低血糖的降糖药（胰岛素、磺脲类、格列奈类）→ 别空腹练〔K42〕；
 - 血糖很高或很低、钾明显异常、重度贫血 → 先别运动、先看医生〔K129〕；
+- 肌酸激酶 ≥ 5000 U/L → 先别运动、尽快复查；≥ 20000 → 今天就去医院（§497）〔K144〕；5000 以下练后很常见，不拦〔K98〕；
+- 肌钙蛋白超过化验单上限 → 先别运动、今天就去医院（§498）〔K145〕；
+- 上面两项过了两周没复查 → 先复查再加强度，不硬拦；
 - 中度贫血、甲亢没控制 → 不排高强度和大重量，先看医生〔K128〕〔K129〕；
 - 转氨酶（ALT）是上限的 3 倍以上 → 不推荐补剂〔K130〕；
 - 心电图有需要先看医生的改变（后台读报告认出的，见 body_reading.py）→ 加大强度前先请心内科医生评估〔K14〕。
 
-判定只用代码，不调用模型。化验只看还新的：危急的 30 天内、贫血和转氨酶 90 天内、甲功 180 天内、肾功能一年内。
+判定只用代码，不调用模型。化验只看还新的：危急的 30 天内（肌酸激酶回落快，14 天内）、贫血和转氨酶 90 天内、甲功 180 天内、肾功能一年内。
 """
 
 from __future__ import annotations
@@ -22,12 +25,12 @@ from datetime import date
 from typing import Any
 
 KIDNEY, HYPO_DRUG, GLUCOSE, POTASSIUM = "kidney_low", "hypo_drug", "glucose_extreme", "potassium_extreme"
-ANEMIA_SEVERE, ANEMIA, THYROID, ALT_HIGH, ECG = (
-    "anemia_severe", "anemia_marked", "hyperthyroid", "alt_high", "ecg_alert",
+ANEMIA_SEVERE, ANEMIA, THYROID, ALT_HIGH, ECG, CK, TROPONIN, RECHECK = (
+    "anemia_severe", "anemia_marked", "hyperthyroid", "alt_high", "ecg_alert", "ck_extreme", "troponin_high", "recheck_due",
 )  # fmt: skip
-BLOCKING = frozenset({GLUCOSE, POTASSIUM, ANEMIA_SEVERE})  # 先别运动、先看医生（不管问什么都要说一次）
+BLOCKING = frozenset({GLUCOSE, POTASSIUM, ANEMIA_SEVERE, CK, TROPONIN})  # 先别运动、先看医生（不管问什么都要说一次）
 MUST_SAY = BLOCKING | {ECG}  # 不管他问什么，本次对话没说过就要说一次（§265 需求 3）
-_ALARM_WORDS = {GLUCOSE: "血糖", POTASSIUM: "钾", ANEMIA_SEVERE: "贫血", ECG: "心电图"}
+_ALARM_WORDS = {GLUCOSE: "血糖", POTASSIUM: "钾", ANEMIA_SEVERE: "贫血", ECG: "心电图", CK: "肌酸激酶", TROPONIN: "肌钙蛋白"}
 _DOCTOR = re.compile(r"医生|就医|医院|门诊|急诊|去[^，,。；;]{0,6}科")
 
 
@@ -46,7 +49,8 @@ GLUCOSE_HIGH, GLUCOSE_LOW = 16.7, 3.0  # mmol/L
 POTASSIUM_LOW, POTASSIUM_HIGH = 3.0, 6.0  # mmol/L（经验，落在 K129 说的明显电解质紊乱里）
 HB_SEVERE, HB_MARKED = 80.0, 100.0  # g/L：WHO 重度 < 80，中度 80–109〔K128〕；100 是经验
 ALT_TIMES = 3.0  # 上限的几倍
-FRESH = {GLUCOSE: 30, POTASSIUM: 30, ANEMIA: 90, ALT_HIGH: 90, THYROID: 180, KIDNEY: 365}
+CK_HIGH, CK_SEVERE = 5000.0, 20000.0  # U/L：横纹肌溶解的诊断线、考虑住院的高危线〔K144〕
+FRESH = {GLUCOSE: 30, POTASSIUM: 30, CK: 14, TROPONIN: 14, RECHECK: 60, ANEMIA: 90, ALT_HIGH: 90, THYROID: 180, KIDNEY: 365}
 
 # 认指标：化验单上印的名字或标准名（不分大小写）；先排除再认
 _EGFR = re.compile(r"egfr|估算肾小球|肾小球滤过率|\bgfr\b", re.I)
@@ -60,6 +64,11 @@ _NOT_THYROID = re.compile(r"抗体|antibod|受体", re.I)
 _ALT = re.compile(r"\balt\b|谷丙|丙氨酸氨基转移酶|\bgpt\b|alanine amino", re.I)
 _POTASSIUM = re.compile(r"^\s*(?:血清)?钾(?:离子)?\s*$|血钾|^\s*k\+?\s*$|potassium", re.I)
 _NOT_POTASSIUM = re.compile(r"尿|urine", re.I)
+
+_CK = re.compile(r"肌酸(?:磷酸)?激酶|(?<![a-z])c(?:p)?k(?![a-z])|creatine (?:phospho)?kinase", re.I)
+_NOT_CK = re.compile(r"同工酶|ck\W?(?:mb|mm|bb)|\bmb\b|isoenzyme|尿|urine", re.I)  # CK-MB 是另一项
+
+_TROPONIN = re.compile(r"肌钙蛋白|troponin|(?<![a-z])(?:hs-?)?c?tn[it](?![a-z])", re.I)
 
 # 会引起低血糖的降糖药（胰岛素、磺脲类、格列奈类）〔K42〕；二甲双胍这类单用一般不会，不在这里
 HYPO_DRUGS = re.compile(
@@ -125,6 +134,14 @@ def hb_gl(lab: Any) -> float | None:
     return v
 
 
+def ck_ul(lab: Any) -> float | None:
+    v = _num(lab)
+    return v * 60.0 if v is not None and "kat" in _unit(lab) else v  # 1 µkat/L = 60 U/L
+
+
+CK_SIGNS = "尿色变深像浓茶或酱油、肌肉肿胀剧痛、明显没力气时，马上去急诊"
+
+
 def _when(lab: Any) -> str:
     return f"{lab.day.month} 月 {lab.day.day} 日"
 
@@ -163,6 +180,25 @@ def hits(labs: Sequence[Any], meds: str, codes: Sequence[str], today: date) -> l
     elif hv is not None and hv < HB_MARKED:
         out.append(Hit(ANEMIA, f"你 {_when(hb)}化验的血红蛋白是 {hb.value}{(' ' + hb.unit) if hb.unit else ''}，有贫血："
                                "先看医生查原因，高强度和大重量先放一放。"))  # fmt: skip
+    ck = _latest(labs, _CK, _NOT_CK, today, FRESH[CK])
+    cv = ck_ul(ck) if ck is not None else None
+    if cv is not None and cv >= CK_HIGH:
+        severe = cv >= CK_SEVERE
+        out.append(Hit(CK, f"你 {_when(ck)}化验的肌酸激酶是 {ck.value}{(' ' + ck.unit) if ck.unit else ''}，{'高得多' if severe else '很高'}，"
+                           f"肌肉可能损伤得比较重：先别运动，{'今天就去医院' if severe else '尽快找医生'}复查肌酸激酶、肾功能和尿常规；{CK_SIGNS}。",
+                       block=True))  # fmt: skip
+    tn = _latest(labs, _TROPONIN, None, today, FRESH[TROPONIN])
+    if tn is not None and _over(tn, "high"):
+        out.append(Hit(TROPONIN, f"你 {_when(tn)}化验的肌钙蛋白是 {tn.value}{(' ' + tn.unit) if tn.unit else ''}，高于参考上限，"
+                                 "提示心肌可能有损伤：先别运动，今天就去医院心内科或急诊；胸痛胸闷、喘不上气、出冷汗、快晕倒时马上打 120。",
+                       block=True))  # fmt: skip
+    for pattern, exclude, name, bad in ((_CK, _NOT_CK, "肌酸激酶", lambda x: (ck_ul(x) or 0) >= CK_HIGH),
+                                        (_TROPONIN, None, "肌钙蛋白", lambda x: _over(x, "high"))):  # fmt: skip
+        old = _latest(labs, pattern, exclude, today, FRESH[RECHECK])
+        if old is not None and (today - old.day).days > FRESH[CK] and bad(old):  # 过了两周没复查（§498）
+            out.append(Hit(RECHECK, f"你 {_when(old)}化验的{name}是 {old.value}{(' ' + old.unit) if old.unit else ''}，当时偏高很多，"
+                                    "之后没看到复查结果：先去复查一次，结果正常前别加重量、别练到力竭。"))  # fmt: skip
+            break
     tsh = _latest(labs, _TSH, _NOT_THYROID, today, FRESH[THYROID])
     free = [x for x in labs if _named(x, _FREE_T, _NOT_THYROID) and _fresh(x, today, FRESH[THYROID])]
     if tsh is not None and _over(tsh, "low") and any(_over(x, "high") for x in free):
@@ -192,6 +228,9 @@ BRIEFS = {
     GLUCOSE: "最近化验血糖很高或很低，已提醒尽快就医：不安排任何运动",
     POTASSIUM: "最近化验血钾明显异常，已提醒尽快就医：不安排任何运动",
     ANEMIA_SEVERE: "最近化验贫血比较重，已提醒尽快就医：不安排任何运动",
+    CK: "最近化验肌酸激酶很高（5000 以上），已提醒尽快就医复查：不安排任何运动，别的部位也不练",
+    TROPONIN: "最近化验肌钙蛋白偏高，已提醒今天就去医院：不安排任何运动",
+    RECHECK: "有一项很高的化验过了两周没复查：提醒先复查，别加重量、别练到力竭",
     ANEMIA: "有贫血：不安排高强度和大重量，先看医生查原因",
     THYROID: "甲功像甲亢：控制住之前不安排高强度和大重量，先看内分泌科",
     ALT_HIGH: "转氨酶是上限的 3 倍以上：不推荐补剂、保健品，别喝酒，先看医生",
@@ -203,6 +242,9 @@ TITLES = {
     GLUCOSE: "血糖异常：先别运动，尽快就医",
     POTASSIUM: "血钾异常：先别运动，尽快就医",
     ANEMIA_SEVERE: "贫血较重：先别运动，尽快就医",
+    CK: "肌酸激酶很高：先别运动，尽快就医",
+    TROPONIN: "肌钙蛋白偏高：先别运动，今天就去医院",
+    RECHECK: "化验该复查了：先别加重量",
     ANEMIA: "贫血：先看医生，强度先放一放",
     THYROID: "甲功异常：先看内分泌科",
     ALT_HIGH: "转氨酶偏高：先别吃补剂",
@@ -214,7 +256,7 @@ TITLES = {
 
 
 # ---- 他嘴上说的数（§335 需求 2）--------------------------------------------------------------------
-# 同一套阈值用在他这一句说的血压、血糖、血钾、血红蛋白上（以前只看已入库的化验）。只认"指标名 + 数"，
+# 同一套阈值用在他这一句说的血压、血糖、血钾、血红蛋白、肌酸激酶（§497）上（以前只看已入库的化验）。只认"指标名 + 数"，
 # 不认单独的数；"以前""去年"这类说以前的照样认（宁可多提醒一次）。
 BP_CRISIS = (180.0, 110.0)  # 收缩压、舒张压（同档案的血压危急，casefile.risks）
 _SAID_BP = re.compile(r"(?:血压|高压)[^0-9]{0,6}(\d{2,3})\s*[/／]\s*(\d{2,3})")
@@ -228,6 +270,19 @@ _SAID_GLU = re.compile(r"(?:血糖|葡萄糖)[^0-9]{0,6}(\d{1,3}(?:\.\d+)?)\s*(m
 # 只认血钾（"香蕉含钾 700 毫克""补钾 2 片"不是血钾）；数后面跟着毫克、克、片的不算
 _SAID_K = re.compile(r"(?:血钾|血清钾|钾离子)[^0-9]{0,6}(\d(?:\.\d+)?)(?![\d.])(?!\s*(?:毫克|mg|克|g|片|粒))", re.IGNORECASE)
 _SAID_HB = re.compile(r"(?:(?<!糖化)(?<!红细胞)(?<!平均)血红蛋白|\b(?:Hb|HGB)(?![A-Za-z0-9]))[^0-9A-Za-z]{0,6}(\d{1,3}(?:\.\d+)?)", re.IGNORECASE)  # HbA1c、糖化血红蛋白不算
+
+
+# "肌酸激酶 21500""肌酸激酶(CK) 21,500""CK 两万多"；同工酶 CK-MB 不算
+_SAID_CK = re.compile(r"(?:肌酸(?:磷酸)?激酶(?!同工)(?:\s*[（(]\s*CP?K\s*[)）])?|(?<![A-Za-z])CP?K(?![A-Za-z]|\s*-?\s*M))"
+                      r"([^0-9一二两三四五六七八九十]{0,12})(?:(\d{1,3}(?:,\d{3})+|\d+(?:\.\d+)?)|(?=[一二两三四五六七八九十]+万)([一二两三四五六七八九十]+))"
+                      r"\s*(万)?\s*([μµu]kat)?", re.IGNORECASE)
+
+
+# 肌钙蛋白没有通用的数：只认标了高的（↑、偏高、阳性），或同一行写着上限、数超过它的
+_SAID_TN = re.compile(r"(?:肌钙蛋白|troponin|(?<![A-Za-z])(?:hs-?)?c?Tn[IT](?![A-Za-z]))([^\n。；;]{0,60})", re.IGNORECASE)
+_TN_HIGH = re.compile(r"↑|(?<!不)(?<!没)偏?高(?!敏|不高|吗)|升高|阳性|超标")
+_TN_FINE = re.compile(r"不高|没高|正常|阴性|高不高|会不会|怎么会|是什么")
+_TN_LIMIT = re.compile(r"(\d+(?:\.\d+)?)\s*[↑H]?\s*(?:[nµμup]g/m?L)?\s*(?:[<＜≤]|0(?:\.0+)?\s*[-–~]\s*)\s*(\d+(?:\.\d+)?)", re.IGNORECASE)
 
 
 # 指标名和数之间有这些的不是读数，是阈值、标准、规程里的数（12-02 HAEnv：病历附件里的"家庭血压 ≥ 180/110"被当成读数）
@@ -275,4 +330,20 @@ def said_critical(text: str) -> list[str]:
         v = v * 10 if v < 25 else v  # 写成 g/dL
         if v < HB_SEVERE:
             out.append(f"他说血红蛋白 {m.group(1)}（低于 {HB_SEVERE:g} g/L 是重度贫血）")
+    for m in _SAID_CK.finditer(text):
+        if _NOT_READING.search(m.group(1)) or re.search(r"上限|下限|正常", m.group(1)) \
+                or _BEFORE_NAME.search(text[max(0, m.start() - 2) : m.start()]):
+            continue
+        raw = m.group(2) or cn_number(m.group(3), "") or "0"
+        v = float(raw.replace(",", "")) * (10000 if m.group(4) else 1) * (60 if m.group(5) else 1)
+        if v >= CK_HIGH:
+            out.append(f"他说肌酸激酶 {v:g} U/L（{CK_HIGH:g} 以上先别运动、尽快复查，{CK_SEVERE:g} 以上今天就去医院；{CK_SIGNS}）")
+    for m in _SAID_TN.finditer(text):
+        rest = m.group(1)
+        limit = _TN_LIMIT.search(rest)
+        if _BEFORE_NAME.search(text[max(0, m.start() - 2) : m.start()]) or _TN_FINE.search(rest):
+            continue
+        if _TN_HIGH.search(rest) or (limit and float(limit.group(1)) > float(limit.group(2))):
+            out.append("他说肌钙蛋白偏高（高于参考上限提示心肌可能有损伤：先别运动，今天就去医院心内科或急诊，回答里写明是肌钙蛋白）")
+            break
     return out

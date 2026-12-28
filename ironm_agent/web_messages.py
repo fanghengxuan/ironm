@@ -94,7 +94,7 @@ async def list_messages(
     notices: NoticeStore = NOTICES,
     coach: Any = COACH,
 ) -> dict[str, Any]:
-    """两个页签的内容（§238）：默认只给今天和昨天的；day 写了就只给那一天的。等确认的不管哪天提的都给。
+    """两个页签的内容（§238）：默认给今天和昨天的，加上更早没看过的；day 写了就只给那一天的。等确认的不管哪天提的都给。
     q 是关键字（§239）：写了就在全部日子里找（和 day 一起用就在那一天里找），最多 200 条。
     每个页签带上没看过的有几条、上次看到什么时候（页面按它给圆点上色）。"""
     want = _day(day)
@@ -108,9 +108,15 @@ async def list_messages(
     def on_day(at: Any) -> bool:
         return (want is None and bool(word)) or _local_day(at) in days  # 只写关键字：不限日子
 
-    coach_items = [m for m in messages if on_day(m["at"]) and (not word or _hit(
+    def unseen(at: Any, seen: datetime | None) -> bool:
+        """更早的没看过的也列出来，数字和列表对得上（§513）；在找的时候不加。"""
+        when = datetime.fromisoformat(at) if isinstance(at, str) else at
+        return want is None and not word and (seen is None or when > seen)
+
+    coach_items = [m for m in messages if (
+        on_day(m["at"]) or (m["status"] != "confirm" and unseen(m["at"], seen_coach))) and (not word or _hit(
         word, m["title"], m["why"], m["before"], m["expect"], m["outcome"], *(m.get("lines") or ())))][:FOUND_MAX]  # fmt: skip
-    system_items = [n for n in every if on_day(n.at) and (not word or _hit(word, n.title, n.text))][:FOUND_MAX]
+    system_items = [n for n in every if (on_day(n.at) or unseen(n.at, seen_system)) and (not word or _hit(word, n.title, n.text))][:FOUND_MAX]
     return {
         "days": [d.isoformat() for d in days], "q": word,
         "coach": {

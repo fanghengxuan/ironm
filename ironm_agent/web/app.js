@@ -42,6 +42,7 @@ const ICONS = {
   coach: [P("M12 8V4H8"), ["rect", { width: "16", height: "12", x: "4", y: "8", rx: "2" }], P("M2 14h2"), P("M20 14h2"), P("M15 13v2"), P("M9 13v2")],
   food: [P("M3 2v7c0 1.1.9 2 2 2h4a2 2 0 0 0 2-2V2"), P("M7 2v20"), P("M21 15V2a5 5 0 0 0-5 5v6c0 1.1.9 2 2 2h3Zm0 0v7")],
   chart: [P("M22 12h-4l-3 9L9 3l-3 9H2")],
+  droplet: [P("M12 22a7 7 0 0 0 7-7c0-2-1-3.9-3-5.5s-3.5-4-4-6.5c-.5 2.5-2 4.9-4 6.5C6 11.1 5 13 5 15a7 7 0 0 0 7 7z")],
   body: [["circle", { cx: "12", cy: "5", r: "1" }], P("m9 20 3-6 3 6"), P("m6 8 6 2 6-2"), P("M12 10v4")],
   user: [P("M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"), ["circle", { cx: "12", cy: "7", r: "4" }]],
   trophy: [P("M6 9H4.5a2.5 2.5 0 0 1 0-5H6"), P("M18 9h1.5a2.5 2.5 0 0 0 0-5H18"), P("M4 22h16"), P("M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"), P("M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"), P("M18 2H6v7a6 6 0 0 0 12 0V2Z")],
@@ -228,6 +229,11 @@ function section(title, action, ...body) {
   const head = title || action ? h("div", { class: "section-head" }, title ? h("h2", {}, title) : null, action) : null;
   return h("section", { class: "section" }, head, ...body);
 }
+// 示意照片的署名收成页面底部一行「照片来源」，点开再列作者（12-22 页面检查）
+function photoCredits(used) {
+  return used.length ? h("details", { class: "pv-credit" }, h("summary", {}, "照片来源"),
+    used.map((im, i) => [i ? "、" : "", im.page ? h("a", { href: im.page, target: "_blank", rel: "noopener" }, im.author) : im.author])) : null;
+}
 function more(label, href) { return h("a", { href }, label, icon("chevron", "xs")); }
 function chip(text, tone = "") { return text ? h("span", { class: `chip ${tone}` }, text) : null; }
 function failed(err, retry) {
@@ -332,9 +338,9 @@ function pressable(el, action) {
   el.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); action(); } });
   return el;
 }
-function tile(m, { wide = false, brief, tone } = {}) {
+function tile(m, { wide = false, brief, tone, empty } = {}) {
   const series = m.series || [];
-  const shown = valueText(m);
+  const shown = m.value == null && empty ? empty : valueText(m);  // 没数时写一句，不写"—"
   return pressable(h("div", { class: `tile${wide ? " wide" : ""}`, "aria-label": `${m.name}，点开看怎么算的` },
     h("div", { class: "tile-head" }, h("span", { class: "tile-name" }, m.name), chip(brief ?? m.brief, tone ?? m.tone)),
     h("div", { class: `tile-value${shown.length > 6 ? " long" : ""}` }, shown, m.unit ? h("small", {}, m.unit) : null),
@@ -405,7 +411,7 @@ async function homePage(view, sub) {
 // 首页（§252，取代 §175、§197 的排法）：顶栏热搜；继续训练、填模型、器材、提醒、打卡状态（有才有）；今天练（人体图当主角）和
 // 今天的动作；今天吃、睡眠心率两格；这周每天一张卡；IronM 的待确认（一行）
 async function home(view) {
-  const [brief, training, week, lib, gear, photos, mine, meals, m] = await Promise.all([
+  const [brief, training, week, lib, gear, photos, mine, meals, m, , , water] = await Promise.all([
     api("/iron/api/brief").catch(() => null),
     api("/iron/api/training").catch(() => null),
     api("/iron/api/week").catch(() => null),
@@ -417,6 +423,7 @@ async function home(view) {
     metrics().then(byKey).catch(() => ({})),
     checkLive(),
     profile().catch(() => null),  // 人体图按性别画
+    api("/iron/api/water").catch(() => null),
   ]);
   planSessions = training?.plan?.sessions || []; planTargets = training?.targets || {}; planWeights = training?.weights || {};
   view.append(
@@ -427,6 +434,7 @@ async function home(view) {
     brief?.checkin ? h("section", { class: "card hc" }, checkinRow(brief.checkin)) : null,
     trainCard(brief, training, week, lib, photos?.images || {}),
     h("div", { class: "home-duo" }, eatCard(meals, m), vitalsRow(brief, m)),
+    waterRow(water),
     coachCard());
 }
 
@@ -762,6 +770,7 @@ function eatCard(d, m) {
       if (x?.has_photo) authedImg(`/iron/api/meals/${x.id}/photo`, el, "");
       else if ((x || p)?.image?.url) el.append(h("img", { src: (x || p).image.url, alt: "", loading: "lazy" }));
       else if (x) el.append(foodTile(x.name, null));
+      else if (!p) el.textContent = k.slice(0, 1);  // 还没记也没计划：写"早、午、晚、加"，不让它只是个灰圆
       return el;
     }));
   };
@@ -822,9 +831,9 @@ function vitalsRow(brief, m) {
     const lo = Math.min(...vals), hi = Math.max(...vals), barH = (v) => (v == null ? 8 : hi > lo ? Math.round(30 + ((v - lo) / (hi - lo)) * 70) : 60);
     return pressable(h("div", { class: `vt ${cls}`, "aria-label": `${name}，点开看近一周、近一个月` },
       h("span", { class: "vt-k" }, name),
-      h("b", { class: "num" }, vitalNum(key, now), now != null ? h("small", {}, ` ${x.unit}`) : null),
-      h("span", { class: "vt-bars", "aria-hidden": "true" }, week7.map((p, i) => h("i", { class: i === 6 ? "now" : p[1] == null ? "none" : "", style: `height:${barH(p[1])}%` }))),
-      h("span", { class: "vt-sub" }, sub)), () => vitalSheet(x, today));
+      now == null && !last ? h("b", { class: "vt-empty" }, "点这里记一条") : h("b", { class: "num" }, vitalNum(key, now), now != null ? h("small", {}, ` ${x.unit}`) : null),
+      !vals.length ? null : h("span", { class: "vt-bars", "aria-hidden": "true" }, week7.map((p, i) => h("i", { class: i === 6 ? "now" : p[1] == null ? "none" : "", style: `height:${barH(p[1])}%` }))),
+      now == null && !last ? null : h("span", { class: "vt-sub" }, sub)), () => vitalSheet(x, today));  // 没数据：不画"—"和空柱，只写一句
   }).filter(Boolean);
   return cells.length ? h("div", { class: "vitals", style: `--n:${cells.length}` }, cells) : null;
 }
@@ -975,24 +984,9 @@ async function acceptPending(x, row) {
 
 // "＋"快捷记录（§104 需求 7）：补打卡、记一餐、记体重（直接填）、记腰围体脂
 async function quickAdd() {
-  const [m, meals] = await Promise.all([metrics().then(byKey).catch(() => ({})), api("/iron/api/meals").catch(() => null)]);
-  let w = Number(m.weight?.value) || 60;
-  // 体重格（§246）：左右拖 0.1 一格、点一下直接填，两边的 − + 照旧
-  const shown = scrub(h("input", { class: "num qa-w", type: "number", inputmode: "decimal", min: "20", max: "300", step: "0.1", value: w.toFixed(1), "aria-label": "体重（公斤）" }));
-  shown.addEventListener("input", () => { const v = Number(shown.value); if (v >= 20 && v <= 300) w = Math.round(v * 10) / 10; });
-  const msg = h("p", { class: "muted", role: "status" });
-  const step = (d) => () => { w = Math.min(300, Math.max(20, Math.round((w + d) * 10) / 10)); shown.value = w.toFixed(1); };
-  const save = h("button", { class: "btn small", type: "button" }, "记下");
-  save.addEventListener("click", async () => {
-    const typed = Number(shown.value);
-    if (!(typed >= 20 && typed <= 300)) { msg.className = "error"; msg.textContent = "体重填 20–300 公斤之间"; return; }
-    w = Math.round(typed * 10) / 10;
-    save.disabled = true;
-    try {
-      await api("/iron/api/readings", { method: "POST", body: JSON.stringify({ kind: "weight", value: w }) });
-      cache.metrics = null; msg.textContent = `记下了：${w.toFixed(1)} 公斤`;
-    } catch (err) { msg.className = "error"; msg.textContent = err.message; save.disabled = false; }
-  });
+  const meals = await api("/iron/api/meals").catch(() => null);
+  // 身体数据都走同一张拨尺子的记录表（§467），这里只放入口（12-22：体重不再单独一套加减号）
+  const rec = (title, kinds) => () => recordSheet(title, kinds);
   const tile = (ic, title, sub, go) => h("button", { class: "qa-tile", type: "button", onclick: go },
     h("span", { class: "qa-icon" }, icon(ic, "sm")), h("span", { class: "qa-text" }, h("b", {}, title), h("small", {}, sub)));
   const checkin = async () => {
@@ -1009,11 +1003,8 @@ async function quickAdd() {
       tile("food", "记一餐", "拍一张或说一句", () => logMealSheet(null, meals || { meals: [] }, () => render())),
       tile("note", "记围度体脂", "腰、臀、胸、臂、腿", () => recordSheet("围度和体脂", ["waist", "hip", "chest", "arm", "thigh", "body_fat"])),
       tile("upload", "上传化验单", "自动识别指标", () => uploadSheet())),
-    h("div", { class: "qa-weight" }, h("span", { class: "label" }, "体重 · 直接填"),
-      h("div", { class: "qa-row" },
-        h("button", { class: "icon-btn", type: "button", "aria-label": "减 0.1 公斤", onclick: step(-0.1) }, "−"),
-        h("span", { class: "qa-val" }, shown, h("small", {}, "公斤")),
-        h("button", { class: "icon-btn", type: "button", "aria-label": "加 0.1 公斤", onclick: step(0.1) }, "+"), save), msg));
+    h("div", { class: "qa-recs" }, ...[["体重", ["weight"]], ["睡眠", ["sleep"]], ["静息心率", ["resting_hr"]], ["血压", ["systolic", "diastolic"]]]
+      .map(([t, kinds]) => h("button", { class: "qa-rec", type: "button", onclick: rec(t, kinds) }, t))));
 }
 
 // ---- 训练（§104 需求 4、5）：计划 / 轨迹 / 动作库 ----
@@ -1507,7 +1498,7 @@ function pvDayCard(c, on, imgs, lib, pick) {
   const label = `${c.weekday}${c.today ? "（今天）" : ""}：${v ? v.name : "休息"}${c.done ? "，练了" : ""}`;
   if (!v) {
     return h("button", { type: "button", class: `pv-rest${c.past ? " past" : ""}${on ? " sel" : ""}${c.today ? " today" : ""}`, "aria-pressed": String(on), "aria-label": label, onclick: pick },
-      h("span", {}, c.today ? "今" : c.weekday.slice(1)), h("b", {}, "休"), h("i", {}, String(dn)));
+      h("span", {}, `${c.weekday} ${dn}`), h("b", {}, "休"), h("i", {}, c.today ? "今天" : ""));  // 跟练的天一样写「周三 23」（12-22）
   }
   const im = imgs[pvPart(v.items, lib)] || imgs["全身"];
   return h("button", { type: "button", class: `pv-day${c.today ? " today" : ""}${on ? " sel" : ""}${c.past && !c.done ? " past" : ""}`, "aria-pressed": String(on), "aria-label": label, onclick: pick },
@@ -1644,8 +1635,8 @@ async function trainPlan(view) {
       wx ? h("div", { class: `pv-wx${wx.level && wx.level !== "good" ? " warn" : ""}` }, icon(wxIcon(wx.text), "xs"), h("b", {}, `${wx.temp}°`),
         `${wx.text}${week.place ? ` · ${week.place}` : ""}`) : null),
     strip,
-    used.length ? h("p", { class: "pv-credit" }, "照片：", used.map((im, i) => [i ? "、" : "", im.page ? h("a", { href: im.page, target: "_blank", rel: "noopener" }, im.author) : im.author])) : null,
-    detail);
+    detail,
+    photoCredits(used));  // 署名许可要求留着，放页底不挤在卡片下面
   strip.querySelector(".sel")?.scrollIntoView?.({ block: "nearest", inline: "center" });
 }
 
@@ -1886,8 +1877,7 @@ ${on ? '<rect class="medal-sweep" x="0" y="0" width="34" height="220" fill="#fff
 <circle cx="100" cy="92" r="40" fill="none" stroke="${k}" stroke-width="5"/>
 <g transform="translate(100 92)">${STICKER_ICON[on ? b.icon : "lock"] || STICKER_ICON.star}</g>
 ${on ? sparkle(150, 46, 1) + sparkle(44, 64, 0.7) + sparkle(160, 128, 0.55) : ""}
-<g class="medal-bob">${stickerChick(on ? 150 : 146, on ? 36 : 146, 1.25, !on)}</g>
-${on ? "" : `<text x="168" y="124" font-size="14" font-weight="800" fill="${k}">z</text><text x="176" y="114" font-size="10" font-weight="800" fill="${k}">z</text>`}
+${on ? `<g class="medal-bob">${stickerChick(150, 36, 1.25, false)}</g>` : ""}
 ${stars}</svg>`;
   return el;
 }
@@ -1916,8 +1906,8 @@ async function achievementsPage(view) {
     h("div", { class: "ach-head" }, h("h1", {}, "成就"), h("span", { class: "muted" }, `已拿 ${d.earned} / ${d.total} 枚`)),
     fresh ? h("button", { class: "card ach-fresh", type: "button", onclick: () => medalSheet(fresh) }, medal(fresh, 60),
       h("span", {}, h("b", {}, `新拿到：${fresh.title}`), h("small", {}, `${fresh.value}${fresh.detail ? ` · ${fresh.detail}` : ""} · ${md(fresh.day)}`))) : null,
-    ...d.groups.map((g) => section(g.title, g.key === "body" ? h("span", { class: "caption" }, d.direction) : null,
-      h("div", { class: "medal-wall" }, g.badges.map(medalCell)))),
+    ...d.groups.map((g) => section(g.title, null,
+      h("div", { class: "medal-wall" }, g.badges.map(medalCell)), g.key === "body" ? h("p", { class: "caption" }, d.direction) : null)),
     h("p", { class: "caption" }, "只记做到的，没拿到的不着急。身体类按一周的平均算，单天的起伏不算。"));
 }
 
@@ -2121,9 +2111,9 @@ function recEatCard(first) {
 
 async function recordPage(view) {
   const quiet = (p) => p.catch(() => null);
-  const [rec0, cal, rep, ach, lib, photos, goal, weekNow, eat] = await Promise.all([
+  const [rec0, cal, rep, ach, lib, photos, goal, weekNow, eat, , water] = await Promise.all([
     quiet(api(`/iron/api/record?range=${recRange}`)), quiet(api("/iron/api/calendar")), quiet(api("/iron/api/report/week")), quiet(api("/iron/api/achievements")),
-    quiet(exercises()), quiet(api("/iron/api/train-images")), quiet(api("/iron/api/goal")), quiet(api("/iron/api/record/muscles")), quiet(api("/iron/api/record/meals?week=")), quiet(profile())]);
+    quiet(exercises()), quiet(api("/iron/api/train-images")), quiet(api("/iron/api/goal")), quiet(api("/iron/api/record/muscles")), quiet(api("/iron/api/record/meals?week=")), quiet(profile()), quiet(api("/iron/api/water"))]);
   if (!rec0 && !cal) { view.append(notLoaded("记录", "训练记录")); return; }
   const imgs = photos?.images || {};
   const month = new Date().getMonth() + 1;
@@ -2167,10 +2157,12 @@ async function recordPage(view) {
         h("span", { class: "tx" }, h("b", {}, "肌肉图"), h("small", {}, "按周、按天看练到哪了")), icon("chevron", "xs")) : null);
   };
   drawSeg(); drawHero();
-  view.append(h("div", { class: "rec-top" }, seg), hero);
+  view.append(h("div", { class: "rec-top" }, seg), hero,
+    h("button", { class: "btn ghost block rec-add", type: "button", onclick: quickAdd }, icon("plus", "sm"), "记一下"));  // 不悬浮，跟着页面走（12-22 用户：全部都改）
   // 哪些天练了：月历照旧能翻月，练的那天写练得最多的部位，点了看那次（需求 5）
   if (cal) view.append(section("哪些天练了", h("span", { class: "rec-hint" }, "点一天看那次"), calendarCard(cal, { streak: rec0?.streak_weeks || 0, onDay: (id) => workoutSheet(id, imgs) })));
   view.append(section("吃的", more("饮食", "#home/eat"), recEatCard(eat)));  // 需求 11：练、吃、身体变化
+  if (water) view.append(section("喝水", null, waterRow(water, false)));  // §448
   view.append(section("身体数据", more("全部", "#body"), await recBodyCard(goal)));
   // 勋章（§196）：最近拿到的 4 枚，点进整页勋章墙
   if (ach) view.append(section("勋章", h("a", { href: "#record/achievements" }, `全部 ${ach.earned}/${ach.total}`, icon("chevron", "xs")), ach.recent.length
@@ -2189,7 +2181,6 @@ async function recordPage(view) {
       icon("chevron", "xs"));
   }) : h("p", { class: "muted" }, "还没有训练记录"))));
   if (rep) view.append(section("上周周报", null, weekReport(rep, imgs)));  // 周报放最下面（§147）
-  view.append(h("div", { class: "dock one" }, h("button", { class: "btn", type: "button", onclick: quickAdd }, icon("plus", "sm"), "记一下")));  // 停在底栏上面（§434）
 }
 
 // 记录页的身体数据（§272 需求 6）：体重一个大数；设了目标时带从开始到目标的进度条和预计哪天到（数取目标进度，§93、§182）；下面体脂、腰围、BMI
@@ -2239,9 +2230,10 @@ async function timelinePage(view) {
   const pic = (x) => {
     if (x.photo) { const box = h("div", { class: "tl-pic" }); authedImg(`/iron/api/workouts/${x.id}/photo`, box, "打卡照片"); return box; }
     const im = imgs[mainPart(x)];
-    return im ? h("div", { class: "tl-pic" }, h("img", { src: im.url, alt: "", loading: "lazy" }),
-      h("a", { class: "credit", href: im.page, target: "_blank", rel: "noopener" }, `照片：${im.author}`)) : null;
+    if (im && !credits.includes(im)) credits.push(im);
+    return im ? h("div", { class: "tl-pic" }, h("img", { src: im.url, alt: "", loading: "lazy" })) : null;
   };
+  const credits = [];
   const rows = (tr.workouts || []).filter((x) => x.done !== false || x.rest);
   view.append(h("a", { class: "link tl-back", href: "#record" }, icon("back", "xs"), "记录"),
     h("div", { class: "tl-head" }, h("span", { class: "plank-label" }, "训练时间线"), h("span", { class: "muted" }, "最近 30 天")));
@@ -2257,7 +2249,7 @@ async function timelinePage(view) {
         (x.items || []).length ? h("p", { class: "tl-moves" }, x.items.map((it) => it.exercise).join("、")) : null,
         x.note ? h("p", { class: "muted" }, x.note) : null,
         h("button", { class: "link tl-share", type: "button", onclick: () => shareSheet(x.id) }, "晒一下")));
-  })));
+  })), photoCredits(credits));
 }
 
 // 月历（§137，§272 需求 5）：能翻月；练的那天写练得最多的部位，点了看那次；下面一句这个月练了几天、连着几周
@@ -2508,13 +2500,19 @@ function weekMsgView(r) {
   const el = h("div", { class: "msg-coach inbox week-msg" },
     h("div", { class: "inbox-head" }, icon("coach", "sm"), h("b", {}, "IronM"), h("span", { class: "muted" }, "上周周报"),
       h("button", { class: "icon-btn", type: "button", "aria-label": "这周不再显示", onclick: close }, icon("close", "sm"))),
-    h("p", {}, said),
-    h("a", { class: "btn small", href: "#record", onclick: close }, "看周报"));
+    h("a", { class: "week-msg-line", href: "#record", onclick: close }, h("span", {}, said), icon("chevron", "xs")));  // 一行，不占半屏
   return el;
 }
 
 // ---- 完成反馈（spec [2026-10-23] §92）：系统设了减少动态效果时只留文字和静态标记 ----------------------
 const calm = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+// 删的按钮点两下才删：第一下变红写"删除"，3 秒不点就恢复（训练中手滑，12-22）
+const twoTap = (fn) => (e) => {
+  const b = e.currentTarget;
+  if (b.classList.contains("arm")) { fn(); return; }
+  b.classList.add("arm"); b.dataset.was = b.getAttribute("aria-label") || ""; b.setAttribute("aria-label", "再点一下删掉");
+  setTimeout(() => { b.classList.remove("arm"); b.setAttribute("aria-label", b.dataset.was); }, 3000);
+};
 const liveBest = (it) => (it.best_kg && it.best_reps ? { weight_kg: it.best_kg, reps: it.best_reps } : null);  // 以前最好的一组
 const e1rm = (w, r) => (w && r && r <= 30 ? (r === 1 ? w : w * (1 + r / 30)) : null);  // 和服务端同一个公式
 const buzz = (p) => { try { if (!calm()) navigator.vibrate?.(p); } catch { /* 不支持振动 */ } };
@@ -3340,7 +3338,7 @@ async function food(view) {
   const [day, m] = await Promise.all([api("/iron/api/meals"), metrics().then(byKey).catch(() => ({}))]);
   let today = day, plan = null;
   const budget = h("div"), line = h("div");
-  const record = (opts = {}) => openMealForm(redraw, opts);
+  const record = (opts = {}) => openMealForm(redraw, { ...opts, day: () => today });
   function redraw(d) {
     if (d) today = d;
     budget.replaceChildren(todayBudget(today, m, plan));
@@ -4168,7 +4166,8 @@ function imageCredit(image) {
 const COUNTED = new Set(["个", "块", "根", "片", "只", "串", "条", "张", "颗", "瓣", "段", "杯", "盒", "罐", "瓶", "包", "小包", "勺", "把", "袋", "粒", "枚", "支", "听"]);
 const TIER_K = [0.7, 1, 1.4];
 const mealLine = (f) => ({ name: f.name, grams: Math.round(f.grams), oil: f.oil || "正常", food_id: f.food_id || null, est100: f.est100 || null,
-  k100: f.grams ? (f.macros.kcal / f.grams) * 100 : 0, unit: f.unit || "", unit_g: f.unit_g || 0, how: f.how || "" });
+  k100: f.grams ? (f.macros.kcal / f.grams) * 100 : 0, unit: f.unit || "", unit_g: f.unit_g || 0, how: f.how || "", box: f.box || null,
+  m100: f.grams ? { p: (f.macros.protein_g / f.grams) * 100, c: (f.macros.carbs_g / f.grams) * 100, f: (f.macros.fat_g / f.grams) * 100 } : null });
 const canPortion = (x) => x.unit_g > 0 && x.unit !== "克";
 // 切回按份：落到最近一档，论个的落到最近的半个
 function snapPortion(x) {
@@ -4181,7 +4180,9 @@ function snapPortion(x) {
 // 记一顿（§248，取代饮食页上拍照记 / 写一句 / 从图鉴选三个入口）：照片、哪一餐、几点、备注 → 认一下 → 逐样克数（能拖能填）、
 // 能删、能从库里加 → 记下。点下面一条的替换图标，那一条带回这里，记下后替掉它（原来那条留底）
 function mealForm(getDay, redraw) {
-  const st = { photo: null, kind: mealKindNow(), lines: [], whole: null, est: null, replacing: null };
+  const st = { photo: null, kind: mealKindNow(), lines: [], whole: null, est: null, replacing: null, sel: null, sure: new Set() };
+  const board = h("div", { class: "pr", hidden: true });
+  let url = "";
   const box = h("div", { class: "meal-form" });
   let when = timePick();
   const file = h("input", { type: "file", accept: "image/jpeg,image/png,image/webp", class: "sr-only", "aria-label": "传一张照片" });
@@ -4195,7 +4196,9 @@ function mealForm(getDay, redraw) {
   const list = h("div", { class: "mr-list mf-lines" });
   const total = h("b", { class: "num" });
   const drawShot = () => {
-    shot.replaceChildren(...(st.photo ? [h("img", { src: URL.createObjectURL(st.photo), alt: "这一顿的照片" })]
+    if (url) URL.revokeObjectURL(url);
+    url = st.photo ? URL.createObjectURL(st.photo) : "";
+    shot.replaceChildren(...(st.photo ? [h("img", { src: url, alt: "这一顿的照片" })]
       : st.replacing?.has_photo ? [h("small", {}, "沿用原来的照片")] : [icon("camera"), h("small", {}, "传照片")]));
     shot.classList.toggle("on", !!st.photo);
     dropShot.hidden = !st.photo;
@@ -4213,6 +4216,49 @@ function mealForm(getDay, redraw) {
     const k = st.whole ? st.whole.kcal : st.lines.reduce((a, x) => a + (x.k100 * x.grams) / 100, 0);
     total.textContent = `${Math.round(k)} kcal`;
     save.disabled = !st.whole && !st.lines.length;
+    drawBoard(k);
+  };
+  // 拍照认完（§466）：照片上菜名贴在菜上、最大的字是吃完还能吃多少、营养一条彩条、估的问一句；点菜名跳到下面那一行改
+  const drawBoard = (kcal) => {
+    board.hidden = !(st.photo && !st.whole && st.lines.length);
+    if (board.hidden) { board.replaceChildren(); return; }
+    const kc = (x) => Math.round((x.k100 * x.grams) / 100);
+    if (st.sel != null && st.sel >= st.lines.length) st.sel = null;
+    [...list.children].forEach((r, j) => r.classList.toggle("pr-on", j === st.sel));
+    const pick = (i) => { st.sel = st.sel === i ? null : i; drawBoard(kcal); if (st.sel != null) list.children[i]?.scrollIntoView({ block: "nearest", behavior: "smooth" }); };
+    const guess = (x) => x.est100 && !st.sure.has(x);
+    const tag = (x, i) => h("button", { class: `pr-tag${st.sel === i ? " on" : ""}`, type: "button", "aria-pressed": String(st.sel === i),
+      "aria-label": `${x.name}，${kc(x)} 千卡${guess(x) ? "，估的" : ""}，点一下改`, onclick: () => pick(i),
+      style: x.box ? `left:${Math.min(86, Math.max(14, (x.box[0] + x.box[2]) / 20))}%;top:${Math.min(84, Math.max(4, (x.box[1] + x.box[3]) / 20))}%` : "" },
+      x.box ? h("i") : null, h("span", {}, x.name, h("b", { class: "num" }, String(kc(x))), guess(x) ? h("em", {}, "估") : null));
+    const sel = st.sel != null ? st.lines[st.sel] : null;
+    const pic = h("div", { class: "pr-pic" }, h("img", { src: url, alt: "这一顿的照片" }),
+      sel?.box ? h("div", { class: "pr-hole", style: `left:${sel.box[0] / 10}%;top:${sel.box[1] / 10}%;width:${(sel.box[2] - sel.box[0]) / 10}%;height:${(sel.box[3] - sel.box[1]) / 10}%` }) : null,
+      ...st.lines.map((x, i) => (x.box ? tag(x, i) : null)),
+      st.lines.some((x) => !x.box) ? h("div", { class: "pr-strip" }, ...st.lines.map((x, i) => (x.box ? null : tag(x, i)))) : null);
+    const d = getDay(), target = d?.target?.kcal || 0;
+    const before = d ? d.totals.kcal - (st.replacing && d.meals.some((m) => m.id === st.replacing.id) ? st.replacing.macros.kcal : 0) : 0;
+    const left = target ? Math.round(target - before - kcal) : null;
+    const g = (k) => st.lines.reduce((a, x) => a + ((x.m100?.[k] || 0) * x.grams) / 100, 0);
+    const mac = [["蛋白质", g("p"), 4, "p"], ["碳水", g("c"), 4, "c"], ["脂肪", g("f"), 9, "f"]];
+    const big = [...st.lines].sort((a, b) => kc(b) - kc(a)).slice(0, 2).map((x) => x.name);
+    const ask = st.lines.find(guess);
+    board.replaceChildren(pic,
+      h("div", { class: "pr-head" },
+        h("div", {}, h("small", { class: "muted" }, left == null ? "这顿" : left >= 0 ? "吃完这顿，今天还能吃" : "吃完这顿，今天多了"),
+          h("b", { class: "num pr-big" }, String(left == null ? Math.round(kcal) : Math.abs(left)), h("small", {}, " 千卡"))),
+        left == null ? null : h("div", { class: "pr-meal" }, h("small", { class: "muted" }, "这顿"), h("b", { class: "num" }, String(Math.round(kcal)), h("small", {}, " 千卡")))),
+      target ? h("div", { class: "pr-day", role: "img", "aria-label": `今天目标 ${Math.round(target)} 千卡，之前吃了 ${Math.round(before)}，这顿 ${Math.round(kcal)}` },
+        h("i", { style: `width:${Math.min(100, (before / target) * 100)}%` }), h("i", { style: `width:${Math.max(0, Math.min(100 - (before / target) * 100, (kcal / target) * 100))}%` })) : null,
+      target ? h("div", { class: "pr-dayl muted" }, h("small", {}, `之前 ${Math.round(before)} ＋ 这顿`), h("small", {}, `目标 ${Math.round(target)}`)) : null,
+      h("div", { class: "pr-bar", role: "img", "aria-label": mac.map(([n, v]) => `${n} ${Math.round(v)} 克`).join("，") },
+        ...mac.map(([n, v, per, c]) => h("i", { class: `pr-${c}`, style: `flex-grow:${Math.max(0.01, v * per)}` }))),
+      h("div", { class: "pr-leg" }, ...mac.map(([n, v, , c]) => h("span", {}, h("i", { class: `pr-${c}` }), `${n} `, h("b", { class: "num" }, `${Math.round(v)} 克`)))),
+      big.length ? h("p", { class: "pr-line" }, `这顿的大头是${big.join("和")}。`) : null,
+      g("p") >= 25 ? h("p", { class: "pr-line" }, `蛋白质 ${Math.round(g("p"))} 克，这顿够了。`) : null,
+      ask ? h("div", { class: "pr-ask" }, h("span", {}, `${ask.name}库里没有，按估算 ${kc(ask)} 千卡，分量对吗？`),
+        h("button", { class: "pr-y", type: "button", onclick: () => { st.sure.add(ask); drawBoard(kcal); } }, "对"),
+        h("button", { type: "button", onclick: () => { st.sure.add(ask); pick(st.lines.indexOf(ask)); } }, "改")) : null);
   };
   const drawLines = () => {
     if (st.whole) {
@@ -4260,7 +4306,7 @@ function mealForm(getDay, redraw) {
       }
       show();
       return h("div", { class: "mr-row" }, h("span", { class: "mr-name" }, x.name, mode), ctl, kc,
-        h("button", { class: "icon-btn mr-del", type: "button", "aria-label": `删掉${x.name}`, onclick: () => { st.lines.splice(i, 1); drawLines(); } }, icon("close", "xs")),
+        h("button", { class: "icon-btn mr-del", type: "button", "aria-label": `删掉${x.name}`, onclick: () => { st.lines.splice(i, 1); st.sel = null; drawLines(); } }, icon("close", "xs")),
         tiers);
     }));
     sum();
@@ -4298,6 +4344,7 @@ function mealForm(getDay, redraw) {
       st.est = est;
       st.lines = (est.foods || []).map(mealLine);
       st.whole = st.lines.length ? null : est.macros;
+      st.sel = null; st.sure = new Set();
       msg.replaceChildren(); drawLines();
     } catch (err) { msg.className = "mf-msg"; msg.replaceChildren(errLine(err)); }
     finally { look.disabled = false; }
@@ -4339,14 +4386,14 @@ function mealForm(getDay, redraw) {
   drawShot(); drawKinds(); drawLines();
   box.append(banner,
     h("div", { class: "mf-top" }, h("label", { class: "mf-pick" }, file, shot), h("div", { class: "mf-side" }, kinds, timeBox)), dropShot,
-    note, h("div", { class: "mf-look" }, look), list, h("div", { class: "mr-add" }, h("span", { class: "mr-add-ic" }, icon("plus", "xs")), q), hits,
+    note, h("div", { class: "mf-look" }, look), board, list, h("div", { class: "mr-add" }, h("span", { class: "mr-add-ic" }, icon("plus", "xs")), q), hits,
     h("div", { class: "mr-total" }, h("span", { class: "muted" }, "合计"), total), save, msg);
   return { el: box, load, setKind: (k) => { st.kind = k; drawKinds(); }, pick: () => file.click() };
 }
 
 // 记一顿从底下拉出（§251）：替换时带着那一顿；"吃了别的"选好那一餐；相机直接选照片。记下后收起、页面刷新
-function openMealForm(redraw, { replace = null, kind = null, camera = false } = {}) {
-  const form = mealForm(() => null, (d) => { closeSheet(); redraw(d); });
+function openMealForm(redraw, { replace = null, kind = null, camera = false, day = () => null } = {}) {
+  const form = mealForm(day, (d) => { closeSheet(); redraw(d); });
   openSheet(replace ? `替换${replace.kind}` : "记一顿", form.el);
   if (replace) form.load(replace);
   else if (kind) form.setKind(kind);
@@ -4527,7 +4574,7 @@ function todayBudget(d, m, plan = null) {
     eaten.map((x, i) => h("span", { class: `s${i % 3}`, style: `flex:${Math.max(1, x.macros.kcal)}` })),
     todo.map((x) => h("span", { class: "plan", style: `flex:${Math.max(1, x.slot.kcal)}` })),
     rest ? h("span", { class: "rest", style: `flex:${rest}` }) : null);
-  const bar = (have, target, color) => (target ? h("div", { class: "dz-mbar" }, h("i", { style: `width:${Math.min(100, Math.round((have / target) * 100))}%;background:var(${color})` })) : null);
+  const bar = (have, target, color) => h("div", { class: "dz-mbar" }, target ? h("i", { style: `width:${Math.min(100, Math.round((have / target) * 100))}%;background:var(${color})` }) : null);
   const macro = (name, have, target, color, tip) => h("div", { class: "dz-mac" }, h("span", {}, name),
     h("b", { class: "num" }, String(Math.round(have)), h("small", {}, target ? ` / ${Math.round(target)} 克` : " 克")), bar(have, target, color), tip);
   return h("section", { class: "dz-bal" },
@@ -4896,7 +4943,7 @@ async function dietPlanPage(view) {
         h("i", { style: `width:${Math.min(100, (tot.kcal / scale) * 100)}%` }), want ? h("u", { style: `left:${(want.kcal / scale) * 100}%` }) : null),
       h("div", { class: "dz-sum-r small" }, h("span", {}, "蛋白质 ", h("b", { class: "dz-pro" }, String(tot.protein_g)), want ? ` / ${want.protein_g} 克` : " 克"),
         want ? h("span", {}, "竖线是目标") : null),
-      far ? h("p", { class: "dz-warn" }, diff < 0 ? "比目标少了不少：可以把哪一顿换大一点，或者换一整套方案。" : "比目标多了不少：可以把哪一顿换小一点，或者换一整套方案。") : null);
+      far && tot.kcal > 0 ? h("p", { class: "dz-warn" }, diff < 0 ? "比目标少了不少：可以把哪一顿换大一点，或者换一整套方案。" : "比目标多了不少：可以把哪一顿换小一点，或者换一整套方案。") : null);
     const card = (k) => {
       const x = slots[k];
       if (!x) return h("div", { class: "dz-slot empty" }, h("span", { class: "dz-th" }, icon("plus")),
@@ -5049,7 +5096,7 @@ async function dataPart(view) {
   view.append(h("div", { class: "tiles body-three" },
     weightTile,
     m.bmi ? tile(m.bmi) : tile({ key: "bmi", name: "BMI" }, { brief: "要先填身高体重", tone: "" }),
-    fat.value != null ? tile(fat) : tile(fat, { brief: "还没记录", tone: "" })));
+    fat.value != null ? tile(fat) : tile({ ...fat, unit: "" }, { brief: "", tone: "", empty: "点这里记" })));
   view.append(postureCard(pz));  // 体态分析（§421）
 
   // 全部指标：有数的按原来的顺序，常记的还没记的接在后面（原来的"还缺 N 项"）
@@ -5135,45 +5182,283 @@ function lackSheet(keys, m) {
 function recordSheet(title, kinds) {
   openSheet(`记录${title}`, recordBox(kinds));
 }
+// 身体记录拨尺子（§467）：每格多少、长刻度隔多少、没记过时先放在哪
+const REC_STEP = { weight: 0.1, body_fat: 0.1, sleep: 0.5, resting_hr: 1, systolic: 1, diastolic: 1 };  // 围度 0.5
+const REC_MARK = { weight: 1, body_fat: 1, sleep: 1 };  // 其余每 10 格一个长刻度
+const REC_USUAL = { weight: 65, body_fat: 20, waist: 80, hip: 95, chest: 95, arm: 30, thigh: 55, resting_hr: 65, sleep: 7, systolic: 120, diastolic: 80 };
+const snap = (v, s) => +(Math.round(v / s) * s).toFixed(s < 1 ? 1 : 0);
+// 左右拨的刻度尺：带子跟着手指走、中间一根针；键盘左右键一格
+function tapeRuler({ min, max, step, mark, label, get, set }) {
+  const W = 12, x = (v) => ((v - min) / step) * W, first = Math.ceil(min / mark - 1e-9) * mark;
+  const labels = [];
+  for (let v = first; v <= max + 1e-9; v += mark) labels.push(h("span", { style: `left:${x(v)}px` }, String(+v.toFixed(1))));
+  const tape = h("div", { class: "tp-tape", style: `width:${x(max)}px;--tp-w:${W}px;--tp-m:${(mark / step) * W}px;--tp-o:${x(first)}px` }, ...labels);
+  const el = h("div", { class: "tp", role: "slider", tabindex: "0", "aria-label": label, "aria-valuemin": String(min), "aria-valuemax": String(max) },
+    tape, h("i", { class: "tp-needle", "aria-hidden": "true" }));
+  const put = (v) => set(Math.min(max, Math.max(min, snap(v, step))));
+  el.draw = (on) => {
+    tape.style.transform = `translateX(${(el.clientWidth || 360) / 2 - x(get())}px)`;
+    el.setAttribute("aria-valuenow", String(get())); el.classList.toggle("on", on);
+  };
+  let x0 = null, v0 = 0;
+  el.addEventListener("pointerdown", (e) => { el.setPointerCapture(e.pointerId); x0 = e.clientX; v0 = get(); });
+  el.addEventListener("pointermove", (e) => {
+    if (x0 == null) return;
+    const v = Math.min(max, Math.max(min, snap(v0 - Math.round((e.clientX - x0) / W) * step, step)));
+    if (v !== get()) { put(v); buzz(4); }
+  });
+  el.addEventListener("pointerup", () => { x0 = null; });
+  el.addEventListener("pointercancel", () => { x0 = null; });
+  el.addEventListener("keydown", (e) => {
+    const d = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1 }[e.key];
+    if (d) { e.preventDefault(); put(get() + d * step); }
+  });
+  return el;
+}
 function recordBox(kinds) {
   const box = h("div", { class: "record-box" });
   const msg = h("p", { class: "muted", role: "status" });
   const list = h("div", { class: "rows" });
-  const inputs = {};
-  const day = h("input", { type: "date", id: `rec-day-${kinds.join("-")}`, value: isoDay(new Date()), max: isoDay(new Date()) });
+  const inputs = {}, st = {};  // st[kind] = { r, v, touched, step }
+  const today = isoDay(new Date());
+  const ago = (n) => isoDay(new Date(Date.now() - n * 864e5));
+  const day = h("input", { type: "date", id: `rec-day-${kinds.join("-")}`, value: today, max: today, hidden: true, "aria-label": "哪天" });
+  const dayBtns = ["今天", "昨天", "前天", "更早…"].map((t, i) => h("button", { type: "button", class: i ? "" : "on", "aria-pressed": String(!i), onclick: () => {
+    dayBtns.forEach((b, j) => { b.classList.toggle("on", i === j); b.setAttribute("aria-pressed", String(i === j)); });
+    day.hidden = i < 3; if (i < 3) day.value = ago(i); else day.showPicker?.();
+    drawAll();
+  } }, t));
   const refresh = async () => {
     const all = await Promise.all(kinds.map((k) => api(`/iron/api/readings?kind=${k}`)));
     list.replaceChildren(...all.flatMap((r) => r.rows.slice(0, 6).map((row) => readingRow(r, row, refresh, msg))));
     if (!list.childElementCount) list.append(h("p", { class: "muted" }, "还没有记录。"));
+    for (const r of all) if (st[r.kind]) st[r.kind].r = r;
     return all;
   };
   const save = h("button", { class: "btn", type: "button" }, icon("check", "sm"), "记下");
   save.addEventListener("click", async () => {
     save.disabled = true; msg.className = "muted"; msg.textContent = "正在记下…";
     try {
-      const filled = kinds.filter((k) => inputs[k].value);  // 几项一起记时，填了哪项记哪项（§196）
-      if (!filled.length) throw new Error("请至少填一项");
+      const filled = kinds.filter((k) => st[k]?.touched);  // 几项一起记时，拨过哪项记哪项（§196、§467）
+      if (!filled.length) throw new Error("先拨一下尺子，或点数字直接填");
       for (const k of filled) {
-        await api("/iron/api/readings", { method: "POST", body: JSON.stringify({ kind: k, value: Number(inputs[k].value), day: day.value }) });
+        await api("/iron/api/readings", { method: "POST", body: JSON.stringify({ kind: k, value: st[k].v, day: day.value }) });
       }
       msg.textContent = "已记下，指标会按新数据重新算。";
-      for (const k of kinds) inputs[k].value = "";
-      cache.metrics = null; await refresh(); render();
+      for (const k of filled) st[k].touched = false;
+      cache.metrics = null; await refresh(); render(); drawAll();
     } catch (err) { msg.className = "error"; msg.textContent = err.message; }
     save.disabled = false;
   });
+  // 跟上次比一句；第一次记不说
+  const said = (s) => {
+    const last = s.r.rows[0]?.value;
+    if (!s.touched) return last == null ? "左右拨，先放在常见的数" : "左右拨，先放在你上次记的数";
+    if (last == null) return "";
+    const d = snap(s.v - last, s.step);
+    return d === 0 ? "跟上次一样" : `比上次${d > 0 ? "多" : "少"} ${snap(Math.abs(d), s.step)} ${s.r.unit}`;
+  };
+  let pick = kinds[0];
+  const parts = {};
+  const drawAll = () => { for (const k of kinds) parts[k]?.draw(); };
   refresh().then((all) => {
-    const fields = all.map((r) => {
-      inputs[r.kind] = scrub(h("input", { type: "number", inputmode: "decimal", step: "0.1", min: String(r.low), max: String(r.high), id: `rec-${r.kind}`, placeholder: `${r.low}–${r.high}` }),
-        { start: () => r.rows[0]?.value ?? Math.round((r.low + r.high) / 2) });  // 从最近一次记录开始拖（§246）
-      return h("label", {}, `${r.title}（${r.unit}）`, inputs[r.kind]);
+    const many = all.length > 2;  // 围度和体脂：上面一排项目，下面一把尺子
+    const chips = h("div", { class: "rec-chips" });
+    const blocks = all.map((r) => {
+      const k = r.kind, step = REC_STEP[k] ?? 0.5;
+      const s = st[k] = { r, step, touched: false, v: snap(r.rows[0]?.value ?? Math.min(r.high, Math.max(r.low, REC_USUAL[k] ?? (r.low + r.high) / 2)), step) };
+      const num = inputs[k] = scrub(h("input", { class: "rec-num num", type: "number", inputmode: "decimal", step: String(step), min: String(r.low), max: String(r.high),
+        id: `rec-${k}`, "aria-label": `${r.title}（${r.unit}）` }), { step });
+      const line = h("p", { class: "rec-say" });
+      const ruler = tapeRuler({ min: r.low, max: r.high, step, mark: REC_MARK[k] ?? step * 10, label: `拨${r.title}`,
+        get: () => s.v, set: (v) => { s.v = v; s.touched = true; drawAll(); } });  // 血压两项共用一块表，拨一个要重画另一个
+      num.addEventListener("input", () => {
+        const v = Number(num.value);
+        if (num.value !== "" && v >= r.low && v <= r.high) { s.v = v; s.touched = true; drawAll(); }
+      });
+      const week = many ? {} : weekBars(r, s, day);
+      const chip = many ? h("button", { type: "button", class: "rec-chip", onclick: () => { pick = k; for (const x of kinds) parts[x].show(); } }) : null;
+      if (chip) { chip.draw = () => { chip.replaceChildren(h("small", {}, r.title), h("b", { class: "num" }, s.touched ? String(s.v) : (r.rows[0] ? String(r.rows[0].value) : "—"))); chip.classList.toggle("on", pick === k); chip.classList.toggle("done", s.touched); }; chips.append(chip); }
+      const heart = RECORD_SCENES[k]?.(() => s.v, st, r) ?? null;  // 心率心跳（§469）、睡眠卧室、体重秤（§470）、血压表、体脂人、围度软尺（§471）
+      const el = h("div", { class: "rec-item" },
+        all.length > 1 && !many ? h("p", { class: "rec-label" }, r.title) : null, heart?.el || null,
+        h("div", { class: "rec-big" }, num, h("span", {}, r.unit)), line, heart?.zone || null, ruler, week.el || null);
+      parts[k] = {
+        draw: () => { if (document.activeElement !== num) num.value = String(s.v); num.style.width = `${String(s.v).length * 0.55 + 0.1}em`; num.classList.toggle("pre", !s.touched); line.textContent = said(s); ruler.draw(s.touched); week.draw?.(); chip?.draw(); heart?.draw(); const w = heart?.words?.(); if (w) line.textContent = w + (s.touched && said(s) ? `，${said(s)}` : ""); },
+        show: () => { el.hidden = many && pick !== k; chip?.draw(); },
+      };
+      parts[k].show();
+      return el;
     });
-    box.replaceChildren(h("div", { class: "record-form" }, ...fields, h("label", {}, "日期", day), save), msg,
+    box.replaceChildren(
+      h("div", { class: "rec-days" }, ...dayBtns), day,
+      many ? chips : null, ...blocks, save, msg,
       h("h3", {}, "最近的记录"), list,
       h("p", { class: "caption" }, "改和删都会保留原来那条，可以追溯。手表、报告导入的数也能改。"));
+    drawAll();
   }).catch((err) => box.replaceChildren(h("p", { class: "error" }, err.message)));
   box.append(...skeleton(120));
   return box;
+}
+// 静息心率的心脏（§469）：按当前心率"扑通、扑通"地跳，背后心电图从右往左走；记录表关了就停
+function heartHero(bpm) {
+  const cv = h("canvas", { "aria-hidden": "true" });
+  const el = h("div", { class: "hbt" }, cv, h("i", { class: "hb-glow" }), h("i", { class: "hb-heart", style: "background-image: url(/iron/heart-v1.webp)", role: "img", "aria-label": "心脏按你拨的心率跳动" }));
+  const zone = h("div", { class: "hb-zone" }, ...["偏慢 <50", "安静时常见 50–90", "偏快 >90"].map((t) => h("span", {}, t)));
+  const draw = () => { const v = bpm(), z = v < 50 ? 0 : v > 90 ? 2 : 1; [...zone.children].forEach((x, i) => x.classList.toggle("on", i === z)); };
+  if (calm()) return { el, zone, draw };
+  const beats = [], cx = cv.getContext("2d"), SPEED = 0.11;  // 心电图每毫秒走多少像素
+  let seen = false;
+  const alive = () => (el.isConnected ? (seen = true) : !seen);  // 还没挂上页面时先等着；挂过又拿掉了就停
+  const beat = () => {
+    if (!alive()) return;
+    const period = 60000 / bpm();
+    el.style.setProperty("--d", `${Math.min(700, period * 0.75)}ms`);
+    el.classList.remove("beat"); void el.offsetWidth; el.classList.add("beat");
+    beats.push(performance.now()); if (beats.length > 40) beats.shift();
+    setTimeout(beat, period);
+  };
+  const wave = (ms) => {  // P、QRS、T 三段，向上为正
+    const g = (c, w, a) => a * Math.exp(-(((ms - c) / w) ** 2));
+    return g(-120, 30, 6) + g(-14, 7, -7) + g(0, 9, 52) + g(16, 8, -16) + g(170, 45, 11);
+  };
+  const frame = (now) => {
+    if (!alive()) return;
+    const dpr = devicePixelRatio || 1, w = cv.clientWidth, ht = cv.clientHeight;
+    if (w && cv.width !== Math.round(w * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(ht * dpr); }
+    cx.setTransform(dpr, 0, 0, dpr, 0, 0); cx.clearRect(0, 0, w, ht);
+    const base = ht * 0.6; cx.beginPath();
+    for (let x = 0; x <= w; x += 2) {
+      const t = now - (w - x) / SPEED; let y = 0;
+      for (const b of beats) { const d = t - b; if (d > -200 && d < 300) y += wave(d); }
+      if (x) cx.lineTo(x, base - y); else cx.moveTo(x, base - y);
+    }
+    const fade = cx.createLinearGradient(0, 0, w, 0);
+    fade.addColorStop(0, "rgba(230, 40, 50, 0)"); fade.addColorStop(0.75, "rgba(230, 40, 50, 0.55)"); fade.addColorStop(1, "rgba(255, 90, 90, 0.95)");
+    cx.strokeStyle = fade; cx.lineWidth = 2; cx.lineJoin = "round"; cx.stroke();
+    requestAnimationFrame(frame);
+  };
+  beat(); requestAnimationFrame(frame);
+  return { el, zone, draw };
+}
+// 睡眠的卧室（§470）：同一个房间夜里、天亮两张，睡得越久窗外越亮；没天亮时头上飘 z
+function sleepScene(hours) {
+  const dawn = h("img", { class: "sl-dawn", src: "/iron/sleep-dawn-v1.webp", alt: "" });
+  const el = h("div", { class: "sl", "aria-hidden": "true" }, h("img", { src: "/iron/sleep-night-v1.webp", alt: "" }), dawn,
+    ...["z", "z", "Z"].map((t) => h("b", { class: "sl-z" }, t)));
+  const draw = () => {
+    const light = Math.min(1, Math.max(0, (hours() - 4.5) / 3.5));  // 4.5 小时还全黑，8 小时太阳出来
+    dawn.style.opacity = String(light); el.classList.toggle("up", light >= 1);
+  };
+  const words = () => { const v = hours(); return v < 5 ? "天还黑着就醒了" : v < 7 ? "天刚蒙蒙亮" : v < 8 ? "快睡到天亮了" : "睡到太阳出来了"; };
+  return { el, draw, words };
+}
+// 体重的指针秤（§470）：一公斤转 13 度，只画看得见的那段刻度；转到位晃一下
+function scaleDial(kg) {
+  const NS = "http://www.w3.org/2000/svg", DEG = 13, CX = 165, CY = 250, R = 210;
+  const svg = document.createElementNS(NS, "svg");
+  svg.setAttribute("viewBox", "0 0 330 250"); svg.setAttribute("class", "sc"); svg.setAttribute("aria-hidden", "true");
+  svg.innerHTML = `<defs><clipPath id="sc-win"><rect x="72" y="30" width="186" height="80" rx="18"/></clipPath>
+    <linearGradient id="sc-deck" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="rgb(42 42 47)"/><stop offset="1" stop-color="rgb(20 20 23)"/></linearGradient>
+    <linearGradient id="sc-edge" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-opacity=".85"/><stop offset=".22" stop-opacity="0"/><stop offset=".78" stop-opacity="0"/><stop offset="1" stop-opacity=".85"/></linearGradient>
+    <pattern id="sc-rib" width="8" height="8" patternUnits="userSpaceOnUse"><rect width="8" height="8" fill="rgb(29 29 33)"/><rect width="8" height="3" fill="rgb(38 38 43)"/></pattern></defs>
+    <rect x="14" y="10" width="302" height="232" rx="44" fill="url(#sc-deck)" stroke="rgb(255 255 255 / 12%)"/>
+    <rect x="72" y="30" width="186" height="80" rx="18" fill="rgb(239 238 233)"/>
+    <g clip-path="url(#sc-win)"><g class="sc-ring"></g></g>
+    <rect x="72" y="30" width="186" height="80" rx="18" fill="url(#sc-edge)"/>
+    <rect x="72" y="30" width="186" height="80" rx="18" fill="none" stroke="rgb(11 11 13)" stroke-width="3"/>
+    <path d="M165 30h-3v68l3 8 3-8V30z" fill="rgb(210 58 46)"/>
+    <rect x="52" y="128" width="96" height="96" rx="26" fill="url(#sc-rib)"/><rect x="182" y="128" width="96" height="96" rx="26" fill="url(#sc-rib)"/>`;
+  const ring = svg.querySelector(".sc-ring");
+  ring.style.transformOrigin = `${CX}px ${CY}px`;
+  const draw = () => {
+    const v0 = kg(); let out = "";
+    for (let t = Math.floor(v0 - 6) * 2; t <= Math.ceil(v0 + 6) * 2; t++) {
+      const v = t / 2, a = ((v * DEG - 90) * Math.PI) / 180, L = t % 2 === 0, r1 = R - (L ? 20 : 11), c = Math.cos(a), sn = Math.sin(a);
+      out += `<line x1="${CX + R * c}" y1="${CY + R * sn}" x2="${CX + r1 * c}" y2="${CY + r1 * sn}" stroke="rgb(26 26 28)" stroke-width="${L ? 2.4 : 1.4}"/>`;
+      if (L) { const x = CX + (R - 34) * c, y = CY + (R - 34) * sn;
+        out += `<text x="${x}" y="${y + 6}" font-weight="700" font-size="${v % 5 ? 17 : 21}" fill="rgb(26 26 28)" text-anchor="middle" transform="rotate(${v * DEG} ${x} ${y})">${v}</text>`; }
+    }
+    ring.innerHTML = out; ring.style.transform = `rotate(${-v0 * DEG}deg)`;
+  };
+  return { el: h("div", { class: "sc-wrap" }, svg), draw };
+}
+// 血压表（§471）：黑针高压、灰针低压，0–300 占 270 度；只挂在高压那一项上，两项都拨过才下结论
+function bpGauge(_, st) {
+  const NS = "http://www.w3.org/2000/svg", ang = (v) => -135 + (v / 300) * 270;
+  const P = (v, r) => { const a = ((ang(v) - 90) * Math.PI) / 180; return [150 + r * Math.cos(a), 150 + r * Math.sin(a)]; };
+  let t = "";
+  for (let v = 0; v <= 300; v += 2) { const L = v % 20 === 0, M = v % 10 === 0, [x1, y1] = P(v, 118), [x2, y2] = P(v, L ? 102 : M ? 108 : 112);
+    t += `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="rgb(42 41 37)" stroke-width="${L ? 2.2 : 1}"/>`;
+    if (L) { const [x, y] = P(v, 88); t += `<text x="${x}" y="${y + 4}" text-anchor="middle" font-size="${v % 40 ? 11 : 13}" font-weight="700" fill="rgb(42 41 37)">${v}</text>`; } }
+  const [a1, b1] = P(140, 120), [a2, b2] = P(300, 120);
+  const svg = document.createElementNS(NS, "svg");
+  svg.setAttribute("viewBox", "0 0 300 292"); svg.setAttribute("class", "bp"); svg.setAttribute("aria-hidden", "true");
+  svg.innerHTML = `<defs><radialGradient id="bp-face" cx="50%" cy="45%" r="60%"><stop offset="0" stop-color="rgb(244 243 238)"/><stop offset="1" stop-color="rgb(217 215 207)"/></radialGradient></defs>
+    <circle cx="150" cy="150" r="138" fill="rgb(17 17 20)" stroke="rgb(255 255 255 / 14%)" stroke-width="2"/><circle cx="150" cy="150" r="122" fill="url(#bp-face)"/>
+    <path d="M${a1} ${b1} A120 120 0 0 1 ${a2} ${b2}" stroke="rgb(210 58 46 / 55%)" stroke-width="5" fill="none"/>${t}
+    <text x="150" y="208" text-anchor="middle" font-size="12" fill="rgb(85 83 76)" font-weight="600">mmHg</text>
+    <g class="bp-nd lo"><path d="M148 150 L150 62 L152 150 Z" fill="rgb(107 105 98)"/></g><g class="bp-nd hi"><path d="M147 150 L150 40 L153 150 Z" fill="rgb(17 17 17)"/></g>
+    <circle cx="150" cy="150" r="9" fill="rgb(17 17 17)"/><circle cx="150" cy="150" r="3" fill="rgb(210 58 46)"/>`;
+  const hi = () => st.systolic, lo = () => st.diastolic;
+  const draw = () => { if (hi()) svg.querySelector(".hi").style.transform = `rotate(${ang(hi().v)}deg)`; if (lo()) svg.querySelector(".lo").style.transform = `rotate(${ang(lo().v)}deg)`; };
+  const words = () => {
+    if (!hi()?.touched && !lo()?.touched) return "";
+    if (!hi()?.touched || !lo()?.touched) return `再拨一下${hi()?.touched ? "低压" : "高压"}`;
+    const H = hi().v, L = lo().v;
+    return H >= 140 || L >= 90 ? "偏高，坐着歇 5 分钟再量一次" : H < 90 || L < 60 ? "偏低，有头晕就歇一会儿" : "在常见范围里";
+  };
+  return { el: h("div", { class: "bp-wrap" }, svg), draw, words };
+}
+// 体脂（§471）：同一个人瘦、胖两张叠着，10% 全瘦、28% 全胖
+function bodyFatFigure(pct) {
+  const soft = h("img", { class: "bf-soft", src: "/iron/body-soft-v1.webp", alt: "" });
+  const el = h("div", { class: "bf", "aria-hidden": "true" }, h("img", { src: "/iron/body-lean-v1.webp", alt: "" }), soft);
+  const zone = h("div", { class: "hb-zone" }, ...["能看到腹肌 <12", "男性常见 12–25", "偏高 >25"].map((t) => h("span", {}, t)));
+  const draw = () => { const v = pct(), z = v < 12 ? 0 : v > 25 ? 2 : 1;
+    soft.style.opacity = String(Math.min(1, Math.max(0, (v - 10) / 18))); [...zone.children].forEach((x, i) => x.classList.toggle("on", i === z)); };
+  return { el, zone, draw };
+}
+// 围度（§471）：画面推到那个部位、软尺绕上去；位置是按 body-lean 这张图量的（原图 1024×1536）
+// shortcut: 软尺是一个椭圆，不贴身体曲线；换人物图要重新量
+const GIRTH = { waist: [560, 513, 122, "肚脐那一圈，自然呼气时量"], hip: [700, 513, 168, "屁股最翘的地方水平绕一圈"], chest: [405, 515, 178, "过乳头水平一圈，手臂放下"],
+  arm: [470, 692, 40, "上臂最粗处，放松不用力"], thigh: [930, 600, 74, "臀下横纹往下一点，最粗处"] };
+function girthTape(cm, _, r) {
+  const [y, cx, rx0, how] = GIRTH[r.kind], base = Number(r.rows[0]?.value) || REC_USUAL[r.kind];
+  const NS = "http://www.w3.org/2000/svg", svg = document.createElementNS(NS, "svg");
+  svg.setAttribute("viewBox", "0 0 1024 1536");
+  const near = r.kind === "arm" || r.kind === "thigh" ? 1.5 : 1.15, k = 600 / 1536;
+  const cam = h("div", { class: "gt-cam", style: `transform: translate(${(512 - cx) * k * near}px, ${130 - y * k * near}px) scale(${near})` },
+    h("img", { src: "/iron/body-lean-v1.webp", alt: "" }), svg);
+  const el = h("div", { class: "gt", "aria-hidden": "true" }, cam, h("p", {}, how));
+  const draw = () => {
+    const rx = rx0 * Math.min(1.25, Math.max(0.8, cm() / base)), ry = Math.max(10, rx * 0.2);
+    const back = `M${cx - rx} ${y} A${rx} ${ry} 0 0 1 ${cx + rx} ${y}`, front = `M${cx - rx} ${y} A${rx} ${ry} 0 0 0 ${cx + rx} ${y}`;
+    svg.innerHTML = `<path d="${back}" fill="none" stroke="rgb(255 214 120 / 35%)" stroke-width="10" stroke-dasharray="3 9"/>
+      <path d="${front}" fill="none" stroke="rgb(242 207 114)" stroke-width="16" stroke-linecap="round"/>
+      <path d="${front}" fill="none" stroke="rgb(58 47 18 / 70%)" stroke-width="16" stroke-dasharray="1.5 12"/>`;
+  };
+  return { el, draw };
+}
+const RECORD_SCENES = { resting_hr: heartHero, sleep: sleepScene, weight: scaleDial, systolic: bpGauge, body_fat: bodyFatFigure,
+  waist: girthTape, hip: girthTape, chest: girthTape, arm: girthTape, thigh: girthTape };
+// 最近 7 天的柱子：选的那天跟着拨的数变（§467）
+function weekBars(r, s, day) {
+  const el = h("div", { class: "rec-week", "aria-hidden": "true" });
+  const draw = () => {
+    const end = new Date(`${day.value}T12:00:00`);
+    const days = [...Array(7)].map((_, i) => isoDay(new Date(end.getTime() - (6 - i) * 864e5)));
+    const by = Object.fromEntries(r.rows.map((x) => [x.day, x.value]));
+    const vals = days.map((d, i) => (i === 6 && s.touched ? s.v : by[d] ?? null));
+    const got = vals.filter((v) => v != null);
+    el.hidden = !got.length;
+    if (!got.length) return;
+    const lo = Math.min(...got), hi = Math.max(...got), span = hi - lo || 1;
+    el.replaceChildren(...vals.map((v, i) => h("div", { class: i === 6 ? "now" : "" },
+      h("i", { class: v == null ? "gap" : "", style: v == null ? "" : `height:${14 + ((v - lo) / span) * 46}px` }),
+      h("span", {}, i === 6 ? (day.value === isoDay(new Date()) ? "今天" : "这天") : "一二三四五六日"[(new Date(`${days[i]}T12:00:00`).getDay() + 6) % 7]))));
+  };
+  return { el, draw };
 }
 function readingRow(r, row, refresh, msg) {
   const el = h("div", { class: "row-item reading" });
@@ -6258,7 +6543,6 @@ function legalPage(view, kind) {
   view.append(h("div", { class: "legal" },
     h("a", { class: "link", href: back }, "‹ 返回"),
     h("h1", {}, title),
-    h("p", { class: "legal-draft", role: "note" }, `草稿（${LEGAL_DATE}），正式对外前请负责人审核。`),
     ...parts.flatMap(([hd, text]) => [h("h2", {}, hd), h("p", {}, text)]),
     h("p", { class: "caption" }, `更新日期：${LEGAL_DATE}`)));
 }
@@ -6380,7 +6664,13 @@ async function memorySheet() {
   const groups = Object.entries(r.categories).map(([k, name]) => [name, live.filter((x) => x.category === k)]).filter(([, xs]) => xs.length);
   box.replaceChildren(...groups.map(([name, xs]) => h("div", { class: "mem-group" }, h("span", { class: "label" }, name),
     xs.map((x) => {
-      const row = h("div", { class: "mem-row" }, h("p", {}, x.content));
+      const row = h("div", { class: "mem-row" }, h("p", {}, x.content, x.doubt ? h("span", { class: "caption mem-doubt" }, `可能过时了：你后来说「${x.doubt.said}」`) : null));
+      const settle = (word, done) => async () => {
+        try { await api(`/iron/api/memory/${encodeURIComponent(x.id)}/${word}`, { method: "POST" }); row.replaceWith(h("p", { class: "caption" }, done)); }
+        catch (err) { flash(err.message); }
+      };
+      if (x.doubt) row.append(h("button", { class: "link", type: "button", onclick: settle("still", "好，照旧记着。") }, "还是这样"));
+      if (x.category === "injury") row.append(twoStep("已经好了", "确定好了", settle("healed", "好，以后不再按这处伤来限制。"), "link"));
       row.append(twoStep("删掉", "确定删掉", async () => {
         try { await api(`/iron/api/memory/${encodeURIComponent(x.id)}`, { method: "DELETE" }); row.replaceWith(h("p", { class: "caption" }, "删掉了。")); }
         catch (err) { flash(err.message); }
@@ -6399,7 +6689,7 @@ function meHead(data, stats = []) {
   return h("div", { class: "card me-head" },
     h("div", { class: "profile-head" },
       h("span", { class: "avatar" }, (email[0] || "我").toUpperCase()),
-      h("div", { class: "row-main" }, h("span", { class: "row-title" }, email || "已登录"), h("span", { class: "tag green" }, mech(16), "IronM 陪你练")),
+      h("div", { class: "row-main" }, h("span", { class: "row-title me-mail", title: email }, email || "已登录"), h("span", { class: "tag green" }, mech(16), "IronM 陪你练")),
       edit),
     stats.length ? h("div", { class: "me-stats" }, stats.map(([k, v, u]) => h("div", {}, h("span", {}, k), h("b", {}, v, h("small", {}, u))))) : null,
     box);
@@ -6853,18 +7143,14 @@ function msgView(msg) {
     (msg.files || []).length ? h("div", { class: "msg-files" }, msg.files.map((n) => h("span", {}, icon("file", "xs"), n))) : null, at);
   const running = !msg.done;
   // 只有一个搭子（§121）：过程里只说搭子在做什么，不再按专业角色计数
-  let head;
-  if (running) head = msg.text ? "正在整理回答…" : msg.steps.length ? "IronM 正在查资料和数据…" : "正在理解你的问题…";
-  else head = msg.steps.length ? "IronM 是怎么答的" : "";
-  const showList = msg.open || (running && !msg.text);
-  const prog = msg.steps.length || running ? h("div", { class: "prog" },
+  const head = msg.text ? "正在整理回答…" : msg.steps.length ? "IronM 正在查资料和数据…" : "正在理解你的问题…";
+  const showList = msg.open || !msg.text;
+  const prog = running ? h("div", { class: "prog" },  // 答完就收掉（§504）
     h("button", { class: "prog-head", type: "button", "aria-expanded": String(showList), onclick: () => { msg.open = !showList; refresh(msg); } },
-      running ? h("span", { class: "spin" }) : h("span", { class: "ok-dot" }, icon("check")), head,
-      !running && msg.steps.length ? h("span", { style: "color:var(--accent)" }, showList ? " · 收起" : " · 查看过程") : null),
+      h("span", { class: "spin" }), head),
     showList && msg.steps.length ? h("ol", { class: "prog-list" }, msg.steps.map((x) => h("li", {},
       h("span", { class: "who" }, x.done ? h("span", { class: "ok-dot" }, icon("check")) : h("span", { class: "spin" }), x.id === "agent" ? "IronM" : x.name),
-      x.task ? h("span", { class: "what" }, x.task) : null,
-      x.done && x.result && !running ? h("div", { class: "res" }, x.result) : null))) : null) : null;
+      x.task ? h("span", { class: "what" }, x.task) : null))) : null) : null;
   return h("div", { class: "msg-row" }, mech(34), h("div", { class: "msg-coach" },
     prog,
     msg.text ? h("div", { class: "answer" }, paragraphs(msg.text)) : running ? h("div", { class: "typing", "aria-label": "正在回答" }, h("i"), h("i"), h("i")) : null,
@@ -7937,11 +8223,14 @@ async function livePage(view) {
     const pop = justDone && justDone.i === i && justDone.j === j;
     const pr = s.done && liveBest(it) && better(s, liveBest(it));
     const here = curPos();
+    if (here && here.i === i && here.j === j && !it.cardio && !it.timed) {  // 正在做的这组上面有大加减号，这里只显示，免得两处都能改（12-22）
+      inputs.splice(0, inputs.length, h("span", { class: "set-ro num" }, s.weight_kg ?? "—"), h("span", { class: "unit" }, "×"), h("span", { class: "set-ro num" }, s.reps ?? "—"));
+    }
     return h("div", { class: `set-row${s.done ? " done" : ""}${pop ? " pop" : ""}${here && here.i === i && here.j === j ? " cur" : ""}` },
       h("span", { class: "set-n" }, String(j + 1)), ...inputs, it.timed ? null : tbtn,
       pr ? h("span", { class: "pr-tag" }, "新纪录") : null,
       h("button", { class: "live-done", type: "button", "aria-pressed": String(s.done), "aria-label": s.done ? "取消完成" : "完成这一组", onclick: () => markDone(i, j) }, icon("check", "sm")),
-      !s.done && it.sets.length > 1 ? h("button", { class: "live-x", type: "button", "aria-label": "删掉这一组", onclick: () => dropSet(i, j) }, icon("x", "xs")) : h("span", { class: "live-x" }));
+      !s.done && it.sets.length > 1 ? h("button", { class: "live-x", type: "button", "aria-label": "删掉这一组", onclick: twoTap(() => dropSet(i, j)) }, icon("x", "xs"), h("span", { class: "arm-t" }, "删除")) : h("span", { class: "live-x" }));
   };
   // 中间的大数字点一下就能自己填（§178）：回车或点别处存，填得不对就还原
   const bigNum = (label, value, hot, range, onSet) => {
@@ -8054,7 +8343,7 @@ async function livePage(view) {
       it.tip ? h("p", { class: "lf-tip" }, it.tip) : null,  // 没记过重量：怎么试出来（§229）
       pose.available && CAM_MOVES.has(it.exercise)  // 平板支撑这种计时的也能看（§219）
         ? h("button", { class: "btn ghost block fc-open", type: "button", onclick: () => openCam(i) }, icon("camera", "sm"), "摄像头看动作",
-          h("small", {}, `首次加载约 ${Math.round(pose.mb)} MB`))
+          null)
         : null,
       warn && warn.i === i ? h("div", { class: "lf-warn", role: "status" }, h("span", {}, warn.text),
         warn.back != null ? h("button", { class: "btn small warn-ok", type: "button", onclick: () => { okKg[i] = warn.w; warn = null; draw(); } }, "确定") : null,
@@ -8067,7 +8356,7 @@ async function livePage(view) {
         it.target ? h("span", { class: "row-sub" }, it.target) : null),
       h("button", { class: "icon-btn", type: "button", "aria-label": "上移", onclick: () => move(i, -1), disabled: i === 0 }, icon("arrowUp", "xs")),
       h("button", { class: "icon-btn", type: "button", "aria-label": "下移", onclick: () => move(i, 1), disabled: i === L.items.length - 1 }, icon("arrowDown", "xs")),
-      h("button", { class: "icon-btn", type: "button", "aria-label": "删掉这个动作", onclick: () => dropItem(i) }, icon("x", "xs"))),
+      h("button", { class: "icon-btn live-drop", type: "button", "aria-label": "删掉这个动作", onclick: twoTap(() => dropItem(i)) }, icon("x", "xs"), h("span", { class: "arm-t" }, "删除"))),
     focus(it, i),
     warn && warn.i === i && curPos()?.i !== i ? h("p", { class: "lf-warn", role: "status" }, warn.text) : null,
     it.timed ? h("p", { class: "caption" }, it.cardio ? "有氧：填做了多少分钟，或点开始计时" : "计时动作：填秒数，或点计时") : null,
@@ -8167,7 +8456,8 @@ async function livePage(view) {
       h("div", {}, h("h3", {}, "这次感受（1 很轻松 … 10 到极限，可不选）"), chips),
       st.el,
       msg,
-      h("button", { class: "btn block", type: "button", disabled: !doneSets.length, onclick: async () => {
+      !doneSets.length ? h("button", { class: "btn block", type: "button", onclick: () => { sure.hidden = false; sure.scrollIntoView?.({ block: "nearest" }); } }, "放弃本次")  // 一组没做：没东西可存，放弃就是主按钮（12-22）
+      : h("button", { class: "btn block", type: "button", onclick: async () => {
         await save(true);
         try {
           const r = await api("/iron/api/live/finish", { method: "POST", body: JSON.stringify({ rpe, ...st.read() }) });
@@ -8200,8 +8490,8 @@ async function livePage(view) {
           buzz(won || prs.length ? [40, 60, 40] : 25);
           if (won || prs.length) confetti();
         } catch (err) { msg.textContent = err.message; }
-      } }, doneSets.length ? "保存这次训练" : "还没有完成的组"),
-      h("button", { class: "link danger-link", type: "button", onclick: () => { sure.hidden = false; } }, "放弃本次"), sure);
+      } }, "保存这次训练"),
+      doneSets.length ? h("button", { class: "link danger-link", type: "button", onclick: () => { sure.hidden = false; } }, "放弃本次") : null, sure);
     openSheet("结束训练", body);
   };
 
@@ -8441,6 +8731,30 @@ function keepStills(id, stills) {
 }
 const PZ_BAND = { ok: "常见范围", near: "接近边界", watch: "值得留意", far: "明显偏离" };
 const PZ_TONE = { far: "attention", watch: "attention", near: "", ok: "good" };
+// 喝水（§448）：一行入口（今天页、记录页）；整页在 water.js 里，和体态分析一样按需加载
+function waterRow(w, named = true) {
+  if (!w) return null;
+  const pct = Math.min(100, Math.round((w.total / Math.max(1, w.goal)) * 100));
+  return h("a", { class: "card wt-row", href: "#water" }, icon("droplet", "sm"),
+    h("span", { class: "mm" }, named ? h("b", {}, "喝水") : null, h("span", { class: "num" }, w.total >= w.goal ? `今天 ${w.total} 毫升 · 够了` : `今天 ${w.total} / ${w.goal} 毫升`)),
+    h("span", { class: "wt-bar", "aria-hidden": "true" }, h("i", { style: `width:${pct}%` })), icon("chevron", "xs"));
+}
+function waterSheet(title, text, goal) {
+  if (!goal) { openSheet(title, h("p", { class: "muted" }, text)); return; }
+  const input = scrub(h("input", { type: "number", inputmode: "numeric", min: "500", max: "6000", step: "50", value: String(goal.value), "aria-label": "每天目标（毫升）" }));
+  const msg = h("p", { class: "muted", role: "status" }, `按膳食指南默认 ${goal.fallback} 毫升`);
+  const go = async (ml) => {
+    try { await goal.save(ml); closeSheet(); } catch (err) { msg.textContent = err.message; }
+  };
+  openSheet(title, h("label", { class: "wt-goal-in" }, input, h("span", {}, "毫升")), msg,
+    h("button", { class: "btn block", type: "button", onclick: () => { const v = Number(input.value); if (v >= 500 && v <= 6000) go(v); else msg.textContent = "要在 500 到 6000 毫升之间"; } }, "保存"),
+    h("button", { class: "btn ghost block", type: "button", onclick: () => go(null) }, "用默认的"));
+}
+async function waterRoute(view) {
+  const m = await import("/iron/water.js");
+  await m.waterPage(view, { api, sheet: waterSheet, back: () => { if (history.length > 1) history.back(); else location.hash = "#record"; } });
+}
+
 const pzModule = () => import("/iron/posture.js");
 
 function postureCard(data) {
@@ -8467,7 +8781,7 @@ async function posturePage(view, sub, id) {
   view.append(section("最近一次", more("看结果", `#posture/r/${l.id}`),
     h("a", { class: "card pz-card", href: `#posture/r/${l.id}` },
       h("div", { class: "pz-card-main" }, h("b", {}, md(l.taken_at)), h("span", { class: "muted" }, l.total == null ? "评上的项不到一半，没出总分" : `按 ${l.n} 项算`)),
-      h("span", { class: "pz-total" }, h("b", {}, l.total ?? "—"))),
+      l.total == null ? null : h("span", { class: "pz-total" }, h("b", {}, l.total))),
     h("a", { class: "btn block", href: "#posture/shoot" }, "再拍一次")));
   const row = (x) => h("div", { class: "row-item" },
     h("a", { class: "row-main pz-link", href: `#posture/r/${x.id}` }, h("span", { class: "row-title" }, `${md(x.taken_at)} ${new Date(x.taken_at).toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" })}`), h("span", { class: "row-sub" }, x.total == null ? "没出总分" : `${x.total} 分 · 按 ${x.n} 项算`)),
@@ -8475,7 +8789,9 @@ async function posturePage(view, sub, id) {
       try { await api(`/iron/api/posture/${encodeURIComponent(x.id)}`, { method: "DELETE" }); flash("删掉了"); render(); }
       catch (err) { b.textContent = err.message; }
     }, "btn quiet small"));
-  view.append(section("历次", null, h("div", { class: "card" }, h("div", { class: "rows" }, data.history.map(row)))));
+  const scored = data.history.filter((x) => x.total != null), blank = data.history.filter((x) => x.total == null);
+  view.append(section("历次", null, h("div", { class: "card" }, h("div", { class: "rows" }, scored.map(row)),
+    blank.length ? h("details", { class: "pz-blank" }, h("summary", {}, `另有 ${blank.length} 次没出总分`), h("div", { class: "rows" }, blank.map(row))) : null)));
 }
 
 // 传照片（默认）：选完直接出分；现场拍、传视频在下面一行
@@ -8739,9 +9055,10 @@ const PAGES = {
   rank: { title: "排行榜", tab: "atlas", render: rankPage, skeleton: [44, 60, 420] },
   record: { title: "记录", render: record, skeleton: [44, 260, 200] },
   messages: { title: "消息", tab: "home", render: messagesPage, skeleton: [44, 80, 80, 80] },  // §235
-  me: { title: "我", tab: "home", render: me, skeleton: [120, 200, 320] },
+  me: { title: "我", tab: "none", render: me, skeleton: [120, 200, 320] },
   body: { title: "身体数据", tab: "record", render: body, skeleton: [120, 320, 320] },
   posture: { title: "体态分析", tab: "record", render: posturePage, skeleton: [120, 320] },  // §421
+  water: { title: "喝水", full: true, render: waterRoute },  // §448
   chat: { title: "IronM", full: true, tabs: true, render: chatPage },  // 底栏一直在（§175）
   live: { title: "训练中", full: true, render: livePage },
   welcome: { title: "完善资料", full: true, render: welcomePage },  // 新注册的先到这里（§174）

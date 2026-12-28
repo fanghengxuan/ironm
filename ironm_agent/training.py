@@ -1149,7 +1149,9 @@ def week_of(
             matched.add(pick[0].day)
     sessions = tuple((s, s.day in matched) for s in counted)
     due = sum(1 for s in counted if s.day <= today.isoweekday())
-    return Week(len(counted), due, len(done_days), sessions)
+    # 还没有计划的那几天练了的也算进计划次数，不然会写成"练了 2 / 1 次"（§513）
+    extra = sum(1 for d in done_days if plan_on(d) is None)
+    return Week(len(counted) + extra, due + extra, len(done_days), sessions)
 
 
 def case_lines(

@@ -221,6 +221,16 @@ def coach_messages(history: Sequence[Any], undoable: Sequence[str] = ()) -> list
             row["at"] = c.at.isoformat()
             row["title"] = f"定了 {len(row['lines'])} 个动作的下次目标"
             continue
+        prev = open_by_key.get(c.key)
+        if (c.kind == "kcal" and c.change == "changed" and prev is not None and prev["change"] == "changed"
+                and prev["day"] == c.day.isoformat() and prev["title"] == c.before):  # fmt: skip
+            # 同一天热量目标来回变（A→B→A）：合成一条；变回原样就整条不发，不推两条互相抵消的（12-22）
+            if prev["before"] == c.after:
+                rows.remove(prev)
+                open_by_key.pop(c.key)
+            else:
+                prev.update(title=c.after, at=c.at.isoformat(), id=c.id, why=c.why)
+            continue
         row = _row(c)
         rows.append(row)
         open_by_key[c.key] = row

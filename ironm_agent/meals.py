@@ -84,6 +84,7 @@ class FoodLine(BaseModel):
     unit: str = Field(default="", max_length=6)
     unit_g: float = Field(default=0, ge=0, le=3000)
     how: Literal["", "按份", "称重"] = ""
+    box: list[int] | None = None  # 在照片里的位置 [左, 上, 右, 下]，按宽高的千分比（§466）；认的时候给，以前的记录没有
 
 
 def food_line(
@@ -188,11 +189,12 @@ _ESTIMATE = """你是健身管家 IronM，根据用户拍的照片和描述，�
 4. 每行再写 grams（你看到的这一样大约多少克）和 per100（每 100 克营养，炒菜连油算），库里没有这道菜时用。
 5. 炒菜、外卖菜写油量：少油、正常、多油；看不出就写正常。不用你算热量，系统按食物库算。
 6. 拿不准的地方写进 note；照片里不是食物或看不清时，confidence 写"低"并在 note 里说明。
+7. 有照片时每行写 box：这一样在照片里的位置 [左, 上, 右, 下]，按照片宽、高的千分比（0–1000）；描述里说的、照片里看不到的不写。
 
 库里的叫法（按什么记）：
 〔库〕
 
-只输出 JSON：{"name": "这一餐的简短名字", "foods": [{"name": "扬州炒饭", "portion": "一份", "grams": 350, "oil": "正常", "per100": {"kcal": 185, "protein_g": 6, "carbs_g": 26, "fat_g": 6.5}}, {"name": "茶叶蛋", "count": 2, "grams": 100, "per100": {"kcal": 150, "protein_g": 12.5, "carbs_g": 2, "fat_g": 10}}], "confidence": "低/中/高", "note": "拿不准的地方"}"""
+只输出 JSON：{"name": "这一餐的简短名字", "foods": [{"name": "扬州炒饭", "portion": "一份", "grams": 350, "oil": "正常", "box": [80, 120, 620, 900], "per100": {"kcal": 185, "protein_g": 6, "carbs_g": 26, "fat_g": 6.5}}, {"name": "茶叶蛋", "count": 2, "grams": 100, "per100": {"kcal": 150, "protein_g": 12.5, "carbs_g": 2, "fat_g": 10}}], "confidence": "低/中/高", "note": "拿不准的地方"}"""
 _RAW = re.compile(r"[（(][^）)]*生")  # 生的原料不给：照片里是做好的
 COUNTED = frozenset({"个", "块", "根", "片", "只", "串", "条", "张", "颗", "瓣", "段", "杯", "盒", "罐", "瓶", "包", "小包", "勺", "把",
                      "袋", "粒", "枚", "支", "听"})  # 论个记；页面 app.js 里有同一份
@@ -268,6 +270,15 @@ def _servings(x: Mapping[str, Any], unit: str) -> float | None:
     return round(count * 2) / 2 if 0 < count <= 3 else None
 
 
+def _box(v: Any) -> list[int] | None:
+    """模型给的位置 → [左, 上, 右, 下] 千分比；不像样的不要（§466）。"""
+    try:
+        b = [round(float(x)) for x in v] if isinstance(v, list) and len(v) == 4 else None
+    except (TypeError, ValueError):
+        return None
+    return b if b and all(0 <= x <= 1000 for x in b) and b[0] < b[2] and b[1] < b[3] else None
+
+
 def _lines(raw: Any) -> list[FoodLine]:
     """模型给的逐样食物 → 按库算好的：库里有的按份算克数，没有的按它估的克数和每 100 克；不合理的跳过。"""
     from ironm_agent.foods import _BRACKET, find
@@ -287,12 +298,13 @@ def _lines(raw: Any) -> list[FoodLine]:
                 n = _servings(x, food.unit)
                 grams = min(3000.0, n * food.unit_g) if n else grams
                 if 0 < grams <= 3000:
-                    out.append(food_line(name, grams, oil, food_id=food.id, how="按份" if n else ""))
+                    out.append(food_line(name, grams, oil, food_id=food.id, how="按份" if n else "").model_copy(update={"box": _box(x.get("box"))}))
                 continue
             counted = _num(x.get("count")) > 0
             n = _servings(x, "个" if counted else "份")
             if est is not None and 0 < grams <= 3000:
-                out.append(est_line(name, grams, est, "按份" if n else "", "个" if counted else "份", min(3000.0, grams / n if n else grams)))
+                line = est_line(name, grams, est, "按份" if n else "", "个" if counted else "份", min(3000.0, grams / n if n else grams))
+                out.append(line.model_copy(update={"box": _box(x.get("box"))}))
         except (KeyError, ValueError, ValidationError):
             continue
     return out[:12]
