@@ -16,11 +16,12 @@ from ironm_agent.body import joint_code
 from ironm_agent.exercises import Equipment
 from ironm_agent.facts import equipment as equipment_in
 from ironm_agent.facts import gear_kg
+from ironm_agent.gear import tiers_of
 from ironm_agent.gear_words import kg_line, weights_in
 from ironm_agent.kb import Entry
 from ironm_agent.protools.movement import JOINT_NAMES, equipment_of, substitutes
 from ironm_agent.protools.nutrition import ITEMS, Item, nutrition
-from ironm_agent.protools.pain import SIGNS, pain_check
+from ironm_agent.protools.pain import SIGNS, SPINE, pain_check
 from ironm_agent.protools.patterns import WINDOWS, training_patterns
 from ironm_agent.protools.plan_check import check_plan
 from ironm_agent.protools.result import Finding, Result
@@ -45,6 +46,7 @@ class ToolContext:
     kcal_target: float | None = None  # 每日热量目标（与数据页同一份计算）
     readings: Any = None  # metrics.Readings；趋势分析用
     injured: tuple[str, ...] = ()  # 有伤病的部位（关节编码 joint.knee、joint.lumbar……）
+    sore: tuple[str, ...] = ()  # 其中这几天正疼的（§544）：换动作时压它的那几类整类不给
     equipment: frozenset[Equipment] | None = None  # None 表示不知道
     plan: Loader[StoredPlan | None] | None = None
     workouts: Callable[[date], Awaitable[list[WorkoutLog]]] | None = None
@@ -55,6 +57,7 @@ class ToolContext:
     )
     special: frozenset[str] = frozenset()  # 特殊人群（§95）：计划检查按硬规则查
     gear_kg: Mapping[str, float] = field(default_factory=dict)  # 家里的哑铃、壶铃、杠铃最重几公斤（§327）
+    tiers: Mapping[str, Sequence[float]] = field(default_factory=dict)  # 家里有哪几档哑铃、壶铃（§521）
     _cache: dict[str, Any] = field(default_factory=dict)
 
     @classmethod
@@ -67,6 +70,7 @@ class ToolContext:
         readings: Any,
         kcal_target: float | None = None,
         injured: Iterable[str],
+        sore: Iterable[str] = (),
         equipment_said: Iterable[str] = (),
         equipment_items: Sequence[Any] | None = None,  # 器械与场地的记忆条目（读字段，§150）
         plan: Loader[StoredPlan | None] | None = None,
@@ -83,6 +87,7 @@ class ToolContext:
             kcal_target,
             readings,
             tuple(injured),
+            tuple(sore),
             equipment_in(equipment_items)
             if equipment_items is not None
             else equipment_of(equipment_said),
@@ -93,6 +98,7 @@ class ToolContext:
             tuple(found) if found is not None else None,
             frozenset(special),
             gear_kg(equipment_items) if equipment_items is not None else weights_in("".join(equipment_said)),
+            tiers_of(equipment_items).kg if equipment_items is not None else {},
         )
 
     async def stored_plan(self) -> StoredPlan | None:
@@ -212,7 +218,7 @@ async def _templates(ctx: ToolContext, args: Mapping[str, Any]) -> Result:
 
 def _with_kg(ctx: ToolContext, result: Result) -> Result:
     """器材有重量的，把事实交给作答模型（§327）：够不够做由模型判断，代码不按重量拦。"""
-    line = kg_line(ctx.gear_kg)
+    line = kg_line(ctx.gear_kg, ctx.tiers)
     if not line:
         return result
     note = f"他家里的{line}：哪个动作要的重量他够不着，就换成他做得动的（弹力带、自重或别的），或说清怎么用这个重量练。"
@@ -355,11 +361,13 @@ async def _substitutes(ctx: ToolContext, args: Mapping[str, Any]) -> Result:
     extra = [
         c for x in args.get("avoid_parts") or [] if isinstance(x, str) and (c := joint_code(x))
     ]
+    now = [c for x in args.get("sore_parts") or [] if isinstance(x, str) and (c := joint_code(x))]
     direction = str(args.get("direction") or "any")
     return _with_kg(ctx, substitutes(
         name,
         equipment=ctx.equipment,
         injured=tuple(dict.fromkeys([*ctx.injured, *extra])),
+        sore=tuple(dict.fromkeys([*ctx.sore, *now])),
         direction=direction if direction in ("easier", "similar", "harder", "any") else "any",  # type: ignore[arg-type]
     ))
 
@@ -535,7 +543,8 @@ TOOLS: dict[str, ProTool] = {
             "find_substitutes",
             frozenset({"trainer", "recovery", "general"}),
             "在动作库里找替代动作：按同一动作模式、他有的器械、有伤病的部位，找更容易、相近或更难的动作，并写明为什么。"
-            "他的伤病和器械系统已经知道；这句话里新说到的疼痛部位放进 avoid_parts。",
+            "他的伤病和器械系统已经知道；这句话里新说到的：正疼的放 sore_parts（这个部位先停，整类不给），"
+            "旧伤、只在做某个动作时轻微疼的放 avoid_parts。",
             _obj(
                 {
                     "exercise": {"type": "string", "description": "要替代的动作名"},
@@ -546,6 +555,11 @@ TOOLS: dict[str, ProTool] = {
                             "type": "string",
                             "enum": list(JOINT_NAMES),
                         },
+                    },
+                    "sore_parts": {
+                        "type": "array",
+                        "items": {"type": "string", "enum": list(JOINT_NAMES)},
+                        "description": "正疼的部位：这两天正疼、走路下楼都疼、刚扭伤",
                     },
                 },
                 ("exercise",),
@@ -639,11 +653,13 @@ TOOLS: dict[str, ProTool] = {
         ProTool(
             "pain_check",
             frozenset({"recovery", "general"}),
-            "疼痛判断：按疼痛分数（0–10）和就医信号，给出可以继续、减量改动作，还是停下就医。他没说分数时不要填 score。",
+            "疼痛判断：按疼痛分数（0–10）和就医信号，给出可以继续、减量改动作，还是停下就医。他没说分数时不要填 score。"
+            "腰背疼有单独的急症信号，part 要写明是腰还是背。",
             _obj(
                 {
                     "score": {"type": "integer", "description": "疼痛分数 0–10（他说过才填）"},
-                    "signs": {"type": "array", "items": {"type": "string", "enum": list(SIGNS)}},
+                    "signs": {"type": "array", "items": {"type": "string", "enum": list(SIGNS)},
+                              "description": "他说到的就医信号；腰背疼：" + "、".join(f"{k} {SIGNS[k]}" for k in SPINE)},
                     "part": {"type": "string", "description": "哪里疼"},
                 }
             ),

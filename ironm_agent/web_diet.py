@@ -33,7 +33,16 @@ from ironm_agent.recipes import (
     set_of,
 )
 from ironm_agent.web import _verify
-from ironm_agent.web_more import KITCHEN, MEALS, _day, _kind, _save_meal, recipe_store  # noqa: F401
+from ironm_agent.web_more import (  # noqa: F401
+    KITCHEN,
+    MEALS,
+    _day,
+    _kind,
+    _save_meal,
+    back_day,
+    meal_at,
+    recipe_store,
+)
 
 _log = logging.getLogger("ironm_agent.diet")
 router: APIRouter = APIRouter()
@@ -89,6 +98,7 @@ class FromFoodsIn(BaseModel):
     kind: str = "午餐"
     name: str = Field(default="", max_length=40)
     foods: list[LineIn] = Field(min_length=1, max_length=12)
+    day: str = ""  # 补记哪天（§527），不写是今天
 
 
 def _from_lib(x: LineIn, mine: dict[str, Any] | None = None) -> FoodLine:
@@ -116,16 +126,21 @@ async def _mine_by_id(kitchen: Any, user_id: str, lines: list[LineIn]) -> dict[s
     return {f.id: f for f in await _my_foods(kitchen, user_id)}
 
 
+async def picked_lines(kitchen: Any, user_id: str, foods: list[LineIn]) -> list[FoodLine]:
+    """从食物库、我的食物里选的几样（页面选着记、推荐改过再记共用）。"""
+    mine = await _mine_by_id(kitchen, user_id, foods)
+    return [_from_lib(x, mine) for x in foods]
+
+
 @router.post("/iron/api/meals/foods")
 async def add_from_foods(
     body: FromFoodsIn, user_id: str = Depends(_verify()), store: MealStore = MEALS, kitchen: Any = KITCHEN
 ) -> dict[str, Any]:
     """不拍不写，直接从食物库选着记一餐（§118 需求 3）；我的食物也能选（§198）。"""
-    mine = await _mine_by_id(kitchen, user_id, body.foods)
-    lines = [_from_lib(x, mine) for x in body.foods]
+    lines = await picked_lines(kitchen, user_id, body.foods)
     name = body.name.strip() or "、".join(re.sub(r"[（(].*?[)）]", "", x.name) for x in lines)[:40]
     meal = meal_from(_kind(body.kind), name, lines, estimated=False, note="按食物库算", via="页面")
-    return await _save_meal(store, user_id, meal)
+    return await _save_meal(store, user_id, meal, day=body.day)
 
 
 class EditIn(BaseModel):
@@ -151,6 +166,8 @@ async def edit_meal(
 
     def how(x: LineIn) -> str:  # 怎么记的（§360）：克数没改照旧，改了算称过的
         prev = had.get(x.name)
+        if prev is not None and prev.how == "自填":  # 没有克数可称（§555）
+            return "自填"
         return "" if prev is None or not prev.how else prev.how if abs(prev.grams - x.grams) < 0.5 else "称重"
 
     lines = []
@@ -163,6 +180,7 @@ async def edit_meal(
             lines.append(food_line(x.name, x.grams, x.oil, food_id=had[x.name].food_id, how=how(x)))
         else:
             raise HTTPException(422, f"食物库里没有「{x.name}」")
+    lines = [x.model_copy(update={"box": had[x.name].box}) if x.name in had else x for x in lines]  # 照片里的位置留着（§533）
     old = found.meal  # 怎么记的（照片估的）、几点吃的照旧（12-02 审查）
     meal = meal_from(old.kind, old.name, lines, estimated=old.estimated, confidence=old.confidence,
                      said=old.said, note="改过份量", via=old.via, at=old.at)  # fmt: skip
@@ -203,6 +221,8 @@ class UsualIn(BaseModel):
 
     id: str = Field(max_length=40)
     kind: str = "午餐"
+    day: str = ""  # 补记哪天（§527），不写是今天
+    at: str = ""  # 几点吃的（§533），不写按现在
 
 
 @router.post("/iron/api/meals/usual")
@@ -210,15 +230,18 @@ async def add_usual(
     body: UsualIn, user_id: str = Depends(_verify()), store: MealStore = MEALS
 ) -> dict[str, Any]:
     """常吃的一键记（§118 需求 4）：照上次的食物和份量记成这一餐，不调用模型。"""
-    found = next(
-        (r for r, _ in await usual_meals(store, user_id, date.today()) if r.id == body.id), None
-    )
+    today = date.today()
+    row = next((r for r in await store.since(user_id, today - timedelta(days=USUAL_DAYS - 1)) if r.id == body.id), None)
+    # 按名字找：同一样连点两次时，页面上还是记之前的编号（§533）
+    found = next((r for r, _ in await usual_meals(store, user_id, today) if row and r.meal.name == row.meal.name), None)
     if found is None:
         raise HTTPException(404, "没有这条常吃的")
+    on = back_day(body.day)
+    at = meal_at(body.at, on) or (found.meal.at if on < date.today() else "")  # 今天的不照抄上次的钟点；补记前几天的沿用
     meal = found.meal.model_copy(
-        update={"kind": _kind(body.kind), "said": "", "note": "照上次记的"}
+        update={"kind": _kind(body.kind), "said": "", "note": "照上次记的", "at": at}
     )
-    return await _save_meal(store, user_id, meal)
+    return await _save_meal(store, user_id, meal, day=body.day)
 
 
 # ---- 食谱（§118 需求 5）--------------------------------------------------------------------------
@@ -302,6 +325,7 @@ class LogRecipeIn(BaseModel):
 
     kind: str = "午餐"
     servings: float = Field(default=1, ge=0.5, le=3)
+    day: str = ""  # 补记哪天（§527），不写是今天
 
 
 @router.post("/iron/api/recipes/{rid}/log")
@@ -316,7 +340,7 @@ async def log_recipe(
     r = await find_recipe(store, user_id, rid)
     if r is None:
         raise HTTPException(404, "没有这个食谱")
-    return await _save_meal(meals, user_id, r.meal(_kind(body.kind), body.servings))
+    return await _save_meal(meals, user_id, r.meal(_kind(body.kind), body.servings), day=body.day)
 
 
 # ---- 饮食计划（§118 需求 6）-----------------------------------------------------------------------
@@ -353,7 +377,10 @@ def _slot_json(ref: SlotRef | None, meal: Meal | None) -> dict[str, Any] | None:
 
 
 async def _plan(store: DietStore, user_id: str) -> dict[str, dict[str, SlotRef | None]]:
-    raw = await store.get(user_id, "plan", "plan") or {}
+    return refs_of(await store.get(user_id, "plan", "plan") or {})
+
+
+def refs_of(raw: dict[str, Any]) -> dict[str, dict[str, SlotRef | None]]:
     out: dict[str, dict[str, SlotRef | None]] = {}
     for s in ("weekday", "weekend"):
         out[s] = {}
@@ -370,7 +397,12 @@ async def plan_days(
     store: DietStore, meals: MealStore, user_id: str
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     """工作日、周末每顿吃什么，和一天合计的热量、蛋白质（饮食页和管家的档案用同一份，§190）。"""
-    plan = await _plan(store, user_id)
+    return await days_of(store, meals, user_id, await _plan(store, user_id))
+
+
+async def days_of(
+    store: DietStore, meals: MealStore, user_id: str, plan: dict[str, dict[str, SlotRef | None]]
+) -> tuple[dict[str, Any], dict[str, Any]]:
     sets: dict[str, Any] = {}
     totals: dict[str, Any] = {}
     for s, slots in plan.items():
@@ -424,7 +456,19 @@ async def put_diet_plan(
     meals: MealStore = MEALS,
 ) -> dict[str, Any]:
     """放一个位置（或清空）：食谱、减脂餐要存在；常吃的存一份当时那一餐。"""
-    ref = body.ref
+    raw = await store.get(user_id, "plan", "plan") or {}
+    ref = await usable_ref(store, meals, user_id, body.ref, body.slot, (raw.get(body.set) or {}).get(body.slot))
+    raw.setdefault(body.set, {})[body.slot] = ref.model_dump(mode="json") if ref else None
+    await store.put(user_id, "plan", "plan", raw)
+    return await get_diet_plan(user_id, store, meals)
+
+
+async def usable_ref(
+    store: DietStore, meals: MealStore, user_id: str, ref: SlotRef | None, slot: Any, old: dict[str, Any] | None = None
+) -> SlotRef | None:
+    """放进计划一格之前核对（计划页和对话里的预览共用）：东西还在；常吃的存一份当时那一餐。old：这一格现在放的。"""
+    if ref is not None and ref.type == "meal" and old and (old.get("type"), old.get("id")) == ("meal", ref.id):
+        return SlotRef.model_validate(old)  # 还是那一顿：用存下的那份，近两周不常吃了也照旧
     if ref is not None and ref.type == "meal":
         found = next(
             (r for r, _ in await usual_meals(meals, user_id, date.today()) if r.id == ref.id), None
@@ -432,12 +476,9 @@ async def put_diet_plan(
         if found is None:
             raise HTTPException(404, "没有这条常吃的")
         ref = ref.model_copy(update={"snapshot": found.meal.model_dump(mode="json"), "servings": 1})
-    elif ref is not None and await _slot_meal(store, meals, user_id, ref, body.slot) is None:
+    elif ref is not None and await _slot_meal(store, meals, user_id, ref, slot) is None:
         raise HTTPException(404, "没有这个食谱或减脂餐")
-    raw = await store.get(user_id, "plan", "plan") or {}
-    raw.setdefault(body.set, {})[body.slot] = ref.model_dump(mode="json") if ref else None
-    await store.put(user_id, "plan", "plan", raw)
-    return await get_diet_plan(user_id, store, meals)
+    return ref
 
 
 class PlanLogIn(BaseModel):
@@ -463,7 +504,7 @@ async def log_diet_plan(
 
 @router.get("/iron/api/train-images")
 async def get_train_images(user_id: str = Depends(_verify())) -> dict[str, Any]:
-    """每个部位的训练照片和署名（§131）：首页"今日委托"的大图。"""
+    """每个部位的训练封面和署名（§131）；"plan:<编号>" 是方案的人物图（§549）。"""
     from ironm_agent.food_images import train_images
 
     return {"images": train_images()}

@@ -53,6 +53,27 @@ The regression suite (about 2,000 tests) and the evaluation sets are gitignored.
 - **Verify, don't reason.** Before deleting "unused" code, check its callers transitively. Before repeating a claim from a README, run the command.
 - **Docs are code.** The README ships in Chinese and English; change both, or say which one you left.
 
+## When the agent answers badly: fix the cause, don't add a rule
+
+The standing prompt (`_PROMPT` in `ironm_agent/agent.py`) is read on every turn. It grew because each mistake got one more sentence there, many of them about something that rarely comes up. Find where the mistake came from first, then change that place:
+
+| What went wrong | What to change | Example |
+|---|---|---|
+| A tool is broken, so the model can't get the data | The code | Searching the chat for two words found nothing because they were joined into one. No "search first" rule fixes that |
+| The model never saw what it needed | The code that builds its context | An old injury may have healed: check it against what the user said later and list it separately as possibly outdated |
+| It only matters in one situation | That situation's guide in `ironm_agent/skills/`, or the tool's description | Asking how long a limit will last belongs with recording a temporary limit |
+| Wrong tone or judgement of what to say | A short example conversation in place of the rules about it | How to answer someone annoyed that you forgot, without defending yourself |
+| It applies to every turn, or it is a safety limit | The standing prompt | Chest pain: stop and get medical help |
+
+Four habits keep the prompt from growing back:
+
+1. **Record the case before touching the prompt.** Write down the exact question, the answer and what was wrong with it. Change the prompt only if the same kind of mistake shows up again in different wording or situations. Safety mistakes are the exception: fix those at once.
+2. **Edit the sentence that already covers it; don't add another.** If a new one is unavoidable, remove a less useful one and say in the PR why no other place would do.
+3. **The prompt has a length limit. Don't raise it to make room.** After a trim, lower the limit to match.
+4. **Try removing rules, especially after changing the model.** Take one out and run the same questions: if nothing gets worse, delete it. Never do this to safety rules.
+
+A fix counts when it holds for wording it hasn't seen, not only for the example that was reported.
+
 ## Never commit
 
 - `.env` and anything holding a key.

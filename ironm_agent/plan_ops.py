@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import re
+import uuid
 from collections.abc import Collection, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Literal
@@ -36,7 +37,7 @@ from ironm_agent.protools.plan_check import (
 from ironm_agent.training import WEEKDAYS, Plan, PlanItem, Session, _Model, weekday_name
 
 MAX_ITEMS = 8  # 加动作后一天最多几个（时长超了 fit_time 再减辅助动作）
-type OpKind = Literal["remove", "move", "swap", "add", "edit", "reduce"]
+type OpKind = Literal["remove", "move", "swap", "add", "edit", "reduce", "pair"]
 ORDER: tuple[OpKind, ...] = (
     "remove",
     "move",
@@ -44,6 +45,7 @@ ORDER: tuple[OpKind, ...] = (
     "add",
     "edit",
     "reduce",
+    "pair",
 )  # 同一句里几条操作的套用顺序
 LIGHT = 0.7  # "轻一点"
 LIGHTER = 0.5  # "轻很多"
@@ -75,7 +77,7 @@ class Op(_Model):
     load: str | None = Field(default=None, max_length=40)
     minutes: int | None = Field(default=None, ge=10, le=180)
     ratio: float | None = Field(default=None, gt=0, lt=1)  # 减量的比例
-    weight: bool = False  # 减量时连重量一起减（用户明说"重量"）
+    cut: Literal["sets", "weight", "both"] = "sets"  # 减量减哪样（§547）：组数、重量、都减；减重量只在临时调整里用
     why: str = Field(default="", max_length=60)
 
     @field_validator("day", "to_day", mode="before")
@@ -97,6 +99,14 @@ def parse_ops(raw: Any) -> list[Op] | None:
         return [Op.model_validate(x, strict=False) for x in raw]
     except (ValidationError, TypeError):
         return None
+
+
+NO_RATIO = "减量没写 ratio（剩几成）：他说减一半写 0.5，说减三成写 0.7，补上再交。"
+
+
+def no_ratio(ops: list[Op]) -> bool:
+    """减量漏写了剩几成：退回去补，不替他猜，免得卡片和他说的对不上（§547）。"""
+    return any(o.kind == "reduce" and o.ratio is None for o in ops)
 
 
 class Conflict(ValueError):
@@ -257,6 +267,8 @@ def meant(op: Op) -> str:
         return f"给{day or '计划'}加{op.exercise or '动作'}"
     if op.kind == "edit":
         return f"改{day}{what}的组次或时长"
+    if op.kind == "pair":
+        return f"让{day}的{what}和{op.to or '旁边的动作'}交替做"
     return "整体减量"
 
 
@@ -361,8 +373,28 @@ def _one(
             out.touched.add(hs.day)
         days = "、".join(dict.fromkeys(weekday_name(hs.day) for hs, _ in hits))
         return f"{days} {before} → {hits[0][0].items[hits[0][1]].line()}", ""
+    if op.kind == "pair":  # 挨着的两个动作连成超级组；to 空着是把它那一对拆开（§519）
+        s = _session(sessions, op.day)
+        names = [x.exercise for x in s.items] if s else []
+        k = [next((i for i, n in enumerate(names) if x and _same(x, n)), -9) for x in (op.exercise, op.to)]
+        if s is None or k[0] < 0:
+            return "", f"{day or '那天'}没有{op.exercise or '要连的动作'}"
+        was = s.items[k[0]].pair
+        if op.to and (abs(k[0] - k[1]) != 1 or (was and was == s.items[k[1]].pair)):
+            return "", f"{op.exercise}和{op.to}没挨着，连不成超级组" if abs(k[0] - k[1]) != 1 else "这两个本来就连着"
+        if not op.to and not was:
+            return "", f"{op.exercise}本来就是单独做"
+        gone = {was, s.items[k[1]].pair if op.to else ""} - {""}
+        new = uuid.uuid4().hex[:6]
+        pair = [names[i] for i, x in enumerate(s.items) if (i in k if op.to else x.pair == was)]
+        for i, x in enumerate(s.items):
+            if x.pair in gone or i in k:
+                s.items[i] = x.model_copy(update={"pair": new if op.to and i in k else ""})
+        out.touched.add(s.day)
+        return f"{day}{'和'.join(pair)}" + ("连成超级组，交替做" if op.to else "不连着做了"), ""
     # reduce
-    ratio = op.ratio or LIGHT
+    ratio = op.ratio or LIGHT  # 新交的漏写会先退回（NO_RATIO）；以前存下的没写按七成，照旧生效
+    word = f"重量减到约{_cn(ratio)}"
     targets = [s for s in sessions if op.day is None or s.day == op.day]
     if not targets:
         return "", f"{day}没有训练"
@@ -370,16 +402,18 @@ def _one(
         ts.items = [
             x.model_copy(
                 update={
-                    "sets": _scale(x.sets, ratio),
-                    **({"load": (x.load + "，" if x.load else "") + f"重量减到约{_cn(ratio)}"}
-                       if op.weight else {}),
+                    **({"sets": _scale(x.sets, ratio)} if op.cut != "weight" else {}),
+                    # 训练页认这几个字来减（comeback），放前面，原来的说明再长也截不掉它
+                    **({"load": f"{word}，{x.load}"[:40] if x.load else word} if op.cut != "sets" else {}),
                 }
             )
             for x in ts.items
         ]  # fmt: skip
         out.touched.add(ts.day)
     where = day or "每次训练"
-    return f"{where}减量：组数按{_cn(ratio)}" + ("，重量也减" if op.weight else ""), ""
+    if op.cut == "weight":
+        return f"{where}{word}，组数不变", ""
+    return f"{where}减量：组数按{_cn(ratio)}" + (f"，{word}" if op.cut == "both" else ""), ""
 
 
 def _cn(ratio: float) -> str:
@@ -465,6 +499,10 @@ def rows(old: Plan, new: Plan) -> list[dict[str, str]]:
                 out.append({"what": weekday_name(d), "before": "", "after": now[k]})
             elif was[k] != now[k]:
                 out.append({"what": weekday_name(d), "before": was[k], "after": now[k]})
+        for p in [p for p in y.pairs() if p not in x.pairs()]:  # 超级组（§519）
+            out.append({"what": weekday_name(d), "before": "", "after": f"{p[0]}和{p[1]}交替做"})
+        for p in [p for p in x.pairs() if p not in y.pairs() and set(p) <= set(now)]:
+            out.append({"what": weekday_name(d), "before": f"{p[0]}和{p[1]}交替做", "after": "分开做"})
         if x.minutes != y.minutes:
             out.append({"what": weekday_name(d), "before": f"{x.minutes} 分钟",
                         "after": f"{y.minutes} 分钟"})  # fmt: skip

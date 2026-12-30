@@ -33,6 +33,10 @@ def norm(text: str) -> str:
     return _IGNORED.sub("", text).lower()
 
 
+def _low(text: str) -> str:
+    return " ".join(text.lower().split())
+
+
 class Said(ContractModel):
     en: str
     says: tuple[str, ...]
@@ -44,12 +48,14 @@ class NamesFile(ContractModel):
     names: dict[str, Said]
     corrections: dict[str, str] = Field(default_factory=dict)
     bare: dict[str, str | None] = Field(default_factory=dict)
+    imports: dict[str, str] = Field(default_factory=dict)  # 别家 App 的写法（§518）
 
 
 @dataclass(frozen=True)
 class Table:
     names: Mapping[str, Said]
     index: Mapping[str, str]  # 比对用的写法 → 动作编号
+    imports: Mapping[str, str]  # 别家 App 的写法（小写）→ 动作编号
 
     def lookup(self, text: str) -> str | None:
         return self.index.get(norm(text))
@@ -91,9 +97,11 @@ def table(path: Path = NAMES_PATH, complete: bool = True) -> Table:
     for text, target in data.corrections.items():
         if target not in ids:
             raise ValueError(f"修正表「{text}」指向动作库没有的编号：{target}")
+    if unknown := sorted(set(data.imports.values()) - ids):
+        raise ValueError(f"别家 App 的写法指向动作库没有的编号：{unknown}")
     # 后面的盖前面的：常见说法 < 修正表 < 动作库全名
     index = {**said, **{norm(k): v for k, v in data.corrections.items()}, **full}
-    return Table(names=data.names, index=index)
+    return Table(names=data.names, index=index, imports={_low(k): v for k, v in data.imports.items()})
 
 
 def says(move_id: str) -> tuple[str, ...]:
@@ -105,3 +113,47 @@ def says(move_id: str) -> tuple[str, ...]:
 def english(move_id: str) -> str:
     v = table().names.get(move_id)
     return v.en if v is not None else ""
+
+
+# ---- 别家 App 的英文名（§518） ----
+
+_ENDING = re.compile(r"^(.*?)\s*\(([^()]*)\)$")  # "Bench Press (Dumbbell)"
+_GEAR = {"barbell": "杠铃", "dumbbell": "哑铃", "kettlebell": "壶铃", "band": "弹力带", "resistance band": "弹力带",
+         "cable": "绳索", "smith machine": "史密斯", "machine": "器械", "bodyweight": "自重"}  # fmt: skip
+_NAMED = ("杠铃", "哑铃", "壶铃", "弹力带", "绳索", "史密斯")  # 动作名里会写出来的器材
+
+
+def _fits(move_id: str, gear: str) -> bool:
+    """这个动作用的是不是这种器材。动作名里写着器材的（"哑铃臀推"）只认那一种；绳索、史密斯在动作库里都归在
+    "器械"，名字里没写就分不清是固定器械还是绳索，不算对上。"""
+    move = next(x for x in library().exercises if x.id == move_id)
+    named = [g for g in _NAMED if g in move.name]
+    if named or gear in ("绳索", "史密斯"):
+        return gear in named
+    return gear in move.equipment
+
+
+def imported(name: str) -> str | None:
+    """Hevy、Strong 里的动作名对到哪个动作：器材写在名字后面的括号里，器材也对上才算；拿不准的返回 None，由他自己选。"""
+    t = table()
+    if hit := t.imports.get(_low(name)):
+        return hit
+    m = _ENDING.match(name.strip())
+    if m is None:
+        got = None if "(" in name else t.lookup(name)
+        said = [zh for en, zh in _GEAR.items() if en in name.lower()]
+        move = next((x.name for x in library().exercises if x.id == got), "")
+        # 名字里没写器材，对到的动作却写着器材：是猜的（"Face Pull" 不一定是弹力带）
+        return got if all(g in said for g in _NAMED if g in move) else None
+    words, tail = m[1].split(), m[2].strip()
+    low = tail.lower()
+    if low == "weighted":  # 负重不是器材，还是同一个动作
+        return imported(m[1])
+    tries = [" ".join([*words[:i], tail, *words[i:]]) for i in range(len(words))]
+    if low == "assisted":
+        tries.append(f"machine assisted {m[1]}")
+    hit = next((x for x in map(t.lookup, tries) if x), None)
+    gear = _GEAR.get(low)
+    if gear is None:  # 曲杆、六角杠这些：连器材一起对得上全名才算
+        return hit
+    return next((x for x in (hit, t.lookup(m[1])) if x and _fits(x, gear)), None)

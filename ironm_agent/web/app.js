@@ -231,8 +231,8 @@ function section(title, action, ...body) {
 }
 // 示意照片的署名收成页面底部一行「照片来源」，点开再列作者（12-22 页面检查）
 function photoCredits(used) {
-  return used.length ? h("details", { class: "pv-credit" }, h("summary", {}, "照片来源"),
-    used.map((im, i) => [i ? "、" : "", im.page ? h("a", { href: im.page, target: "_blank", rel: "noopener" }, im.author) : im.author])) : null;
+  return used.length ? h("details", { class: "pv-credit" }, h("summary", {}, "图片来源"),
+    [...new Map(used.map((im) => [im.page || im.author, im])).values()].map((im, i) => [i ? "、" : "", im.page ? h("a", { href: im.page, target: "_blank", rel: "noopener" }, im.author) : im.author])) : null;
 }
 function more(label, href) { return h("a", { href }, label, icon("chevron", "xs")); }
 function chip(text, tone = "") { return text ? h("span", { class: `chip ${tone}` }, text) : null; }
@@ -350,23 +350,26 @@ function tile(m, { wide = false, brief, tone, empty } = {}) {
 }
 
 // ---- 详情：底部弹出 -----------------------------------------------------------------------
+let sheetAsk = null;  // 他自己关弹窗时先问一句（改记录没存，§535）：返回 true 就先不关
+const leaveSheet = () => { if (!sheetAsk?.()) closeSheet(); };
 function openSheet(title, ...content) {
   closeSheet();
-  const close = h("button", { class: "icon-btn", type: "button", "aria-label": "关闭", onclick: closeSheet }, icon("close", "sm"));
+  const close = h("button", { class: "icon-btn", type: "button", "aria-label": "关闭", onclick: leaveSheet }, icon("close", "sm"));
   const sheet = h("div", { class: "sheet", role: "dialog", "aria-modal": "true", "aria-label": title },
     h("div", { class: "sheet-grip" }),
     h("div", { class: "sheet-head" }, h("h2", {}, title), close),
     h("div", { class: "sheet-body" }, ...content));
-  $("sheet-root").replaceChildren(h("div", { class: "sheet-overlay", onclick: closeSheet }), sheet);
+  $("sheet-root").replaceChildren(h("div", { class: "sheet-overlay", onclick: leaveSheet }), sheet);
   document.body.classList.add("locked");
   close.focus({ preventScroll: true });
 }
 function closeSheet() {
+  sheetAsk = null;
   const root = $("sheet-root");
   if (root && root.childElementCount) root.replaceChildren();
   document.body.classList.remove("locked");
 }
-document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeSheet(); });
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") leaveSheet(); });
 
 function metricSheet(m) {
   const facts = [["结论", m.text], ["怎么算的", m.how], ["用了哪些数据", m.data], ["依据", m.source]].filter(([, v]) => v);
@@ -428,11 +431,11 @@ async function home(view) {
   planSessions = training?.plan?.sessions || []; planTargets = training?.targets || {}; planWeights = training?.weights || {};
   view.append(
     liveNow ? liveEntry({ today_plan: true }) : null,  // 继续时也补上今天计划（§123）
-    modelCard(mine),
     gearCard(gear),
     alertsBox(brief),
     brief?.checkin ? h("section", { class: "card hc" }, checkinRow(brief.checkin)) : null,
-    trainCard(brief, training, week, lib, photos?.images || {}),
+    trainCard(brief, training, week, lib, photos?.images || {}, mine),
+    training?.plan ? modelCard(mine) : null,  // 先有计划练起来，再提填模型（§545）
     h("div", { class: "home-duo" }, eatCard(meals, m), vitalsRow(brief, m)),
     waterRow(water),
     coachCard());
@@ -552,33 +555,62 @@ const gearWithKg = (v) => {
   const kg = Number(num) / (unit === "斤" ? 2 : 1);
   return kg >= 0.5 && kg <= 300 ? { kind, kg } : null;
 };
-// 勾了哑铃、壶铃、杠铃时的"最重几公斤"（选填）
+const GEAR_STEPPED = ["哑铃", "壶铃"];  // 可以填有哪几档的（§521）
+// "5、7.5、10"认成几档：去重、从轻到重；写得不对返回 null
+const tierList = (text) => {
+  const parts = String(text || "").replace(/公斤|千克|kg/gi, " ").split(/[、，,；;/\s]+/).filter(Boolean), nums = parts.map(Number);
+  if (nums.length > 30 || nums.some((x) => !(x >= 0.5 && x <= 300))) return null;
+  return [...new Set(nums)].sort((a, b) => a - b);
+};
+// 加减一档：到他有的下一档；没有更重、更轻的就停在头上
+const tierMove = (tiers, kg, d) => {
+  const v = kg ?? 0, more = d > 0 ? tiers.find((x) => x > v) : tiers.findLast((x) => x < v);
+  return more ?? (d > 0 ? tiers[tiers.length - 1] : tiers[0]);
+};
+const gearTiersOf = (g) => Object.fromEntries(Object.entries(g?.tiers || {}).map(([k, v]) => [k, v.join("、")]));
+// 填的几档：写错了抛出原因，页面照样显示
+const gearTiersBody = (st) => {
+  const out = {};
+  for (const k of GEAR_STEPPED) {
+    if (!st.gear.has(k)) continue;
+    const got = tierList(st.tiers[k]);
+    if (!got) throw new Error(`${k}的几档写 0.5 到 300 的数，用顿号隔开，如 5、10`);
+    if (got.length) out[k] = got;
+  }
+  return out;
+};
+// 勾了哑铃、壶铃、杠铃时的"最重几公斤"（选填）；哑铃、壶铃能写有哪几档，写了就不用再填最重
 const gearKgRow = (st) => {
   const on = GEAR_HEAVY.filter((k) => st.gear.has(k));
   if (!on.length) return null;
-  return h("div", { class: "gear-kg" }, on.map((k) => {
+  return h("div", { class: "gear-kg" }, on.flatMap((k) => {
     const input = scrub(h("input", { type: "number", inputmode: "decimal", min: "0.5", max: "300", step: "0.5", value: st.kg[k] ?? "",
       placeholder: "选填", "aria-label": `${k}最重几公斤` }));
     input.addEventListener("input", () => { const v = Number(input.value); if (input.value && v >= 0.5 && v <= 300) st.kg[k] = v; else delete st.kg[k]; });
-    return h("label", {}, h("span", {}, `${k}最重`), input, h("span", {}, "公斤"));
+    const most = h("label", {}, h("span", {}, `${k}最重`), input, h("span", {}, "公斤"));
+    if (!GEAR_STEPPED.includes(k)) return [most];
+    const steps = h("input", { class: "gear-steps", type: "text", maxlength: "120", value: st.tiers[k] ?? "", placeholder: "如 5、10，选填", "aria-label": `${k}有哪几档，一只几公斤` });
+    steps.addEventListener("input", () => { st.tiers[k] = steps.value; most.hidden = !!steps.value.trim(); });
+    most.hidden = !!steps.value.trim();
+    return [h("label", {}, h("span", {}, `${k}有`), steps, h("span", {}, "公斤")), most];
   }));
 };
 const gearKgBody = (st) => Object.fromEntries(Object.entries(st.kg).filter(([k]) => st.gear.has(k)));
 const gearLine = (g) => {
-  const kg = g.max_kg || {};
-  const have = [...g.gear.map((x) => kg[x] ? `${GEAR_WORDS[x]}（最重 ${kg[x]} 公斤）` : GEAR_WORDS[x]), ...(g.custom || [])];
+  const kg = g.max_kg || {}, tiers = g.tiers || {};
+  const have = [...g.gear.map((x) => tiers[x] ? `${GEAR_WORDS[x]}（${tiers[x].join("、")} 公斤）` : kg[x] ? `${GEAR_WORDS[x]}（最重 ${kg[x]} 公斤）` : GEAR_WORDS[x]), ...(g.custom || [])];
   const home = have.length ? `家里有${have.join("、")}` : "家里只有自重";
   return g.place === "gym" ? "在健身房练，器械都有" : g.place === "both" ? `健身房和家里都练，${home}` : `在家练，${home.slice(2)}`;
 };
 let gearLater = false;  // 首页卡片点了"以后再说"：这次先收起，下次进首页再出现
 
 function gearForm(g, done) {
-  const st = { place: g?.place || null, gear: new Set(g?.gear || []), custom: [...(g?.custom || [])], kg: { ...(g?.max_kg || {}) } };
+  const st = { place: g?.place || null, gear: new Set(g?.gear || []), custom: [...(g?.custom || [])], kg: { ...(g?.max_kg || {}) }, tiers: gearTiersOf(g) };
   const home = h("div", { class: "st-row" });
   const msg = h("p", { class: "muted", role: "status" });
   const save = h("button", { class: "btn block", type: "button", onclick: async () => {
     save.disabled = true;
-    try { done(await api("/iron/api/gear", { method: "PUT", body: JSON.stringify({ place: st.place, gear: [...st.gear], custom: st.custom, max_kg: gearKgBody(st) }) })); }
+    try { done(await api("/iron/api/gear", { method: "PUT", body: JSON.stringify({ place: st.place, gear: [...st.gear], custom: st.custom, max_kg: gearKgBody(st), tiers: gearTiersBody(st) }) })); }
     catch (err) { msg.className = "error"; msg.textContent = err.message; save.disabled = false; }
   } }, "好了");
   // 自己加器材（§107 补充）：只写有的；和上面同名的、重复的不再加
@@ -590,7 +622,7 @@ function gearForm(g, done) {
     if (/没有|无|不/.test(v)) { msg.textContent = "写有的器材就行，没有的不用写"; return; }
     if (st.custom.length >= 8) { msg.textContent = "最多加 8 样"; return; }
     const same = GEAR.find(([k, w]) => k === v || w === v), withKg = gearWithKg(v);
-    if (same) st.gear.add(same[0]); else if (withKg) { st.gear.add(withKg.kind); st.kg[withKg.kind] = withKg.kg; }
+    if (same) st.gear.add(same[0]); else if (withKg) { st.gear.add(withKg.kind); if (st.tiers[withKg.kind]?.trim()) st.tiers[withKg.kind] += `、${withKg.kg}`; else st.kg[withKg.kind] = withKg.kg; }
     else if (!st.custom.includes(v)) st.custom.push(v);
     input.value = ""; draw(); input.focus();
   };
@@ -694,16 +726,14 @@ const setsLine = (it, lib) => {
 // 今日委托（§131 的说法）：§252 起要练的那天人体图当主角——大字"今天练 + 名字"、天气；人体图亮今天主要练到的肌肉（辅助的浅），
 // 写练到哪几块、几个动作、约几分钟、热身；开始训练、直接打卡；下面一排横滑的动作卡（图、序号、名字、组数、建议重量）。
 // 管家对今天的说法和调整照旧（§163）。没计划、休息日、生病先休息、练完了还是小卡片
-function trainCard(brief, tr, week, lib, photos = {}) {
+function trainCard(brief, tr, week, lib, photos = {}, mine = null) {
   if (!tr || !week) return notLoaded("训练", "今天的训练安排");
   const t = brief?.today?.training, today = week.days?.find((d) => d.today);
   // 先露背景，大字写今天怎么安排（§434）
   const card = (title, sub, ...more) => h("section", { class: "hb" },
     h("h2", { class: "hb-title" }, title), sub ? h("p", { class: "hb-meta" }, sub) : null, questWeather(week), weekStrip(tr, week, lib), ...more);
   if (!tr.plan) {
-    return card("还没有计划", "让 IronM 按你的目标排一份，或者从方案里挑一套。",
-      h("button", { class: "btn block go", type: "button", onclick: () => askCoach("帮我排一个每周训练计划", "plan") }, "让 IronM 排一份"),
-      h("a", { class: "btn ghost block", href: "#atlas/plans" }, "从方案库挑"));
+    return card("挑一套就开练", "按你的资料从方案库挑的。", planPicks(), noPlanButtons(mine));
   }
   if (!today?.session) return card("今天休息", "散散步、拉拉伸，让身体恢复。", h("a", { class: "btn ghost", href: "#plan" }, "整周计划"));
   if (week.sick?.mode === "rest" && !(t?.done || today.done)) return card("今天先休息", week.sick.why);
@@ -1027,7 +1057,7 @@ async function atlas(view, sub, rest) {
     await checkLive();
     barHot();  // 今日热搜，点开进排行榜（§161）
     view.append(h("nav", { class: "doors", "aria-label": "图鉴" }, DOORS.map(([id, name, tip, to]) =>
-      h("a", { class: `door d-${id}`, href: to, style: `background-image:url(/iron/door-${id}-v1.webp)` }, h("b", {}, name), h("small", {}, tip)))),
+      h("a", { class: `door d-${id}`, href: to, style: `background-image:url(/iron/door-${id}-v2.webp)` }, h("b", {}, name), h("small", {}, tip)))),
       h("div", { class: "card hb-list" },
         h("button", { class: "hb-move", type: "button", onclick: () => startLive({ free: true }) }, h("span", { class: "hb-im ic" }, icon("dumbbell", "sm")), h("span", { class: "hb-tx" }, h("b", {}, liveNow ? "接着练" : "自由训练"), h("small", {}, "不按计划，想练什么加什么")), icon("chevron", "xs")),
         h("a", { class: "hb-move", href: "#atlas/plans" }, h("span", { class: "hb-im ic" }, icon("clapper", "sm")), h("span", { class: "hb-tx" }, h("b", {}, "跟着博主练"), h("small", {}, "传一段视频，整理成方案")), icon("chevron", "xs"))));
@@ -1067,10 +1097,10 @@ function pkRound(x, d) {
 const pkLaps = (x, d) => { const names = pkWeeks(x, d), kinds = new Set(names).size; return kinds && names.length % kinds === 0 ? `一周轮 ${names.length / kinds} 遍` : ""; };
 const pkWho = (x) => (x.people[0] === "成年人" ? x.levels.join("、") : x.people.join("、"));
 async function plansAtlas(view) {
-  const [r, lib] = await Promise.all([api("/iron/api/plan-library"), exercises().catch(() => null)]);
+  const [r, lib, photos] = await Promise.all([api("/iron/api/plan-library"), exercises().catch(() => null), api("/iron/api/train-images").catch(() => null)]);
   const plans = [...r.plans].sort((a, b) => (b.blogger ? 1 : 0) - (a.blogger ? 1 : 0));  // 博主方案排前面，其余照原来的顺序
   const box = h("div", { class: "plan-lib pk-list" });
-  const draw = () => box.replaceChildren(...(pkState.all ? plans : plans.slice(0, PK_FIRST)).map((x) => pkCard(x, lib, draw)),
+  const draw = () => box.replaceChildren(...(pkState.all ? plans : plans.slice(0, PK_FIRST)).map((x) => pkCard(x, lib, draw, photos?.images?.[`plan:${x.id}`]?.url)),
     plans.length > PK_FIRST ? h("button", { class: "av-more", type: "button", onclick: () => { pkState.all = !pkState.all; draw(); } }, pkState.all ? "收起" : `看全部 ${plans.length} 份方案`) : null);
   draw();
   view.append(videoTextBlock(),
@@ -1078,14 +1108,15 @@ async function plansAtlas(view) {
     h("p", { class: "pk-note" }, "色块是一周练的几次，按顺序轮，不分周几。"),
     box,
     h("p", { class: "caption" }, "方案库由 IronM 整理，排计划时按你的器械和伤病换成合适的动作。想看大家怎么评，去首页最上面的排行榜。"),
+    ...(plans.some((x) => photos?.images?.[`plan:${x.id}`]) ? [h("p", { class: "caption" }, "人物图由 AI 生成。")] : []),
     myPlansBlock());
 }
-function pkCard(x, lib, redraw) {
+function pkCard(x, lib, redraw, pic) {
   const d = x.days.includes(pkState.days[x.id]) ? pkState.days[x.id] : x.days[0];
   const kinds = [...new Set(pkWeeks(x, d))];
   const tap = (fn) => (e) => { e.stopPropagation(); fn(); };
   return pressable(h("div", { class: "card pk-card", "aria-label": `${x.name}，点开看每次练什么` },
-    h("div", { class: "pk-top" }, h("b", {}, x.name), x.blogger ? chip(`博主方案 · ${x.blogger}`, "pk-blog") : null),
+    h("div", { class: "pk-top" }, pic ? h("img", { class: "pk-pic", src: pic, alt: "", loading: "lazy" }) : null, h("b", {}, x.name), x.blogger ? chip(`博主方案 · ${x.blogger}`, "pk-blog") : null),
     h("dl", { class: "pk-facts" }, h("dt", {}, "适合"), h("dd", {}, pkWho(x)), h("dt", {}, "目标"), h("dd", {}, x.goals.join("、"))),
     h("p", { class: "pk-meta" }, icon("timer", "xs"), `每次 ${x.minutes[0]}–${x.minutes[1]} 分钟`, icon("hexhome", "xs"), x.place),
     h("div", { class: "pk-dayrow" }, h("span", {}, "每周"),
@@ -1100,6 +1131,12 @@ function pkCard(x, lib, redraw) {
     }))), () => planLibSheet(x, lib));
 }
 function planLibSheet(x, lib = null) {
+  const ask = h("button", { class: "btn block", type: "button", onclick: () => askCoach(`我想用「${x.name}」这个训练计划，按我的情况改一下`, "plan") }, "按我的情况用这个计划");  // §315
+  const use = h("button", { class: "btn ghost block", type: "button", onclick: async () => {  // 不问 IronM，直接启用（§545）
+    use.disabled = true;
+    try { await usePick(x.id, x.days.includes(pkState.days[x.id]) ? pkState.days[x.id] : null); closeSheet(); location.hash = "#plan"; } catch (err) { flash(err.message); use.disabled = false; }
+  } }, "直接用这套");
+  api("/iron/api/my-model").then((r) => { if (!r.model) { ask.remove(); use.classList.remove("ghost"); } }).catch(() => {});
   openSheet(x.name,
     x.blogger ? h("div", { class: "tags" }, chip(`博主方案 · ${x.blogger}`, "pk-blog")) : null,
     h("p", { class: "lede" }, x.blurb),
@@ -1116,8 +1153,7 @@ function planLibSheet(x, lib = null) {
           h("span", {}, h("b", {}, it.move), h("small", {}, `${it.sets} 组 × ${it.reps}`), it.note ? h("small", { class: "pk-itn" }, it.note) : null)))))),
     x.intensity ? h("div", {}, h("h3", {}, "强度"), h("p", {}, x.intensity)) : null,
     x.progress ? h("div", {}, h("h3", {}, "怎么加量"), h("p", {}, x.progress)) : null,
-    h("p", { class: "caption" }, "IronM 会按你的器械、伤病和时间调整动作，确认后才保存。"),
-    h("button", { class: "btn block", type: "button", onclick: () => askCoach(`我想用「${x.name}」这个训练计划，按我的情况改一下`, "plan") }, "按我的情况用这个计划"));  // §315
+    h("p", { class: "caption" }, "都会照你的器材、伤处和时间换动作。"), ask, use);
 }
 
 // 饮食方案库（§184）：每份是一整天怎么吃；点开看适合谁、怎么吃、一天吃什么，能套用成饮食计划（换之前的存一份，能撤销一次）
@@ -1456,8 +1492,9 @@ function pvLast(workouts, name) {
   for (const w of rows) {
     const it = (w.items || []).find((x) => x.exercise === name);
     if (!it) continue;
-    const sets = it.done_sets?.length
-      ? it.done_sets.map((x) => ({ kg: x.weight_kg ?? null, reps: x.reps || (x.seconds ? `${x.seconds}秒` : 0) }))
+    const main = (it.done_sets || []).filter((x) => x.kind !== "warmup" && x.kind !== "drop");  // 上次做了多少只看正式组（§519）
+    const sets = main.length
+      ? main.map((x) => ({ kg: x.weight_kg ?? null, reps: x.reps || (x.seconds ? `${x.seconds}秒` : 0) }))
       : Array.from({ length: it.sets || 1 }, () => ({ kg: it.weight_kg ?? null, reps: it.reps || "" }));
     return { day: w.day, sets };
   }
@@ -1509,6 +1546,46 @@ function pvDayCard(c, on, imgs, lib, pick) {
     h("span", { class: "pv-bot" }, h("b", {}, v.name), h("span", {}, `${v.minutes} 分钟${c.today ? ` · ${v.items.length} 个动作` : ""}`)));
 }
 
+// 没有计划时直接挑一套（§545）：服务端照他存下的资料挑好、换好动作、排好周几，点「用这套」就是当前计划，不用模型
+function planPicks(done = null) {
+  const box = h("div", { class: "pp" }, h("p", { class: "muted" }, "正在挑…"));
+  const load = async () => {
+    try { draw(await api("/iron/api/plan-picks")); }
+    catch (err) { box.replaceChildren(h("p", { class: "error", role: "alert" }, err.message, h("button", { class: "link", type: "button", onclick: load }, " 重试"))); }
+  };
+  const use = async (e, x) => {
+    const btn = e.currentTarget; btn.disabled = true;
+    try { await usePick(x.id, x.days); } catch (err) { flash(err.message); btn.disabled = false; return; }
+    if (done) done(); else render();
+  };
+  const draw = (r) => {
+    if (r.note) { box.replaceChildren(h("p", { class: "ob-doctor", role: "note" }, icon("alert", "xs"), " ", r.note)); return; }
+    if (!r.plans.length) { box.replaceChildren(h("p", { class: "muted" }, "现成的方案里没有合你条件的。")); return; }
+    box.replaceChildren(r.hint ? h("p", { class: "caption" }, r.hint) : "", ...r.plans.map((x, i) => h("section", { class: "card pp-card" },
+      h("div", { class: "pp-top" }, h("b", {}, x.name), i ? null : chip("最适合你")),
+      h("small", { class: "muted" }, `每周 ${x.days} 次，每次约 ${x.minutes} 分钟`),
+      h("div", { class: "pp-week", role: "img", "aria-label": `练周${x.sessions.map((s) => "一二三四五六日"[s.day - 1]).join("、")}` }, x.week.map((w) => h("span", { class: w === "休" ? "" : "on" }, w))),
+      h("p", { class: "pp-first" }, x.sessions[0].items.map((it) => it.exercise).join("、")),
+      h("details", {}, h("summary", {}, "每次练什么", icon("chevron", "xs")), ...x.sessions.map((s) => h("p", {}, h("b", {}, `周${"一二三四五六日"[s.day - 1]} ${s.name}`), h("small", {}, s.items.map((it) => it.exercise).join("、"))))),
+      h("button", { class: `btn block${i ? " ghost" : " go"}`, type: "button", "aria-label": `用这套：${x.name}`, onclick: (e) => use(e, x) }, "用这套"))));
+  };
+  load();
+  return box;
+}
+async function usePick(id, days = null) {
+  const r = await api(`/iron/api/plan-picks/${encodeURIComponent(id)}/use`, { method: "POST", body: JSON.stringify({ days }) });
+  flash(h("span", { class: "mf-undo" }, "排上了", h("button", { class: "link", type: "button", onclick: async (e) => {
+    e.currentTarget.disabled = true;
+    try { await api(`/iron/api/drafts/${r.draft.id}/undo`, { method: "POST", body: "{}" }); flash("撤销了"); render(); } catch (err) { flash(err.message); }
+  } }, "撤销")), 6000);
+}
+// 没填模型的不给"让 IronM 排"，点了也走不下去；读不到设置时当作填了
+function noPlanButtons(mine) {
+  return h("div", { class: "btn-row" },
+    mine && !mine.model ? null : h("button", { class: "btn ghost", type: "button", onclick: () => askCoach("帮我排一个每周训练计划", "plan") }, "让 IronM 排一份"),
+    h("a", { class: "btn ghost", href: "#atlas/plans" }, "看全部方案"));
+}
+
 let planDay = null;  // 计划页选中的那天（日期），离开计划页再回来回到今天
 async function trainPlan(view) {
   const [tr, week, lib, brief, photos] = await Promise.all([
@@ -1517,10 +1594,8 @@ async function trainPlan(view) {
   if (!tr || !week) { view.append(notLoaded("计划", "训练计划")); return; }
   planSessions = tr.plan?.sessions || []; planTargets = tr.targets || {}; planWeights = tr.weights || {};
   if (!tr.plan) {
-    view.append(h("div", { class: "card" }, h("div", { class: "empty" }, icon("dumbbell"), "还没有训练计划"),
-      h("div", { class: "btn-row" },
-        h("button", { class: "btn small", type: "button", onclick: () => askCoach("帮我排一个每周训练计划", "plan") }, "让 IronM 排一份"),
-        h("a", { class: "btn ghost small", href: "#atlas/plans" }, "从方案库挑"))));
+    const mine = await api("/iron/api/my-model").catch(() => null);
+    view.append(h("div", { class: "card" }, h("div", { class: "empty" }, icon("dumbbell"), "还没有计划，挑一套就开练")), planPicks(), noPlanButtons(mine));
     return;
   }
   const imgs = photos?.images || {};
@@ -1730,7 +1805,8 @@ async function planEdit(ctx, st, edit, msg = null) {
       return true;
     }
     const r = await api("/iron/api/plan/edit", { method: "POST", body: JSON.stringify({ day: ctx.day, scope, edit }) });
-    closeSheet(); render(); planEdited(r, scope);
+    closeSheet(); if (ctx.onDone) { ctx.onDone(r); return true; }  // 对话里改今天的（§516）：只重画那一块
+    render(); planEdited(r, scope);
     return true;
   } catch (err) {
     if (msg) { msg.className = "error"; msg.textContent = err.message; } else flash(err.message);
@@ -1756,6 +1832,15 @@ const parseReps = (s) => {
   return m ? [Number(m[1]), ...(m[2] ? [Number(m[2])] : [])] : null;
 };
 const repsText = (r) => r.length === 2 ? `${r[0]}–${r[1]}` : String(r[0]);
+
+// 和下一个动作交替做（超级组，§519）；已经连着的能分开
+function pairButton(ctx, it, st, msg) {
+  const k = ctx.items.findIndex((x) => x.exercise === it.exercise), me = ctx.items[k], next = ctx.items[k + 1];
+  const mate = me?.pair ? ctx.items.find((x) => x !== me && x.pair === me.pair) : null;
+  if (!mate && !next) return null;
+  return h("button", { class: "btn ghost block", type: "button", onclick: () => planEdit(ctx, st, { kind: "pair", exercise: it.exercise, to: mate ? "" : next.exercise }, msg) },
+    mate ? `和${mate.exercise}分开做` : `和${next.exercise}交替做`);
+}
 
 function itemSheet(ctx, it, st) {
   let sets = it.sets, reps = parseReps(it.reps);
@@ -1784,17 +1869,17 @@ function itemSheet(ctx, it, st) {
   } }, only ? "这天只剩这一个动作，不能去掉" : "去掉这个动作");
   openSheet(it.exercise,
     h("div", { class: "ie-head" }, thumb(ctx.lib, it.exercise), h("p", { class: "muted" }, `${ctx.name} · 现在 ${it.sets} 组 × ${it.reps}`)),
-    ctx.draft ? h("p", { class: "caption" }, "改的是这张预览，确认才保存") : scopeSeg(ctx.isToday, st), steps, save,
+    ctx.draft ? h("p", { class: "caption" }, "改的是这张预览，确认才保存") : ctx.onlyToday ? h("p", { class: "caption" }, "只改今天，每周的计划不变") : scopeSeg(ctx.isToday, st), steps, save,
     h("button", { class: "btn ghost block", type: "button", onclick: () => swapSheet(ctx, it, st) }, icon("dumbbell", "sm"), "换动作"),
-    drop, msg);
+    pairButton(ctx, it, st, msg), drop, msg);
 }
 
 async function swapSheet(ctx, it, st) {
   const box = h("div", { class: "alt-list" }, ...skeleton(64, 64, 64));
   const msg = h("p", { class: "muted", role: "status" });
   const q = `${ctx.name}的${it.exercise}想换个动作，换成什么好？`;
-  openSheet(`换掉 ${it.exercise}`, ctx.draft ? null : scopeSeg(ctx.isToday, st), box, msg,
-    h("button", { class: "link", type: "button", onclick: () => (ctx.draft ? (closeSheet(), ask(q)) : askCoach(q)) }, "都不合适？问 IronM"));
+  openSheet(`换掉 ${it.exercise}`, ctx.draft || ctx.onlyToday ? null : scopeSeg(ctx.isToday, st), box, msg,
+    h("button", { class: "link", type: "button", onclick: () => (ctx.draft || ctx.onlyToday ? (closeSheet(), ask(q)) : askCoach(q)) }, "都不合适？问 IronM"));
   const from = ctx.draft ? `/iron/api/drafts/${encodeURIComponent(ctx.draft)}/alternatives` : "/iron/api/plan/alternatives";
   let r;
   try { r = await api(`${from}?day=${ctx.day}&exercise=${encodeURIComponent(it.exercise)}`); }
@@ -1815,9 +1900,9 @@ async function swapSheet(ctx, it, st) {
 
 
 // 战绩·本周小结（§121 需求 6）：练了几次（和上周比）、体重趋势、睡眠；每天练了几组；搭子这周的建议；PR 墙；打卡照片
-const setsOf = (it) => it.done_sets?.length || it.sets || 0;
+const setsOf = (it) => (it.done_sets?.length ? it.done_sets.filter((x) => x.kind !== "warmup").length : it.sets || 0);  // 热身不算（§519）
 function bestSet(it) {  // 这个动作这次最好的一组：重的优先，一样重次数多的优先
-  const sets = it.done_sets?.length ? it.done_sets : it.weight_kg ? [{ weight_kg: it.weight_kg, reps: parseInt(it.reps, 10) || 0 }] : [];
+  const sets = it.done_sets?.length ? it.done_sets.filter((x) => x.kind !== "warmup" && x.kind !== "drop") : it.weight_kg ? [{ weight_kg: it.weight_kg, reps: parseInt(it.reps, 10) || 0 }] : [];
   return sets.filter((x) => x.weight_kg).reduce((a, x) => (!a || x.weight_kg > a.weight_kg || (x.weight_kg === a.weight_kg && x.reps > a.reps) ? x : a), null);
 }
 const better = (a, b) => a.weight_kg > b.weight_kg || (a.weight_kg === b.weight_kg && a.reps > b.reps);
@@ -2028,7 +2113,85 @@ async function muscleSheet(lib) {
   await load("");
 }
 
-// 一次训练的详情（§272 需求 9）：照片、四个数、每个动作每一组，破纪录的那组标出来；能删、能晒，不能改
+// 一次训练的详情（§272 需求 9）：照片、四个数、每个动作每一组，破纪录的那组标出来；能删、能晒，点一组能改类型（§519）
+// 练完以后改一组的类型（§519）
+function setKindSheet(d, item, set) {
+  const now = d.items[item].sets[set].kind || "", msg = h("p", { class: "error" });
+  openSheet(`${d.items[item].exercise}第 ${set + 1} 组是哪种`, h("div", { class: "kind-pick" }, LIVE_KINDS.map(([k, t]) => h("button", { class: `btn block${now === k ? "" : " ghost"}`, type: "button", onclick: async () => {
+    try { await api(`/iron/api/record/workout/${encodeURIComponent(d.id)}/kind`, { method: "PUT", body: JSON.stringify({ item, set, kind: k }) }); render(); workoutSheet(d.id); }
+    catch (err) { msg.textContent = err.message; }
+  } }, t))), h("p", { class: "caption" }, "热身不算训练量和纪录"), msg);
+}
+// 改练过的一次（§535）：每组的数、加组删组、删动作，总时长、多累、备注；点"存"才算
+function recEditSheet(d) {
+  const val = (v) => (v === "" || v == null ? null : Number(v));
+  const E = {
+    minutes: d.minutes ?? null, rpe: d.rpe ?? null, note: d.note || "",
+    items: d.items.map((it, i) => ({ item: i, name: it.exercise, mode: it.mode, km: it.distance_km, min: it.minutes, touched: false, bySet: it.sets.length > 0,
+      sets: it.sets.length ? it.sets.map((x, j) => ({ was: j, weight_kg: x.weight_kg, reps: x.reps, seconds: x.seconds, kind: x.kind || "" }))
+        : it.mode === "cardio" ? [] : Array.from({ length: it.n || 1 }, () => ({ weight_kg: it.weight_kg ?? null, reps: 0, seconds: null, kind: "" })) })),
+  };
+  const send = () => ({ rev: d.rev, minutes: E.minutes, rpe: E.rpe, note: E.note.trim(),
+    items: E.items.map((x) => ({ item: x.item, ...(x.touched ? { sets: x.sets.map((q) => ({ ...q, reps: q.reps || 0 })) } : {}), ...(x.mode === "cardio" ? { distance_km: x.km, minutes: x.min } : {}) })) });
+  const first = JSON.stringify(send());
+  const bad = () => {
+    const out = (v, top, low = 0) => v != null && !(v >= low && v <= top);
+    if (out(E.minutes, 300, 1) && E.minutes !== d.minutes) return "总时长写 1 到 300 分钟";
+    if (!E.items.length) return "至少留一组。这次都不要了，用「删掉这次」";
+    for (const x of E.items) {
+      if (out(x.km, 300, 0.01) && x.km !== d.items[x.item].distance_km) return `${x.name}：距离写 300 公里以内`;
+      if (out(x.min, 600, 1) && x.min !== d.items[x.item].minutes) return `${x.name}：时长写 1 到 600 分钟`;
+      if (x.touched && x.sets.some((q) => !(q.reps > 0) && !(q.seconds > 0))) return `${x.name}：有一组没填${x.mode === "strength" ? "做了几次" : "多久"}`;
+      if (x.touched && x.sets.some((q) => q.weight_kg < 0)) return `${x.name}：重量不能小于 0`;
+    }
+    return "";
+  };
+  const list = h("div", { class: "rec-ed-items" }), msg = h("p", { class: "error", role: "alert" });
+  const box = (label, value, on, attrs = {}) => {
+    const el = scrub(h("input", { type: "number", class: "live-in", inputmode: "decimal", min: "0", value: value ?? "", "aria-label": label, ...attrs }));
+    el.addEventListener("input", () => { on(val(el.value)); msg.textContent = ""; });
+    return el;
+  };
+  const row = (x, q, j) => {
+    const at = (key, k = 1) => (v) => { q[key] = v == null ? (key === "reps" ? 0 : null) : k === 1 && key !== "seconds" && key !== "reps" ? v : Math.round(v * k); x.touched = true; };
+    const n = `${x.name}第 ${j + 1} 组`;
+    return h("div", { class: "rec-ed-row" }, h("span", { class: "set-n" }, { warmup: "热", drop: "减", failure: "竭" }[q.kind] || String(j + 1)),
+      x.mode === "cardio" ? [box(`${n}分钟`, q.seconds ? Math.round(q.seconds / 60) : null, at("seconds", 60), { max: "600" }), h("span", { class: "unit" }, "分钟")]
+        : x.mode === "timed" ? [box(`${n}秒数`, q.seconds, at("seconds"), { max: "3600" }), h("span", { class: "unit" }, "秒")]
+          : [box(`${n}重量`, q.weight_kg, at("weight_kg"), { max: "500", step: "0.5", placeholder: "—" }), h("span", { class: "unit" }, "公斤 ×"), box(`${n}次数`, q.reps || null, at("reps"), { max: "100", placeholder: "—" }), h("span", { class: "unit" }, "次")],
+      h("button", { class: "icon-btn", type: "button", "aria-label": `删掉${n}`, onclick: () => { x.sets.splice(j, 1); x.touched = true; if (!x.sets.length) E.items.splice(E.items.indexOf(x), 1); draw(); } }, icon("x", "xs")));
+  };
+  const draw = () => list.replaceChildren(...E.items.map((x) => h("section", { class: "rec-ed-item" },
+    h("div", { class: "hd" }, h("b", {}, x.name), h("button", { class: "link danger-link", type: "button", "aria-label": `删掉${x.name}`, onclick: () => { E.items.splice(E.items.indexOf(x), 1); draw(); } }, "删掉")),
+    x.mode === "cardio" ? h("div", { class: "rec-ed-row two" }, box(`${x.name}公里`, x.km, (v) => { x.km = v; }, { step: "0.1", placeholder: "没记" }), h("span", { class: "unit" }, "公里"),
+      ...(x.bySet ? [] : [box(`${x.name}分钟`, x.min, (v) => { x.min = v == null ? null : Math.round(v); }, { placeholder: "没记" }), h("span", { class: "unit" }, "分钟")])) : null,
+    ...x.sets.map((q, j) => row(x, q, j)),
+    x.mode === "cardio" && !x.bySet ? null : h("button", { class: "link", type: "button", onclick: () => { const q = x.sets.at(-1) || {}; x.sets.push({ weight_kg: q.weight_kg ?? null, reps: q.reps || 0, seconds: q.seconds ?? null, kind: "" }); x.touched = true; draw(); } }, icon("plus", "xs"), x.mode === "cardio" ? "加一段" : "加一组"))));
+  const chips = h("div", { class: "rpe-pick" });
+  const drawChips = () => chips.replaceChildren(...Array.from({ length: 10 }, (_, k) => h("button", { type: "button", class: E.rpe === k + 1 ? "on" : "", "aria-pressed": String(E.rpe === k + 1), onclick: () => { E.rpe = E.rpe === k + 1 ? null : k + 1; drawChips(); } }, String(k + 1))));
+  const note = h("textarea", { rows: "2", maxlength: String(Math.max(80, E.note.length)), "aria-label": "备注" });
+  note.value = E.note;
+  note.addEventListener("input", () => { E.note = note.value; });
+  const sure = h("div", { class: "btn-row", hidden: true, role: "alert" }, h("span", { class: "muted" }, "改的还没存"),
+    h("button", { class: "btn danger small", type: "button", onclick: () => workoutSheet(d.id) }, "丢掉"), h("button", { class: "btn ghost small", type: "button", onclick: () => { sure.hidden = true; } }, "接着改"));
+  const go = h("button", { class: "btn block", type: "button", onclick: async () => {
+    msg.textContent = bad();
+    if (msg.textContent) return;
+    if (JSON.stringify(send()) === first) { workoutSheet(d.id); return; }
+    go.disabled = true;
+    try { await api(`/iron/api/record/workout/${encodeURIComponent(d.id)}`, { method: "PUT", body: JSON.stringify(send()) }); cache.metrics = null; render(); workoutSheet(d.id); flash("改好了"); }
+    catch (err) { msg.textContent = `没存上：${typeof err.message === "string" ? err.message : ""}`; go.disabled = false; }  // 改的还在，能再点
+  } }, "存");
+  draw(); drawChips();
+  openSheet("改记录", h("div", { class: "sheet-stack" }, list,
+    h("div", { class: "rec-ed-row two" }, h("span", {}, "总时长"), box("总时长几分钟", E.minutes, (v) => { E.minutes = v == null ? null : Math.round(v); }, { min: "1", max: "300", placeholder: "没记" }), h("span", { class: "unit" }, "分钟")),
+    h("div", {}, h("h3", {}, "有多累（1 很轻松 … 10 到极限）"), chips), h("div", {}, h("h3", {}, "备注"), note), msg, go, sure));
+  sheetAsk = () => {
+    if (JSON.stringify(send()) === first) return false;
+    sure.hidden = false; sure.scrollIntoView?.({ block: "nearest" });
+    return true;
+  };
+}
 async function workoutSheet(id, imgs = {}) {
   const box = h("div", { class: "rec-wo" }, h("p", { class: "muted" }, "正在加载…"));
   openSheet("这次训练", box);
@@ -2052,11 +2215,15 @@ async function workoutSheet(id, imgs = {}) {
   box.replaceChildren(
     h("div", { class: "rec-wo-head" }, pic, h("div", {}, h("b", {}, d.session), h("span", { class: "rec-n" }, `${md(d.day)} ${weekdayOf(d.day)}${d.at ? ` · ${d.at} 打卡` : ""}`))),
     nums.length ? h("div", { class: "rec-wo-nums rec-n", style: `grid-template-columns:repeat(${nums.length},1fr)` }, nums.map(([v, u]) => h("div", {}, h("b", {}, String(v)), h("span", {}, u)))) : null,
-    h("div", { class: "rec-wo-items" }, d.items.map((it) => h("div", { class: "rec-wo-item" }, exThumb(it.exercise),
+    h("div", { class: "rec-wo-items" }, d.items.map((it, i) => h("div", { class: "rec-wo-item" }, exThumb(it.exercise),
       h("div", {}, h("div", { class: "hd" }, h("b", {}, it.exercise), it.pr ? h("span", { class: "rec-tag" }, "破纪录") : null),
-        it.sets.length ? h("div", { class: "rec-sets rec-n" }, it.sets.map((x) => h("i", { class: x.pr ? "pr" : "" }, setText(x)))) : h("span", { class: "muted" }, it.line))))),
+        it.sets.length ? h("div", { class: "rec-sets rec-n" }, it.sets.map((x, j) => h("button", { type: "button", class: x.pr ? "pr" : "", title: "改成热身、递减或力竭", onclick: () => setKindSheet(d, i, j) },
+          `${x.kind ? `${LIVE_KINDS.find(([k]) => k === x.kind)?.[1]} ` : ""}${setText(x)}`))) : h("span", { class: "muted" }, it.line),
+        it.sets.map((x, j) => (x.look ? h("p", { class: "caption" }, `第 ${j + 1} 组：${x.look}`) : null)))))),  // 摄像头看完的总结（§558）
+    d.source ? h("p", { class: "rec-note" }, `从 ${LOG_APPS[d.source]} 导入`) : null,
     d.note ? h("p", { class: "rec-note" }, `备注：${d.note}`) : null,
     msg,
+    h("button", { class: "btn ghost block", type: "button", onclick: () => recEditSheet(d) }, icon("edit", "sm"), "改记录"),
     h("div", { class: "rec-wo-btns" }, del, h("button", { class: "btn block", type: "button", onclick: () => shareSheet(d.id) }, icon("upload", "sm"), "晒一下")));
 }
 
@@ -3180,7 +3347,7 @@ function avCover(lib, pics, part) {
 }
 function avCoverImg(c) {
   const st = c.pos ? `object-position:${c.pos}${c.s ? `;transform:scale(${c.s});transform-origin:${c.o}` : ""}` : null;
-  return h("img", { src: c.url, alt: "", loading: "lazy", style: st, title: c.credit ? `照片：${c.credit.author}，${c.credit.license}` : null });
+  return h("img", { src: c.url, alt: "", loading: "lazy", style: st, title: c.credit ? `照片：${[c.credit.author, c.credit.license].filter(Boolean).join("，")}` : null });
 }
 // 一排能横滑的部位卡：部位名和"N 个动作"，选中的描边写"正在看"
 function avStrip(lib, pics, byPart, sel, pick) {
@@ -3332,7 +3499,7 @@ async function shrinkPhoto(file) {
   } catch { return file; }
 }
 
-// 饮食账单（§251，取代 §125、§248 的布局）：余额 → 今天吃的（右边拍照、记一顿、改计划三个按钮；下面常吃的一排）→ 一条时间线；
+// 饮食账单（§251，取代 §125、§248 的布局）：余额 → 今天吃的（底下一个「拍一顿」；下面常吃的一排）→ 一条时间线；
 // 记一顿从底下拉出（§248 的那张表），改计划是一页（#home/eat-plan）
 async function food(view) {
   const [day, m] = await Promise.all([api("/iron/api/meals"), metrics().then(byKey).catch(() => ({}))]);
@@ -3354,10 +3521,9 @@ async function food(view) {
       onclick: async () => { const k = mealKindNow(); try { redraw(await api("/iron/api/meals/usual", { method: "POST", body: JSON.stringify({ id: u.id, kind: k }) })); flash(`记下了：${k} · ${u.name}`); } catch (err) { flash(err.message); } } },
       foodTile(u.name, u.image, "", "sm"), h("span", {}, u.name), h("small", { class: "num" }, String(Math.round(u.kcal))))));
   }).catch(() => {});
-  // 记一顿的两个按钮停在底栏上面（§434，和 App 一样）
-  const acts = h("div", { class: "dock" },
-    h("button", { class: "btn", type: "button", onclick: () => record({ camera: true }) }, icon("camera", "sm"), "拍一顿"),
-    h("button", { class: "btn ghost", type: "button", onclick: () => record() }, "手动记"));
+  // 只有一个按钮，停在底栏上面；手动记在里面（§555，和 App 一样）
+  const acts = h("div", { class: "dock one" },
+    h("button", { class: "btn", type: "button", onclick: () => record() }, icon("camera", "sm"), "拍一顿"));
   view.append(budget, dietReviewLine(),
     h("div", { class: "dz-head" }, h("h2", {}, "今天吃的"), h("a", { class: "link", href: "#home/eat-plan" }, "饮食计划")),
     usual, line, acts);
@@ -4158,7 +4324,7 @@ function foodTile(name, image, cat = "", size = "") {
 function imageCredit(image) {
   if (!image?.url) return null;
   return h("p", { class: "caption img-credit" }, "图：", image.page ? h("a", { href: image.page, target: "_blank", rel: "noopener" }, image.author || "Wikimedia Commons") : image.author,
-    ` · ${image.license}`);
+    image.license ? ` · ${image.license}` : null);
 }
 
 
@@ -4169,6 +4335,7 @@ const mealLine = (f) => ({ name: f.name, grams: Math.round(f.grams), oil: f.oil 
   k100: f.grams ? (f.macros.kcal / f.grams) * 100 : 0, unit: f.unit || "", unit_g: f.unit_g || 0, how: f.how || "", box: f.box || null,
   m100: f.grams ? { p: (f.macros.protein_g / f.grams) * 100, c: (f.macros.carbs_g / f.grams) * 100, f: (f.macros.fat_g / f.grams) * 100 } : null });
 const canPortion = (x) => x.unit_g > 0 && x.unit !== "克";
+const inPortion = (x) => (x.how === "按份" || x.how === "自填") && canPortion(x);  // 自填（§555）：他自己写的一份多少千卡，没有克数
 // 切回按份：落到最近一档，论个的落到最近的半个
 function snapPortion(x) {
   const r = x.grams / x.unit_g;
@@ -4177,143 +4344,174 @@ function snapPortion(x) {
   x.grams = Math.round(n * x.unit_g); x.how = "按份";
 }
 
-// 记一顿（§248，取代饮食页上拍照记 / 写一句 / 从图鉴选三个入口）：照片、哪一餐、几点、备注 → 认一下 → 逐样克数（能拖能填）、
-// 能删、能从库里加 → 记下。点下面一条的替换图标，那一条带回这里，记下后替掉它（原来那条留底）
+// 记一顿、替换（§533，照片当界面，取代 §248 的长表单）：上面照片、菜名贴在菜上，下面今天还能吃多少；点哪样改哪样。
+// 选完照片就认；没照片的那顿一样一条；替换直接打开原来那顿，记下后替掉它（原来那条留底）
+// st.hand（§555）：取景框下面点了「手动记」：写一句、搜食物库、自己填，都加进这一顿，后加的接在后面
 function mealForm(getDay, redraw) {
-  const st = { photo: null, kind: mealKindNow(), lines: [], whole: null, est: null, replacing: null, sel: null, sure: new Set() };
-  const board = h("div", { class: "pr", hidden: true });
-  let url = "";
-  const box = h("div", { class: "meal-form" });
-  let when = timePick();
+  const st = { hand: false, photo: null, old: null, kind: mealKindNow(), lines: [], whole: null, est: null, replacing: null, sel: null, sure: new Set(), busy: false, panel: "", said: "" };
+  let url = "", turn = 0, when = timePick();
   const file = h("input", { type: "file", accept: "image/jpeg,image/png,image/webp", class: "sr-only", "aria-label": "传一张照片" });
-  const shot = h("span", { class: "mf-shot" }, icon("camera"), h("small", {}, "传照片"));
-  const dropShot = h("button", { class: "link mf-shot-off", type: "button", hidden: true, onclick: () => { st.photo = null; drawShot(); } }, "去掉照片");
-  const note = h("textarea", { class: "mf-note", rows: "2", maxlength: "120", placeholder: "备注：吃了什么、多少，比如一碗牛肉面吃了一半", "aria-label": "备注" });
+  const stage = h("div", { class: "mf-stage" });
+  const slot = h("button", { class: "mf-when", type: "button", onclick: () => open("when") });
+  const board = h("div", { class: "mf-board" });
+  const list = h("div", { class: "mf-lines" });
+  const panel = h("div", { class: "mf-panel" });
+  const usual = h("div", { class: "mf-usual", hidden: true });
   const msg = h("div", { class: "muted mf-msg", role: "status" });
-  const banner = h("div", { class: "mf-replacing", hidden: true });
-  const kinds = h("div", { class: "mf-kinds" });
-  const timeBox = h("div", { class: "mf-time" }, when.el);
-  const list = h("div", { class: "mr-list mf-lines" });
-  const total = h("b", { class: "num" });
-  const drawShot = () => {
-    if (url) URL.revokeObjectURL(url);
-    url = st.photo ? URL.createObjectURL(st.photo) : "";
-    shot.replaceChildren(...(st.photo ? [h("img", { src: url, alt: "这一顿的照片" })]
-      : st.replacing?.has_photo ? [h("small", {}, "沿用原来的照片")] : [icon("camera"), h("small", {}, "传照片")]));
-    shot.classList.toggle("on", !!st.photo);
-    dropShot.hidden = !st.photo;
+  const note = h("input", { type: "text", class: "mf-note", maxlength: "120", enterkeyhint: "go", placeholder: "一碗牛肉面，吃了一半", "aria-label": "说一句吃了什么" });
+  const tell = (text, bad = false) => { msg.className = `${bad ? "error" : "muted"} mf-msg`; msg.textContent = text; };
+  const kc = (x) => Math.round((x.k100 * x.grams) / 100);
+  const on = () => st.lines.filter((x) => !x.off);
+  const kcal = () => (st.whole ? st.whole.kcal : on().reduce((a, x) => a + (x.k100 * x.grams) / 100, 0));
+  const has = () => !!(st.whole || st.lines.length);
+  const guess = (x) => x.est100 && x.how !== "自填" && !st.sure.has(x);
+  const amount = (x) => {
+    if (x.off) return "没吃";
+    if (!inPortion(x)) return `${x.grams} 克`;
+    const r = x.grams / x.unit_g;
+    if (COUNTED.has(x.unit)) return r === 0.5 ? `半${x.unit}` : `${+r.toFixed(1)} ${x.unit}`;
+    const u = x.unit === "碗" || x.unit === "盘" ? x.unit : "份", i = TIER_K.findIndex((k) => Math.abs(k - r) < 0.05);
+    return i >= 0 ? `${"小一大"[i]}${u}` : r === 0.5 ? `半${u}` : `${+r.toFixed(1)} ${u}`;
   };
-  file.addEventListener("change", async () => {
-    const f = file.files[0]; file.value = "";
-    if (!f) return;
-    if (!/^image\/(jpeg|png|webp)$/.test(f.type)) { msg.className = "error mf-msg"; msg.textContent = "照片只支持 JPG、PNG、WebP"; return; }
-    const p = await shrinkPhoto(f);
-    if (p.size > 5 * MB) { msg.className = "error mf-msg"; msg.textContent = "照片太大了，换一张试试"; return; }
-    st.photo = p; msg.textContent = ""; drawShot();
-  });
-  const drawKinds = () => kinds.replaceChildren(pills(MEAL_KINDS, st.kind, (v) => { st.kind = v; drawKinds(); }));
-  const sum = () => {
-    const k = st.whole ? st.whole.kcal : st.lines.reduce((a, x) => a + (x.k100 * x.grams) / 100, 0);
-    total.textContent = `${Math.round(k)} kcal`;
-    save.disabled = !st.whole && !st.lines.length;
-    drawBoard(k);
+  const reveal = () => list.querySelector(".mf-edit")?.scrollIntoView({ block: "nearest", behavior: "smooth" });  // 别让展开的那条压在"记下"底下
+  const pick = (x) => { st.sel = st.sel === x ? null : x; st.panel = ""; draw(); reveal(); };
+  const open = (p) => { st.panel = st.panel === p ? "" : p; st.sel = null; draw(); if (st.panel === "say") note.focus(); };
+
+  // 改一样的分量（§360 的两种记法）：按份点选、按个加减、自己填克数
+  const editor = (x) => {
+    const byPortion = inPortion(x);
+    const mode = canPortion(x) && x.how !== "自填" ? h("button", { class: "link mr-mode", type: "button",
+      onclick: () => { if (byPortion) x.how = "称重"; else snapPortion(x); draw(); } }, byPortion ? "填克数" : "按份") : null;
+    const kcalOf = (g) => Math.round((x.k100 * g) / 100);
+    const step = (less, mid, more, a, b) => h("div", { class: "mf-step" },
+      h("button", { type: "button", "aria-label": `${x.name}${a}`, onclick: less }, "−"), mid,
+      h("button", { type: "button", "aria-label": `${x.name}${b}`, onclick: more }, "+"));
+    let ctl;
+    if (byPortion && COUNTED.has(x.unit)) {
+      const n = x.grams / x.unit_g;
+      const setN = (v) => { x.grams = Math.min(3000, Math.round(Math.min(20, Math.max(0.5, v)) * x.unit_g)); draw(); };
+      ctl = step(() => setN(n > 1 ? n - 1 : 0.5), h("b", {}, amount(x)), () => setN(n < 1 ? 1 : n + 1), `少一${x.unit}`, `多一${x.unit}`);
+    } else if (byPortion) {
+      const r = x.grams / x.unit_g, u = x.unit === "碗" || x.unit === "盘" ? x.unit : "份";
+      const tier = (label, g, sel) => h("button", { class: `mf-tier${sel ? " on" : ""}`, type: "button", "aria-pressed": String(sel), onclick: () => { x.grams = g; draw(); } },
+        label, h("small", {}, `${kcalOf(g)} 千卡`));
+      // 半份、两碗这类不在三档里的：记住它，多一个档，点了别的档也能点回来
+      if (TIER_K.every((k) => Math.abs(r - k) >= 0.05)) x.offTier = x.grams;
+      const ro = x.offTier ? x.offTier / x.unit_g : 0;
+      const opts = TIER_K.map((k, j) => [k, tier(`${"小一大"[j]}${u}`, Math.round(k * x.unit_g), Math.abs(r - k) < 0.05)]);
+      if (x.offTier) opts.push([ro, tier(ro === 0.5 ? `半${u}` : `${+ro.toFixed(1)} ${u}`, x.offTier, Math.abs(x.grams - x.offTier) < 1)]);
+      ctl = h("div", { class: "mf-tiers", role: "group", "aria-label": `${x.name}吃了多少` }, ...opts.sort((a, b) => a[0] - b[0]).map((o) => o[1]));
+    } else {
+      const g = scrub(h("input", { type: "number", inputmode: "numeric", min: "1", max: "3000", step: "1", value: String(x.grams), "aria-label": `${x.name}多少克`, class: "mr-g" }), { step: 5 });
+      const setG = (v) => { x.grams = Math.min(3000, Math.max(1, Math.round(v) || 1)); x.how = "称重"; g.value = String(x.grams); show(); };
+      g.addEventListener("input", () => { const v = Number(g.value); if (v > 0) { x.grams = Math.min(3000, Math.round(v)); x.how = "称重"; show(); } });
+      g.addEventListener("change", () => setG(Number(g.value)));
+      ctl = step(() => setG(x.grams - 10), h("label", { class: "mr-gbox" }, g, h("small", {}, "克")), () => setG(x.grams + 10), "少 10 克", "多 10 克");
+    }
+    return h("div", { class: "mf-edit" },
+      h("div", { class: "mf-edit-h" }, h("b", {}, x.name), x.off ? null : mode,
+        h("button", { class: "link", type: "button", onclick: () => { x.off = !x.off; draw(); } }, x.off ? "加回来" : "没吃这个")),
+      x.off ? null : ctl);
   };
-  // 拍照认完（§466）：照片上菜名贴在菜上、最大的字是吃完还能吃多少、营养一条彩条、估的问一句；点菜名跳到下面那一行改
-  const drawBoard = (kcal) => {
-    board.hidden = !(st.photo && !st.whole && st.lines.length);
-    if (board.hidden) { board.replaceChildren(); return; }
-    const kc = (x) => Math.round((x.k100 * x.grams) / 100);
-    if (st.sel != null && st.sel >= st.lines.length) st.sel = null;
-    [...list.children].forEach((r, j) => r.classList.toggle("pr-on", j === st.sel));
-    const pick = (i) => { st.sel = st.sel === i ? null : i; drawBoard(kcal); if (st.sel != null) list.children[i]?.scrollIntoView({ block: "nearest", behavior: "smooth" }); };
-    const guess = (x) => x.est100 && !st.sure.has(x);
-    const tag = (x, i) => h("button", { class: `pr-tag${st.sel === i ? " on" : ""}`, type: "button", "aria-pressed": String(st.sel === i),
-      "aria-label": `${x.name}，${kc(x)} 千卡${guess(x) ? "，估的" : ""}，点一下改`, onclick: () => pick(i),
-      style: x.box ? `left:${Math.min(86, Math.max(14, (x.box[0] + x.box[2]) / 20))}%;top:${Math.min(84, Math.max(4, (x.box[1] + x.box[3]) / 20))}%` : "" },
-      x.box ? h("i") : null, h("span", {}, x.name, h("b", { class: "num" }, String(kc(x))), guess(x) ? h("em", {}, "估") : null));
-    const sel = st.sel != null ? st.lines[st.sel] : null;
-    const pic = h("div", { class: "pr-pic" }, h("img", { src: url, alt: "这一顿的照片" }),
-      sel?.box ? h("div", { class: "pr-hole", style: `left:${sel.box[0] / 10}%;top:${sel.box[1] / 10}%;width:${(sel.box[2] - sel.box[0]) / 10}%;height:${(sel.box[3] - sel.box[1]) / 10}%` }) : null,
-      ...st.lines.map((x, i) => (x.box ? tag(x, i) : null)),
-      st.lines.some((x) => !x.box) ? h("div", { class: "pr-strip" }, ...st.lines.map((x, i) => (x.box ? null : tag(x, i)))) : null);
-    const d = getDay(), target = d?.target?.kcal || 0;
+
+  // 照片按格子裁满，菜的位置跟着换算；标签挤在一起时往下挪
+  const place = () => {
+    const pic = stage.querySelector(".mf-pic"), img = pic?.querySelector("img");
+    if (!img?.naturalWidth || !pic.clientWidth) return;
+    const W = pic.clientWidth, H = pic.clientHeight, k = Math.max(W / img.naturalWidth, H / img.naturalHeight), w = img.naturalWidth * k, t = img.naturalHeight * k;
+    const boxes = st.lines.filter((x) => x.box).map((x) => x.box);
+    const mid = (a, b) => (boxes.length ? (Math.min(...boxes.map((v) => v[a])) + Math.max(...boxes.map((v) => v[b]))) / 2000 : 0.5);
+    const dx = Math.min(0, Math.max(W - w, W / 2 - mid(0, 2) * w)), dy = Math.min(0, Math.max(H - t, H / 2 - mid(1, 3) * t));
+    img.style.cssText = `width:${w}px;height:${t}px;left:${dx}px;top:${dy}px`;
+    const at = (v) => [v[0] / 1000 * w + dx, v[1] / 1000 * t + dy, v[2] / 1000 * w + dx, v[3] / 1000 * t + dy];
+    const hole = pic.querySelector(".mf-hole");
+    if (hole) {
+      const [l, u, r, b] = at(st.sel.box).map((v, i) => Math.min((i % 2 ? H - 32 : W - 6), Math.max(6, v)));
+      hole.style.cssText = `left:${l}px;top:${u}px;width:${Math.max(0, r - l)}px;height:${Math.max(0, b - u)}px`;
+    }
+    const strip = pic.querySelector(".mf-strip"), low = H - 36 - (strip ? strip.offsetHeight + 8 : 0), done = [];
+    const tags = [...pic.querySelectorAll(".mf-tag[data-i]")].map((el) => {
+      const [l, u, r, b] = at(st.lines[el.dataset.i].box), hw = el.offsetWidth / 2;
+      return { el, hw, hh: el.offsetHeight / 2, x: Math.min(W - hw - 8, Math.max(hw + 8, (l + r) / 2)), y: (u + b) / 2 };
+    }).sort((a, b) => a.y - b.y);
+    for (const g of tags) {
+      const top = 66 + g.hh, end = low - g.hh, clash = (y) => done.some((d) => Math.abs(d.x - g.x) < d.hw + g.hw + 4 && Math.abs(d.y - y) < d.hh + g.hh + 4);
+      const y0 = Math.min(end, Math.max(top, g.y));
+      g.y = y0;
+      for (let d = 0; d <= H && clash(g.y); d += 4) g.y = y0 + d <= end && !clash(y0 + d) ? y0 + d : y0 - d >= top && !clash(y0 - d) ? y0 - d : g.y;
+      done.push(g);
+      g.el.style.left = `${g.x}px`; g.el.style.top = `${g.y}px`;
+    }
+  };
+  const drawStage = () => {
+    const bare = !url && (st.hand || has() || !!st.replacing);
+    stage.classList.toggle("bare", bare);
+    stage.classList.toggle("free", !url && !bare);
+    if (bare) { stage.replaceChildren(); return; }
+    if (!url) {
+      stage.replaceChildren(h("button", { class: "mf-find", type: "button", onclick: () => file.click() }, h("i"), h("i"), h("i"), h("i"),
+        h("span", { class: "mf-shut" }, icon("camera")), h("b", {}, "拍这一顿")));
+      return;
+    }
+    const tag = (x, i) => h("button", { class: `mf-tag${st.sel === x ? " on" : ""}${x.off ? " off" : ""}`, type: "button", "aria-pressed": String(st.sel === x), "data-i": x.box ? String(i) : null,
+      "aria-label": `${x.name}，${kc(x)} 千卡${guess(x) ? "，估的" : ""}，点一下改`, onclick: (e) => { e.stopPropagation(); pick(x); } },
+      x.name, h("b", {}, String(kc(x))), guess(x) ? h("em", {}, "估") : null);
+    const loose = st.busy ? [] : st.lines.filter((x) => !x.box);
+    const same = stage.querySelector(`.mf-pic img[src="${url}"]`);
+    const img = same || h("img", { src: url, alt: "这一顿的照片" });
+    img.onload = place;
+    stage.replaceChildren(h("div", { class: "mf-pic", onclick: () => { if (st.sel) pick(st.sel); } }, img,
+      st.busy ? h("div", { class: "mf-scan" }) : null,
+      !st.busy && st.sel?.box ? h("div", { class: "mf-hole" }) : null,
+      ...(st.busy ? [] : st.lines.map((x, i) => (x.box ? tag(x, i) : null))),
+      loose.length ? h("div", { class: "mf-strip" }, ...loose.map((x) => tag(x))) : null));
+    place();
+  };
+  const drawBoard = () => {
+    board.hidden = !has() || st.busy;
+    if (board.hidden) return;
+    const k = kcal(), d = getDay(), target = d?.target?.kcal || 0, was = st.replacing ? Math.round(st.replacing.macros.kcal) : null;
     const before = d ? d.totals.kcal - (st.replacing && d.meals.some((m) => m.id === st.replacing.id) ? st.replacing.macros.kcal : 0) : 0;
-    const left = target ? Math.round(target - before - kcal) : null;
-    const g = (k) => st.lines.reduce((a, x) => a + ((x.m100?.[k] || 0) * x.grams) / 100, 0);
-    const mac = [["蛋白质", g("p"), 4, "p"], ["碳水", g("c"), 4, "c"], ["脂肪", g("f"), 9, "f"]];
-    const big = [...st.lines].sort((a, b) => kc(b) - kc(a)).slice(0, 2).map((x) => x.name);
-    const ask = st.lines.find(guess);
-    board.replaceChildren(pic,
-      h("div", { class: "pr-head" },
-        h("div", {}, h("small", { class: "muted" }, left == null ? "这顿" : left >= 0 ? "吃完这顿，今天还能吃" : "吃完这顿，今天多了"),
-          h("b", { class: "num pr-big" }, String(left == null ? Math.round(kcal) : Math.abs(left)), h("small", {}, " 千卡"))),
-        left == null ? null : h("div", { class: "pr-meal" }, h("small", { class: "muted" }, "这顿"), h("b", { class: "num" }, String(Math.round(kcal)), h("small", {}, " 千卡")))),
-      target ? h("div", { class: "pr-day", role: "img", "aria-label": `今天目标 ${Math.round(target)} 千卡，之前吃了 ${Math.round(before)}，这顿 ${Math.round(kcal)}` },
-        h("i", { style: `width:${Math.min(100, (before / target) * 100)}%` }), h("i", { style: `width:${Math.max(0, Math.min(100 - (before / target) * 100, (kcal / target) * 100))}%` })) : null,
-      target ? h("div", { class: "pr-dayl muted" }, h("small", {}, `之前 ${Math.round(before)} ＋ 这顿`), h("small", {}, `目标 ${Math.round(target)}`)) : null,
+    const left = target ? Math.round(target - before - k) : null, now = Math.round(k);
+    const g = (key, full) => (st.whole ? st.whole[full] || 0 : on().reduce((a, x) => a + ((x.m100?.[key] || 0) * x.grams) / 100, 0));
+    const mac = [["蛋白质", g("p", "protein_g"), 4, "p"], ["碳水", g("c", "carbs_g"), 4, "c"], ["脂肪", g("f", "fat_g"), 9, "f"]];
+    const big = [...on()].sort((a, b) => kc(b) - kc(a)).slice(0, 2).map((x) => x.name);
+    const old = was != null && was !== now ? h("s", {}, String(was)) : null;
+    board.replaceChildren(
+      h("div", { class: "mf-head" },
+        h("div", {}, h("small", {}, left == null ? "这顿" : left >= 0 ? "吃完这顿，今天还能吃" : "吃完这顿，今天多了"),
+          h("b", { class: "mf-big" }, String(left == null ? now : Math.abs(left)))),
+        left == null ? old : h("div", { class: "mf-now" }, h("small", {}, "这顿"), h("span", {}, old, h("b", {}, String(now)), " 千卡"))),
+      target ? h("div", { class: "pr-day", role: "img", "aria-label": `今天目标 ${Math.round(target)} 千卡，之前吃了 ${Math.round(before)}，这顿 ${now}` },
+        h("i", { style: `width:${Math.min(100, (before / target) * 100)}%` }), h("i", { style: `width:${Math.max(0, Math.min(100 - (before / target) * 100, (k / target) * 100))}%` })) : null,
       h("div", { class: "pr-bar", role: "img", "aria-label": mac.map(([n, v]) => `${n} ${Math.round(v)} 克`).join("，") },
         ...mac.map(([n, v, per, c]) => h("i", { class: `pr-${c}`, style: `flex-grow:${Math.max(0.01, v * per)}` }))),
-      h("div", { class: "pr-leg" }, ...mac.map(([n, v, , c]) => h("span", {}, h("i", { class: `pr-${c}` }), `${n} `, h("b", { class: "num" }, `${Math.round(v)} 克`)))),
-      big.length ? h("p", { class: "pr-line" }, `这顿的大头是${big.join("和")}。`) : null,
-      g("p") >= 25 ? h("p", { class: "pr-line" }, `蛋白质 ${Math.round(g("p"))} 克，这顿够了。`) : null,
-      ask ? h("div", { class: "pr-ask" }, h("span", {}, `${ask.name}库里没有，按估算 ${kc(ask)} 千卡，分量对吗？`),
-        h("button", { class: "pr-y", type: "button", onclick: () => { st.sure.add(ask); drawBoard(kcal); } }, "对"),
-        h("button", { type: "button", onclick: () => { st.sure.add(ask); pick(st.lines.indexOf(ask)); } }, "改")) : null);
+      h("div", { class: "pr-leg" }, ...mac.map(([n, v, , c]) => h("span", {}, h("i", { class: `pr-${c}` }), `${n} `, h("b", {}, `${Math.round(v)} 克`)))),
+      url && !st.sel && !st.panel && big.length ? h("p", { class: "mf-line" }, `这顿的大头是${big.join("和")}。${g("p") >= 25 ? "蛋白质够了。" : ""}`) : null);
   };
-  const drawLines = () => {
-    if (st.whole) {
-      list.replaceChildren(h("div", { class: "mr-row" }, h("span", { class: "mr-name" }, st.est?.name || "这一顿"), h("span"),
-        h("span", { class: "mr-kcal num" }, `${Math.round(st.whole.kcal)} kcal`),
-        h("button", { class: "icon-btn mr-del", type: "button", "aria-label": "去掉", onclick: () => { st.whole = null; st.est = null; drawLines(); } }, icon("close", "xs"))));
-      sum(); return;
-    }
-    list.replaceChildren(...st.lines.map((x, i) => {
-      const kcalOf = (g) => Math.round((x.k100 * g) / 100);
-      const kc = h("span", { class: "mr-kcal num" });
-      const show = () => { kc.textContent = `${kcalOf(x.grams)} kcal`; sum(); };
-      const byPortion = x.how === "按份" && canPortion(x);
-      // 两种记法（§360）：按份点选、自己填克数，每行能切
-      const mode = canPortion(x) ? h("button", { class: "link mr-mode", type: "button",
-        onclick: () => { if (byPortion) x.how = "称重"; else snapPortion(x); drawLines(); } }, byPortion ? "填克数" : "按份") : null;
-      let ctl, tiers = null;
-      if (byPortion && COUNTED.has(x.unit)) {
-        const n = x.grams / x.unit_g;
-        const setN = (v) => { x.grams = Math.min(3000, Math.round(Math.min(20, Math.max(0.5, v)) * x.unit_g)); drawLines(); };
-        ctl = h("span", { class: "mr-step" },
-          h("button", { class: "mr-b", type: "button", "aria-label": `${x.name}少一${x.unit}`, onclick: () => setN(n > 1 ? n - 1 : 0.5) }, "−"),
-          h("b", { class: "mr-count num" }, n === 0.5 ? `半${x.unit}` : `${+n.toFixed(1)} ${x.unit}`),
-          h("button", { class: "mr-b", type: "button", "aria-label": `${x.name}多一${x.unit}`, onclick: () => setN(n < 1 ? 1 : n + 1) }, "+"));
-      } else if (byPortion) {
-        const r = x.grams / x.unit_g, u = x.unit === "碗" || x.unit === "盘" ? x.unit : "份";
-        ctl = h("span");
-        const pill = (label, g, on) => h("button", { class: `pill${on ? " on" : ""}`, type: "button", "aria-pressed": String(on), onclick: () => { x.grams = g; drawLines(); } },
-          label, h("small", { class: "num" }, `${kcalOf(g)} kcal`));
-        // 半份、两碗这类不在三档里的：记住它，多一个档，点了别的档也能点回来
-        if (TIER_K.every((k) => Math.abs(r - k) >= 0.05)) x.off = x.grams;
-        const ro = x.off ? x.off / x.unit_g : 0;
-        const opts = TIER_K.map((k, j) => [k, pill(`${"小一大"[j]}${u}`, Math.round(k * x.unit_g), Math.abs(r - k) < 0.05)]);
-        if (x.off) opts.push([ro, pill(ro === 0.5 ? `半${u}` : `${+ro.toFixed(1)} ${u}`, x.off, Math.abs(x.grams - x.off) < 1)]);
-        tiers = h("div", { class: "mr-tiers", role: "group", "aria-label": `${x.name}吃了多少` }, ...opts.sort((a, b) => a[0] - b[0]).map((o) => o[1]));
-      } else {
-        const g = scrub(h("input", { type: "number", inputmode: "numeric", min: "1", max: "3000", step: "1", value: String(x.grams), "aria-label": `${x.name}多少克`, class: "mr-g" }), { step: 5 });
-        const setG = (v) => { x.grams = Math.min(3000, Math.max(1, Math.round(v) || 1)); x.how = "称重"; g.value = String(x.grams); show(); };
-        g.addEventListener("input", () => { const v = Number(g.value); if (v > 0) { x.grams = Math.min(3000, Math.round(v)); x.how = "称重"; show(); } });
-        g.addEventListener("change", () => setG(Number(g.value)));
-        ctl = h("span", { class: "mr-step" },
-          h("button", { class: "mr-b", type: "button", "aria-label": `${x.name}少 10 克`, onclick: () => setG(x.grams - 10) }, "−"),
-          h("label", { class: "mr-gbox" }, g, h("small", {}, "g")),
-          h("button", { class: "mr-b", type: "button", "aria-label": `${x.name}多 10 克`, onclick: () => setG(x.grams + 10) }, "+"));
-      }
-      show();
-      return h("div", { class: "mr-row" }, h("span", { class: "mr-name" }, x.name, mode), ctl, kc,
-        h("button", { class: "icon-btn mr-del", type: "button", "aria-label": `删掉${x.name}`, onclick: () => { st.lines.splice(i, 1); st.sel = null; drawLines(); } }, icon("close", "xs")),
-        tiers);
-    }));
-    sum();
+  const drawList = () => {
+    const ask = st.busy || st.sel || st.panel ? null : on().find(guess);
+    const asking = ask ? h("div", { class: "pr-ask" }, h("span", {}, `${ask.name}库里没有，按估算 ${kc(ask)} 千卡，分量对吗？`),
+      h("button", { class: "pr-y", type: "button", onclick: () => { st.sure.add(ask); draw(); } }, "对"),
+      h("button", { type: "button", onclick: () => { st.sure.add(ask); pick(ask); } }, "改")) : null;
+    if (st.busy) { list.replaceChildren(); return; }
+    if (url) { list.replaceChildren(...[st.sel ? editor(st.sel) : asking].filter(Boolean)); return; }
+    list.replaceChildren(...[...st.lines.map((x) => h("div", { class: `mf-item${st.sel === x ? " on" : ""}${x.off ? " off" : ""}` },
+      h("button", { class: "mf-row", type: "button", "aria-expanded": String(st.sel === x), "aria-label": `${x.name}，${amount(x)}，${kc(x)} 千卡，点一下改`, onclick: () => pick(x) },
+        foodTile(x.name, null, "", "sm"), h("span", {}, h("b", {}, x.name), h("small", {}, amount(x))), h("strong", {}, String(kc(x)))),
+      st.sel === x ? editor(x) : null)), asking].filter(Boolean));
   };
+
   // 加一样：在食物库和我的食物里搜（不认也能直接加着记）
-  const q = h("input", { type: "search", placeholder: "加一样：搜米饭、鸡蛋…", "aria-label": "加一样" });
+  const q = h("input", { type: "search", class: "mf-note", placeholder: "加一样：搜米饭、鸡蛋…", "aria-label": "加一样" });
   const hits = h("div", { class: "fl-hits" });
+  const addFood = (f) => {
+    const p = f.per100;
+    const x = { name: f.name, grams: Math.round(f.unit_g), oil: "正常", food_id: f.id, est100: null, k100: p.kcal, m100: { p: p.protein_g || 0, c: p.carbs_g || 0, f: p.fat_g || 0 },
+      unit: f.unit || "", unit_g: f.unit_g || 0, how: f.unit === "克" ? "" : "按份", box: null };
+    st.whole = null; st.lines.push(x);
+    q.value = ""; hits.replaceChildren(); st.panel = st.hand ? st.panel : ""; st.sel = x; tell(""); draw(); reveal();
+  };
   let timer = 0;
   q.addEventListener("input", () => {
     clearTimeout(timer);
@@ -4321,83 +4519,182 @@ function mealForm(getDay, redraw) {
       const s = q.value.trim();
       if (!s) { hits.replaceChildren(); return; }
       const r = await api(`/iron/api/foods?q=${encodeURIComponent(s)}`).catch(() => ({ foods: [] }));
-      hits.replaceChildren(...(r.foods.length ? r.foods.slice(0, 6).map((f) => h("button", { class: "fl-hit", type: "button", onclick: () => {
-        st.whole = null;
-        st.lines.push({ name: f.name, grams: Math.round(f.unit_g), oil: "正常", food_id: f.id, est100: null, k100: f.per100.kcal,
-          unit: f.unit || "", unit_g: f.unit_g || 0, how: f.unit === "克" ? "" : "按份" });
-        q.value = ""; hits.replaceChildren(); drawLines();
-      } }, h("span", { class: "fh-text" }, h("span", {}, f.name, f.mine ? h("em", { class: "mine-tag" }, "我的") : null), h("small", { class: "muted num" }, `${f.per100.kcal} kcal / 100 g`))))
-        : [h("p", { class: "caption" }, "库里没找到，换个叫法试试")]));
+      if (q.value.trim() !== s) return;
+      hits.replaceChildren(...(r.foods.length ? r.foods.slice(0, 6).map((f) => h("button", { class: "fl-hit", type: "button", onclick: () => addFood(f) }, h("span", { class: "fh-text" }, h("span", {}, f.name, f.mine ? h("em", { class: "mine-tag" }, "我的") : null), h("small", { class: "muted" }, `${f.per100.kcal} 千卡 / 100 克`))))
+        : [h("p", { class: "caption" }, st.hand ? "库里没找到，换个叫法，或者自己填" : "库里没找到，换个叫法试试")]));
     }, 200);
   });
-  const look = h("button", { class: "btn ghost", type: "button", onclick: async () => {
-    const said = note.value.trim();
-    if (!said && !st.photo) { msg.className = "error mf-msg"; msg.textContent = "传张照片或写一句备注再认"; return; }
-    const form = new FormData();
+
+  // 手动记里写的一句：认出来的接在已经加好的后面
+  const look = async () => {
+    const said = note.value.trim(), photo = st.photo || st.old;
+    if (!said && !photo) { tell("说一句吃了什么，或者拍一张", true); return; }
+    const mine = ++turn, form = new FormData();
     form.append("said", said); form.append("kind", st.kind);
-    if (st.photo) form.append("photo", st.photo, "meal.jpg");
-    look.disabled = true; msg.className = "muted mf-msg";
+    if (photo) form.append("photo", photo, "meal.jpg");
+    st.busy = true; st.sel = null; st.panel = ""; draw();
+    msg.className = "muted mf-msg";
     msg.replaceChildren(h("span", { class: "typing" }, h("i"), h("i"), h("i")), h("span", {}, " IronM 在认…"));
     try {
-      const r = await send("/iron/api/meals/estimate", form);
-      const est = r.meal;
-      st.est = est;
-      st.lines = (est.foods || []).map(mealLine);
-      st.whole = st.lines.length ? null : est.macros;
-      st.sel = null; st.sure = new Set();
-      msg.replaceChildren(); drawLines();
-    } catch (err) { msg.className = "mf-msg"; msg.replaceChildren(errLine(err)); }
-    finally { look.disabled = false; }
-  } }, icon("search", "sm"), "认一下");
-  const reset = () => {
-    st.photo = null; st.lines = []; st.whole = null; st.est = null; st.replacing = null;
-    note.value = ""; st.kind = mealKindNow(); when = timePick(); timeBox.replaceChildren(when.el);
-    banner.hidden = true; save.textContent = "记下"; drawShot(); drawKinds(); drawLines(); msg.textContent = "";
+      const { meal: est } = await send("/iron/api/meals/estimate", form);
+      if (mine !== turn) return;
+      const got = (est.foods || []).map(mealLine), kept = st.hand ? st.lines : [];
+      if (kept.length && !got.length) throw new Error("这句没分出一样样的，换个说法试试");
+      st.est = kept.length ? null : est; st.lines = [...kept, ...got]; st.whole = st.lines.length ? null : est.macros;
+      if (st.hand) { st.said = [st.said, said].filter(Boolean).join("，").slice(0, 120); note.value = ""; } else st.sure = new Set();
+      tell("");
+    } catch (err) {
+      if (mine !== turn) return;
+      msg.className = "mf-msg";
+      msg.replaceChildren(errLine(err), err.noModel ? h("button", { class: "btn ghost small", type: "button", onclick: () => { tell(""); st.panel = ""; open("add"); q.focus(); } }, "从食物库选，不用模型") : "");  // §545
+    }
+    st.busy = false; draw();
   };
-  const save = h("button", { class: "btn block", type: "button", disabled: true, onclick: async () => {
-    if (!st.whole && !st.lines.length) return;
+  const sayRow = h("form", { class: "mf-say", onsubmit: (e) => { e.preventDefault(); note.blur(); look(); } }, icon("edit", "sm"), note, h("button", { class: "mf-go", type: "submit" }, "认一下"));
+  // 自己填（§555）：一份多少千卡，按他填的记；没填热量、填了三样营养的，按营养算
+  const own = { name: h("input", { type: "text", class: "mf-own-name", maxlength: "20", placeholder: "吃的什么", "aria-label": "吃的什么" }),
+    k: numIn("", 0, 5000, 1, "这一份多少千卡"), p: numIn("", 0, 400, 0.1, "蛋白质多少克"), c: numIn("", 0, 800, 0.1, "碳水多少克"), f: numIn("", 0, 400, 0.1, "脂肪多少克") };
+  const ownForm = h("form", { class: "mf-own", onsubmit: (e) => {
+    e.preventDefault();
+    const v = (x) => Math.max(0, Number(x.value) || 0), m = { p: v(own.p), c: v(own.c), f: v(own.f) }, name = own.name.value.trim();
+    const k = own.k.value !== "" ? v(own.k) : Math.round(m.p * 4 + m.c * 4 + m.f * 9);
+    if (!name) { tell("写一下吃的什么", true); own.name.focus(); return; }
+    if (!k) { tell("填一下这一份多少千卡", true); own.k.focus(); return; }
+    if (k > 5000 || m.p > 400 || m.c > 800 || m.f > 400) { tell("数太大了，看看是不是多打了一位", true); return; }
+    st.whole = null; st.panel = ""; st.sel = null; tell("");
+    st.lines.push({ name, grams: 100, oil: "正常", food_id: null, est100: { kcal: k, protein_g: m.p, carbs_g: m.c, fat_g: m.f }, k100: k, m100: m, unit: "份", unit_g: 100, how: "自填", box: null });
+    for (const x of Object.values(own)) x.value = "";
+    draw();
+  } }, own.name, h("div", {}, ...[["k", "千卡"], ["p", "蛋白质 克"], ["c", "碳水 克"], ["f", "脂肪 克"]].map(([k, w]) => h("label", {}, own[k], h("small", {}, w)))),
+    h("p", { class: "muted" }, "三样营养不知道可以空着"), h("button", { class: "btn ghost block", type: "submit" }, "加进这一顿"));
+  for (const x of [own.k, own.p, own.c, own.f]) x.placeholder = "0";
+  const panes = { say: () => [sayRow], fill: () => [ownForm], add: () => [h("div", { class: "mf-say" }, icon("search", "sm"), q), hits],
+    when: () => [pills(MEAL_KINDS, st.kind, (v) => { st.kind = v; draw(); }), when.el] };
+  const drawPanel = () => {
+    if (st.hand) {
+      ways.replaceChildren(...[["add", "search", "搜食物库"], ["fill", "edit", "自己填"]].map(([k, i, w]) => h("button", { type: "button", "aria-pressed": String(st.panel === k),
+        onclick: () => { open(k); if (st.panel === "add") q.focus(); if (st.panel === "fill") own.name.focus(); } }, icon(i, "sm"), w)),
+        ...(has() ? [] : [h("button", { type: "button", onclick: () => file.click() }, icon("camera", "sm"), "改成拍照")]));
+      sayRow.inert = ways.inert = st.busy;
+      panel.replaceChildren(...(st.panel ? [h("div", { class: "mf-open" }, ...panes[st.panel]())] : []));
+      return;
+    }
+    const first = !has() && !st.busy;  // 还没有菜：说一句一直在
+    const acts = has() && !st.busy && !st.sel ? h("div", { class: "mf-acts" },
+      h("button", { type: "button", onclick: () => file.click() }, icon("camera", "sm"), url ? "重拍" : "拍一张"),
+      h("button", { type: "button", "aria-pressed": String(st.panel === "say"), onclick: () => open("say") }, icon("edit", "sm"), "补一句"),
+      h("button", { type: "button", "aria-pressed": String(st.panel === "add"), onclick: () => open("add") }, icon("plus", "sm"), "加一样")) : null;
+    const more = first && !url ? h("button", { class: "btn ghost block mf-hand", type: "button", onclick: () => setHand(true) }, icon("edit", "sm"), "手动记")
+      : first ? h("div", { class: "mf-first" }, st.panel === "add" ? null : sayRow,
+      h("div", {}, h("button", { class: "link", type: "button", onclick: () => file.click() }, "重拍"),
+        h("button", { class: "link", type: "button", onclick: () => { tell(""); open("add"); } }, st.panel === "add" ? "改成说一句" : "从食物库里选"))) : null;
+    const now = st.panel && !(first && st.panel === "say") ? h("div", { class: "mf-open" }, ...panes[st.panel]()) : null;
+    panel.replaceChildren(...[now, more, acts].filter(Boolean));
+  };
+  const drawWhen = () => {
+    slot.replaceChildren(h("span", {}, `${st.kind} ${when.el.querySelector("input").value || hhmm()}`), icon("chevron", "xs"));
+    slot.setAttribute("aria-expanded", String(st.panel === "when")); slot.setAttribute("aria-label", "改哪一餐、几点");
+  };
+  // 只换数字，不重画正在填的那一格
+  const show = () => { drawStage(); drawBoard(); save.disabled = !has() || (!st.whole && !on().length); };
+  const drawUsual = () => { usual.hidden = !usual.childElementCount || !!url || has() || !!st.replacing || (st.hand && (st.busy || !!st.panel)); };
+  const draw = () => {
+    drawWhen(); show(); drawList(); drawPanel(); drawUsual();
+    save.hidden = !has() || st.busy;
+  };
+  const setUrl = (blob) => { if (url) URL.revokeObjectURL(url); url = blob ? URL.createObjectURL(blob) : ""; };
+  file.addEventListener("change", async () => {
+    const f = file.files[0]; file.value = "";
+    if (!f) return;
+    if (!/^image\/(jpeg|png|webp)$/.test(f.type)) { tell("照片只支持 JPG、PNG、WebP", true); return; }
+    const p = await shrinkPhoto(f);
+    if (p.size > 5 * MB) { tell("照片太大了，换一张试试", true); return; }
+    st.photo = p; st.lines.forEach((x) => { x.box = null; });  // 换了照片，原来的位置不算数
+    if (st.hand) setHand(false);
+    setUrl(p); look();
+  });
+  const save = h("button", { class: "btn block mf-save", type: "button", disabled: true, onclick: async () => {
+    const lines = on();
+    if (!st.whole && !lines.length) return;
     const at = when.read();
-    if (!at) { msg.className = "error mf-msg"; msg.textContent = "只能选今天、不晚于现在的时间"; return; }
+    if (!at) { tell("只能选今天、不晚于现在的时间", true); st.panel = "when"; st.sel = null; draw(); return; }
     const meal = { name: st.est?.name || "", confidence: st.est?.confidence || "", note: st.est?.note || "",
-      foods: st.lines.map((x) => ({ name: x.name, grams: x.grams, oil: x.oil, food_id: x.food_id, est100: x.est100, how: x.how, unit: x.unit, unit_g: x.unit_g })),
+      foods: lines.map((x) => ({ name: x.name, grams: x.grams, oil: x.oil, food_id: x.food_id, est100: x.est100, how: x.how, unit: x.unit, unit_g: x.unit_g, box: x.box })),
       macros: st.whole };
     const form = new FormData();
-    form.append("meal", JSON.stringify(meal)); form.append("kind", st.kind); form.append("said", note.value.trim()); form.append("at", at);
+    form.append("meal", JSON.stringify(meal)); form.append("kind", st.kind); form.append("said", st.said || note.value.trim()); form.append("at", at);
     if (st.replacing) form.append("replaces", st.replacing.id);
     if (st.photo) form.append("photo", st.photo, "meal.jpg");
-    save.disabled = true; msg.className = "muted mf-msg"; msg.textContent = "正在记下…";
+    save.disabled = true; tell("正在记下…");
     try {
       const r = await send("/iron/api/meals/confirm", form);
-      const was = st.replacing;
-      reset(); redraw(r); flash(was ? `换好了：${was.kind} · ${r.meal?.name || ""}` : `记下了：${r.meal?.kind || ""} · ${r.meal?.name || ""}`);
+      const was = st.replacing, id = r.meal?.id;
+      setUrl(null); redraw(r);
+      if (was) flash(`换好了：${was.kind} · ${r.meal?.name || ""}`);
+      else flash(h("span", { class: "mf-undo" }, `记下了：${r.meal?.kind || ""} · ${r.meal?.name || ""}`, id ? h("button", { class: "link", type: "button", onclick: async (e) => {
+        e.currentTarget.disabled = true;
+        try { await api(`/iron/api/meals/${id}`, { method: "DELETE" }); redraw(await api("/iron/api/meals")); flash("撤销了"); } catch (err) { flash(err.message); }
+      } }, "撤销") : null), 6000);
     } catch (err) { msg.className = "mf-msg"; msg.replaceChildren(errLine(err)); save.disabled = false; }
   } }, "记下");
-  // 下面一条点了替换：带回这张表
+  // 点了替换：原来那顿的照片、菜、餐别、时间都带进来
   const load = (x) => {
-    st.replacing = x; st.photo = null; st.kind = x.kind; st.est = { name: x.name, confidence: x.confidence || "", note: x.note || "" };
-    st.lines = (x.foods || []).map(mealLine);
-    st.whole = st.lines.length ? null : x.macros;
+    st.replacing = x; st.kind = x.kind; st.est = { name: x.name, confidence: x.confidence || "", note: x.note || "" };
+    st.lines = (x.foods || []).map(mealLine); st.whole = st.lines.length ? null : x.macros;
     note.value = x.said || "";
-    when = timePick(); if (x.at) when.el.querySelector("input").value = x.at; timeBox.replaceChildren(when.el);
-    banner.hidden = false; save.textContent = "换上";
-    banner.replaceChildren(h("span", {}, `正在替换：${x.kind} · ${x.name}`), h("button", { class: "link", type: "button", onclick: reset }, "取消"));
-    drawShot(); drawKinds(); drawLines(); msg.textContent = "";
+    const t = mealTime(x); if (t) when.el.querySelector("input").value = t;
+    save.textContent = "换上"; draw();
+    if (x.has_photo) fetch(`/iron/api/meals/${x.id}/photo`, { headers: { Authorization: `Bearer ${store.get()}` } })
+      .then((r) => (r.ok ? r.blob() : null)).then((b) => { if (b && !st.photo) { st.old = b; setUrl(b); draw(); } }).catch(() => {});
   };
-  drawShot(); drawKinds(); drawLines();
-  box.append(banner,
-    h("div", { class: "mf-top" }, h("label", { class: "mf-pick" }, file, shot), h("div", { class: "mf-side" }, kinds, timeBox)), dropShot,
-    note, h("div", { class: "mf-look" }, look), board, list, h("div", { class: "mr-add" }, h("span", { class: "mr-add-ic" }, icon("plus", "xs")), q), hits,
-    h("div", { class: "mr-total" }, h("span", { class: "muted" }, "合计"), total), save, msg);
-  return { el: box, load, setKind: (k) => { st.kind = k; drawKinds(); }, pick: () => file.click() };
+  // 常吃的两处都有；我加的只在手动记里
+  let often = [], mine = null;
+  const fillUsual = () => {
+    const added = st.hand ? mine || [] : [];
+    usual.replaceChildren(...(often.length ? [h("h3", {}, "常吃的，点一下就记"), h("div", {}, ...often)] : []),
+      ...(added.length ? [h("h3", {}, "我加的"), h("div", {}, ...added)] : []),
+      ...(st.hand && mine && !often.length && !added.length ? [h("p", { class: "muted" }, "记过三次的会排在这里，点一下就能记")] : []));
+    draw();
+  };
+  const find = h("div", { class: "mf-by-hand" }), ways = h("div", { class: "mf-acts" }), pane = h("div", { class: "mf-pane" });
+  const setHand = (v) => {
+    st.hand = v; st.panel = ""; st.sel = null; tell("");
+    q.value = ""; hits.replaceChildren();
+    find.replaceChildren(...(v ? [sayRow, ways] : []));
+    pane.replaceChildren(...(v ? [find, panel, msg, board, list, usual, save] : [board, list, usual, msg, panel, save]));
+    box.classList.toggle("hand", v);
+    fillUsual();
+    if (v && !mine) api("/iron/api/mine/foods").catch(() => ({})).then((m) => {
+      mine = (m.items || []).map((f) => h("button", { type: "button", onclick: () => addFood(f) },
+        foodTile(f.name, null, "", "sm"), h("span", {}, f.name), h("b", {}, String(Math.round((f.per100.kcal * f.unit_g) / 100)))));
+      fillUsual();
+    });
+  };
+  api("/iron/api/meals/usual").then((r) => {
+    often = (r.usual || []).slice(0, 8).map((u) => h("button", { type: "button", onclick: async (e) => {  // 点一下按选好的这一餐记下
+      const at = when.read();
+      if (!at) { tell("只能选今天、不晚于现在的时间", true); return; }
+      const btn = e.currentTarget; btn.disabled = true;
+      try { redraw(await api("/iron/api/meals/usual", { method: "POST", body: JSON.stringify({ id: u.id, kind: st.kind, at }) })); flash(`记下了：${st.kind} · ${u.name}`); }
+      catch (err) { tell(err.message, true); btn.disabled = false; }
+    } }, foodTile(u.name, u.image, "", "sm"), h("span", {}, u.name), h("b", {}, String(Math.round(u.kcal)))));
+    fillUsual();
+  }).catch(() => {});
+  when.el.addEventListener("input", drawWhen);
+  const box = h("div", { class: "meal-form" }, file, stage, slot, pane);
+  setHand(false);
+  return { el: box, load, place, setKind: (k) => { st.kind = k; draw(); } };
 }
 
-// 记一顿从底下拉出（§251）：替换时带着那一顿；"吃了别的"选好那一餐；相机直接选照片。记下后收起、页面刷新
-function openMealForm(redraw, { replace = null, kind = null, camera = false, day = () => null } = {}) {
+// 记一顿整屏打开（§533）：替换时带着那一顿；"吃了别的"选好那一餐。先看到取景框，不自动弹选照片，手动记在它下面（§555）。记下后收起、页面刷新
+function openMealForm(redraw, { replace = null, kind = null, day = () => null } = {}) {
   const form = mealForm(day, (d) => { closeSheet(); redraw(d); });
   openSheet(replace ? `替换${replace.kind}` : "记一顿", form.el);
+  form.el.closest(".sheet").classList.add("mf-sheet");
   if (replace) form.load(replace);
   else if (kind) form.setKind(kind);
-  if (camera) form.pick();
+  const fit = () => (form.el.isConnected ? form.place() : removeEventListener("resize", fit));
+  addEventListener("resize", fit);
 }
 
 // 拍完或点了"填"之后：选哪一餐、几点（§247），再记下；同一餐可以记多条
@@ -4417,7 +4714,10 @@ function logMealSheet(photo, day, redraw, kind0 = null) {
     if (photo) form.append("photo", photo, "meal.jpg");
     go.disabled = true; msg.className = "muted"; msg.textContent = "营养师在估算…";
     try { const r = await send("/iron/api/meals", form); closeSheet(); redraw(r); }
-    catch (err) { msg.className = ""; msg.replaceChildren(errLine(err)); go.disabled = false; }
+    catch (err) {
+      msg.className = ""; go.disabled = false;
+      msg.replaceChildren(errLine(err), err.noModel ? h("button", { class: "btn ghost small", type: "button", onclick: () => pickFoodsSheet(day, redraw, kind) }, "从食物库选，不用模型") : "");  // §545
+    }
   });
   openSheet(photo ? "这是哪一餐？" : "填一餐",
     photo ? h("div", { class: "meal-photo" }, h("img", { src: URL.createObjectURL(photo), alt: "这一餐的照片" })) : null,
@@ -4436,7 +4736,7 @@ const minutesOf = (t) => { const [a, b] = String(t || "").split(":").map(Number)
 function todayPlan(d, redraw, plan, record) {
   const eaten = [...d.meals].sort((a, b) => minutesOf(mealTime(a)) - minutesOf(mealTime(b)));
   const todo = planTodo(d, plan);
-  const chips = (foods) => (foods?.length ? h("div", { class: "dz-chips" }, foods.map((f) => h("span", { class: "num" }, `${f.name} ${Math.round(f.grams)}g`))) : null);
+  const chips = (foods) => (foods?.length ? h("div", { class: "dz-chips" }, foods.map((f) => h("span", { class: "num" }, `${f.name} ${f.how === "自填" && f.unit_g ? `${+(f.grams / f.unit_g).toFixed(1)} 份` : `${Math.round(f.grams)}g`}`))) : null);
   const plate = (x) => {
     const box = h("span", { class: "dz-plate" });
     if (x.has_photo) authedImg(`/iron/api/meals/${x.id}/photo`, box, "");
@@ -4689,14 +4989,13 @@ function foodLines(initial, { oil = true } = {}) {
 
 // 记下的一餐：逐样改份量，按库重算，不调用模型
 function editFoods(x, redraw) {
-  const lines = foodLines(x.foods.map((f) => ({ name: f.name, food_id: f.food_id, grams: f.grams, oil: f.oil, dish: f.dish,
-    kcal0: f.macros.kcal, grams0: f.grams })));
+  const lines = foodLines(x.foods.map(foodRow));
   const msg = h("p", { class: "muted", role: "status" });
   const save = h("button", { class: "btn small", type: "button", onclick: async () => {
     const foods = lines.read();
     if (!foods.length) { msg.className = "error"; msg.textContent = "至少留一样；整条不要了就点下面的删除"; return; }
     save.disabled = true;
-    try { await api(`/iron/api/meals/${x.id}`, { method: "PUT", body: JSON.stringify({ day: x.day, foods }) }); closeSheet(); redraw(await api("/iron/api/meals")); flash("改好了"); }
+    try { const got = await api(`/iron/api/meals/${x.id}`, { method: "PUT", body: JSON.stringify({ day: x.day, foods }) }); closeSheet(); redraw(await api("/iron/api/meals"), got); flash("改好了"); }
     catch (err) { msg.className = "error"; msg.textContent = err.message; save.disabled = false; }
   } }, "保存份量");
   return h("div", { class: "edit-foods" }, h("h3", {}, "吃了什么（可以改克数）"), lines.el, h("div", { class: "btn-row" }, save), msg);
@@ -4913,19 +5212,24 @@ function recipeEditSheet(x, reload) {
     steps, go, msg, h("p", { class: "caption" }, "只有你自己能看到；营养按食物库算。"));
 }
 
-// 饮食计划（§251，取代原来每顿一个下拉框的弹层）：工作日 / 周末各一套；上面合计对目标，下面四顿各一张卡（替换、清空，
-// 空的"选一样"）；替换从底下拉出，能搜、分四类、写换了以后多几千卡；最下面换一整套去方案库
-async function dietPlanPage(view) {
-  let p = await api("/iron/api/diet/plan");
-  let set = p.today_set;
+// 饮食计划一顿能换成什么：常吃的、食谱、减脂餐（饮食计划页和对话里共用，§516）
+async function dietPicks() {
   const [rec, usual, pre] = await Promise.all([api("/iron/api/recipes").catch(() => ({ recommended: [], mine: [] })),
     api("/iron/api/meals/usual").catch(() => ({ usual: [] })), api("/iron/api/meals/presets").catch(() => ({ presets: [] }))]);
-  const options = [
+  return [
     ...usual.usual.map((u) => ({ group: "常吃的", ref: { type: "meal", id: u.id }, name: u.name, kcal: u.kcal, protein_g: u.protein_g, image: u.image })),
     ...rec.mine.map((r) => ({ group: "我的食谱", ref: { type: "mine", id: r.id }, name: r.name, kcal: r.per_serving.kcal, protein_g: r.per_serving.protein_g, image: r.image })),
     ...rec.recommended.map((r) => ({ group: "推荐食谱", ref: { type: "recipe", id: r.id }, name: r.name, kcal: r.per_serving.kcal, protein_g: r.per_serving.protein_g, image: r.image })),
     ...pre.presets.map((x) => ({ group: "减脂餐", ref: { type: "preset", id: x.id }, name: x.name, kcal: x.kcal, protein_g: x.protein_g, image: x.image })),
   ];
+}
+
+// 饮食计划（§251，取代原来每顿一个下拉框的弹层）：工作日 / 周末各一套；上面合计对目标，下面四顿各一张卡（替换、清空，
+// 空的"选一样"）；替换从底下拉出，能搜、分四类、写换了以后多几千卡；最下面换一整套去方案库
+async function dietPlanPage(view) {
+  let p = await api("/iron/api/diet/plan");
+  let set = p.today_set;
+  const options = await dietPicks();
   const body = h("div", { class: "dz-plan" });
   const put = async (slot, ref, done) => {
     try { p = await api("/iron/api/diet/plan", { method: "PUT", body: JSON.stringify({ set, slot, ref }) }); draw(); flash(done); } catch (err) { flash(err.message); }
@@ -5872,7 +6176,7 @@ async function rankItem(view, board, key) {
         : x.tag ? h("p", { class: "rb-dtag" }, h("em", { class: "rk-kind" }, x.tag)) : null,
       x.desc ? h("p", { class: "rb-ddesc" }, x.desc) : null,
       x.credit ? h("p", { class: "rb-credit" }, "图：", x.credit.page ? h("a", { href: x.credit.page, target: "_blank", rel: "noopener" }, x.credit.author || "Wikimedia Commons") : (x.credit.author || "Wikimedia Commons"),
-        ` · ${x.credit.license}`) : null,
+        x.credit.license ? ` · ${x.credit.license}` : null) : null,
       // 我的一票：五档各多少票的竖条（0 票也有底槽），下面是五个档位按钮；投过的亮着，点别的档改投
       h("section", { class: "rb-vote" },
         h("div", { class: "rb-vhead" }, h("b", {}, "我的一票", rbTier(names, x.mine)),
@@ -6032,6 +6336,7 @@ const ADD = [
   ["upload", "上传报告", "体检报告、化验单，自动识别指标", () => uploadSheet()],
   ["note", "随手记一条", "症状、血压、用药，一句话就行", () => journalSheet()],
   ["phone", "导入苹果健康", "睡眠、心率、步数一次导入", () => appleSheet()],
+  ["dumbbell", "导入训练记录", "Hevy、Strong 导出的文件", () => logImportSheet()],
   ["dna", "基因数据", "WeGene、23andMe 等原始数据", () => geneSheet()],
   ["watch", "连接设备", "Garmin、Oura、Whoop", () => devicesSheet()],
 ];
@@ -6088,6 +6393,86 @@ function picker({ accept, maxBytes, multiple = true, hint, onPick }) {
   zone.addEventListener("dragleave", () => zone.classList.remove("over"));
   zone.addEventListener("drop", (e) => { e.preventDefault(); zone.classList.remove("over"); take([...e.dataTransfer.files]); });
   return zone;
+}
+
+// 导入 Hevy、Strong 的训练记录（§518）：先预览，确认了才存；同一份文件交两次（预览、确认），服务器不留
+const LOG_APPS = { hevy: "Hevy", strong: "Strong" };
+async function logImportSheet() {
+  const box = h("div", { class: "imp", role: "status" }), past = h("div", {}), bar = progressBar();
+  const fail = (text) => box.replaceChildren(h("p", { class: "error" }, text));
+  const days = (a, b) => (a === b ? a : `${a} 到 ${b}`);
+  const history = async () => {
+    let rows = [];
+    try { rows = (await api("/iron/api/import/workouts")).imports; } catch { /* 读不到就不列，不挡导入 */ }
+    past.replaceChildren(...(rows.length ? [h("h3", {}, "导过的"), ...rows.map((x) => {
+      const undo = h("button", { class: "link", type: "button" }, "撤销");
+      let armed = false;
+      undo.addEventListener("click", async () => {
+        if (!armed) { armed = true; undo.textContent = `确定删掉这 ${x.workouts} 次`; return; }
+        undo.disabled = true;
+        try { await api(`/iron/api/import/workouts/${encodeURIComponent(x.id)}`, { method: "DELETE" }); box.replaceChildren(h("p", { class: "muted" }, "撤销了，你自己记的都在。")); history(); }
+        catch (err) { fail(err.message); undo.disabled = false; }
+      });
+      return h("div", { class: "row-item" }, h("div", { class: "row-main" }, h("span", { class: "row-title" }, `${LOG_APPS[x.source]}，${x.workouts} 次`), h("span", { class: "row-sub" }, days(x.from, x.to))), undo);
+    })] : []));
+  };
+  const post = (url, file, opts) => {
+    const form = new FormData();
+    form.append("file", file);
+    if (opts) form.append("opts", JSON.stringify(opts));
+    return send(url, form, (p) => bar.set(p)).finally(() => bar.hide());
+  };
+  const show = (file, p, names) => {
+    let unit = null;
+    const tick = new Set(), err = h("p", { class: "error", role: "alert" });
+    const inputs = p.moves.map((m) => [m, h("input", { list: "imp-moves", value: m.to, placeholder: "照原名存", "aria-label": `${m.name} 对到哪个动作` })]);
+    const line = ([m, input]) => h("label", { class: "imp-move" }, h("span", {}, m.name, h("small", {}, `${m.sets} 组`)), input);
+    const lost = inputs.filter(([m]) => !m.to), known = inputs.filter(([m]) => m.to);
+    const go = h("button", { class: "btn block", type: "button", disabled: p.needs_unit }, "导入");
+    const units = p.needs_unit ? h("div", { class: "imp-unit", role: "radiogroup", "aria-label": "重量单位" }, [["kg", "公斤"], ["lb", "磅"]].map(([k, w]) => {
+      const b = h("button", { class: "pill", type: "button", role: "radio", "aria-checked": "false" }, w);
+      b.addEventListener("click", () => { unit = k; go.disabled = false; [...units.children].forEach((x) => { x.classList.toggle("on", x === b); x.setAttribute("aria-checked", String(x === b)); }); });
+      return b;
+    })) : null;
+    go.addEventListener("click", async () => {
+      const wrong = inputs.find(([, i]) => i.value.trim() && !names.has(i.value.trim()));
+      if (wrong) { err.textContent = `动作库里没有「${wrong[1].value.trim()}」，从列表里选，或者清空照原名存。`; wrong[1].focus(); return; }
+      go.disabled = true; err.textContent = "";
+      const moves = Object.fromEntries(inputs.filter(([m, i]) => i.value.trim() !== m.to).map(([m, i]) => [m.name, i.value.trim()]));
+      try {
+        const r = await post("/iron/api/import/workouts", file, { unit, moves, days: [...tick] });
+        box.replaceChildren(h("p", {}, r.added ? `导入了 ${r.added} 次训练。` : "没有新的训练要导入。"), r.skipped ? h("p", { class: "muted" }, `${r.skipped} 次那天已经有记录，没导。`) : null);
+        history();
+      } catch (e) { err.textContent = e.message; go.disabled = false; }
+    });
+    box.replaceChildren(
+      h("h3", {}, `${LOG_APPS[p.source]}，${p.workouts} 次训练`),
+      h("p", { class: "muted" }, days(p.from, p.to), p.unit ? `，重量是${p.unit === "lb" ? "磅，会换成公斤" : "公斤"}` : ""),
+      p.already ? h("p", { class: "muted" }, `${p.already} 次以前导过，只加新的。`) : null,
+      p.bad_rows ? h("p", { class: "error" }, `有 ${p.bad_rows} 行读不懂，没算进来。`) : null,
+      units ? h("p", {}, "文件里没写单位，重量是：") : null, units,
+      p.taken.length ? h("details", { class: "imp-more", open: p.taken.length < 6 }, h("summary", {}, `${p.taken.length} 天已经有记录，要导就勾上`), p.taken.map((d) => {
+        const c = h("input", { type: "checkbox" });
+        c.addEventListener("change", () => (c.checked ? tick.add(d) : tick.delete(d)));
+        return h("label", { class: "imp-day" }, c, d);
+      })) : null,
+      lost.length ? h("div", {}, h("h3", {}, `${lost.length} 个动作没认出来`), h("p", { class: "muted" }, "选一个，或者空着照原名存。"), lost.map(line)) : null,
+      known.length ? h("details", { class: "imp-more" }, h("summary", {}, `${known.length} 个认出来了，点开核对`), known.map(line)) : null,
+      h("datalist", { id: "imp-moves" }, [...names].map((n) => h("option", { value: n }))),
+      err, go);
+  };
+  const zone = picker({ accept: [".csv"], maxBytes: 10 * MB, multiple: false, hint: "Hevy 或 Strong 导出的 .csv，最大 10MB",
+    onPick: async (ok, bad) => {
+      if (bad.length) { fail(bad.join("；")); return; }
+      if (!ok.length) return;
+      box.replaceChildren(h("p", { class: "muted" }, "正在读…"));
+      try {
+        const [p, lib] = await Promise.all([post("/iron/api/import/workouts/preview", ok[0]), exercises()]);
+        show(ok[0], p, new Set(lib.exercises.map((x) => x.name)));
+      } catch (err) { fail(err.message); }
+    } });
+  openSheet("导入训练记录", h("p", { class: "caption" }, "在 Hevy 或 Strong 的设置里导出训练数据，再到这里选文件。"), zone, bar.el, box, past);
+  history();
 }
 
 function uploadSheet() {
@@ -7158,6 +7543,7 @@ function msgView(msg) {
     msg.done && (msg.text || "").startsWith(NO_MODEL.slice(0, 22)) ? h("button", { class: "btn small", type: "button", onclick: () => modelSheet() }, "去填模型") : null,
     msg.notices.map((t) => h("div", { class: "msg-note" }, t)),
     msg.done && msg.options?.length ? optionsView(msg) : null,
+    choicesView(msg), todayView(msg),
     // 补全档案（§353）：只在最新一条回答下面给，点开建档里缺的那几屏
     msg.done && msg.intake?.length && chat.messages[chat.messages.length - 1] === msg
       ? h("button", { class: "btn small", type: "button", disabled: chat.busy, onclick: () => intakeSheet(msg.intake) },
@@ -7180,6 +7566,8 @@ function applyBlock(msg, b) {
       if (b.id === "turn") { msg.turn = b.args?.turn || ""; break; }  // 这一轮的编号：评价时带回（spec [2026-10-23] §31）
       if (b.id === "sources") break;
       if (b.id === "options") { msg.options = (b.args?.options || []).map((o) => ({ ...o })); break; }  // 推荐下面的按钮（§261）
+      if (b.id === "choices") { msg.choices = b.args?.choices || []; break; }  // 现成的答案，点了等于说这句（§516）
+      if (b.id === "today") { msg.today = b.args?.today || []; break; }  // 列出今天的动作、今天的四顿（§516）
       if (b.id === "intake") { msg.intake = b.args?.missing || []; break; }  // 建档没填的：给"补全档案"按钮（§353）
       if (String(b.id || "").startsWith("card-")) { if (!msg.cards.some((c) => c.id === b.id)) msg.cards.push({ id: b.id, kind: b.args?.kind, draft: b.args?.draft, data: null, state: "", busy: false, error: "" }); break; }
       if (String(b.id || "").startsWith("receipt-")) { msg.receipts ||= []; if (!msg.receipts.some((c) => c.id === b.id)) msg.receipts.push({ id: b.id, data: null, state: "", busy: false }); break; }
@@ -7222,30 +7610,128 @@ async function loadOptions(msg) {
   } catch { /* 读不到：按钮照常，点了由服务端说 */ }
   refresh(msg);
 }
+// 记之前先看每样多少（§516）：没改就按推荐的原样记，改了按改过的记
 function logOption(msg, o) {
-  const pick = async (kind) => {
-    closeSheet(); o.busy = true; refresh(msg);
-    try {
-      const got = await api(`/iron/api/options/${encodeURIComponent(o.id)}/log`, { method: "POST", body: JSON.stringify({ kind }) });
-      o.chosen = true; msg.notices.push(got.receipt);
-    } catch (err) { msg.notices.push(err.message); }
-    o.busy = false; refresh(msg);
+  const save = async (kind, foods) => {
+    const got = await api(`/iron/api/options/${encodeURIComponent(o.id)}/log`, { method: "POST", body: JSON.stringify({ kind, ...(foods ? { foods } : {}) }) });
+    o.chosen = true; cache.metrics = null;
+    (msg.receipts ||= []).push({ id: got.card.id, data: got.card.data, state: "", busy: false });
+    if (/没算进去/.test(got.receipt)) msg.notices.push(got.receipt);
+    refresh(msg);
   };
-  const first = mealNow();
-  openSheet("记成哪一餐", h("div", { class: "opt-kinds" },
-    [first, ...MEAL_SLOTS.filter((k) => k !== first)].map((k) => h("button", { class: k === first ? "btn small" : "btn small ghost", type: "button", onclick: () => pick(k) }, k))));
+  const lines = o.foods?.length ? foodLines(o.foods.map(foodRow)) : null;
+  const was = lines && JSON.stringify(lines.read());
+  kindSheet(o.label || "记这顿", null, async (kind) => {
+    const foods = lines?.read();
+    if (lines && !foods.length) throw new Error("至少留一样");
+    await save(kind, lines && JSON.stringify(foods) !== was ? foods : null);
+  }, lines ? h("div", {}, lines.el, (o.missed || []).length ? h("p", { class: "caption" }, `${o.missed.join("、")}在食物库里没有，不算进去`) : null) : null, mealNow());
+}
+// 记下的一餐、推荐的一顿 → 改份量那几行要的样子
+const foodRow = (f) => ({ name: f.name, food_id: f.food_id, grams: f.grams, oil: f.oil, dish: f.dish, kcal0: f.macros.kcal, grams0: f.grams });
+// 推荐的动作（§516）：先调组次再说；有要换掉的是"换这个"，没有的是"加进计划"
+function moveOption(o) {
+  let sets = o.sets || 3, reps = parseReps(o.reps || "8–12");
+  const steps = h("div", { class: "ie-steps" });
+  const step = (label, value, unit, f) => h("div", { class: "stepper" },
+    h("button", { class: "step-btn", type: "button", "aria-label": `${label}减`, onclick: () => { f(-1); draw(); } }, "−"),
+    h("span", { class: "step-val" }, h("b", { class: "num" }, value), h("small", {}, unit)),
+    h("button", { class: "step-btn", type: "button", "aria-label": `${label}加`, onclick: () => { f(1); draw(); } }, "+"));
+  const draw = () => steps.replaceChildren(
+    step("组数", String(sets), "组", (d) => { sets = Math.min(10, Math.max(1, sets + d)); }),
+    reps ? step("每组次数", repsText(reps), "次", (d) => { if (reps.every((x) => x + d >= 1 && x + d <= 50)) reps = reps.map((x) => x + d); })
+      : h("p", { class: "caption" }, `每组 ${o.reps}`));
+  draw();
+  const said = () => `${o.instead_of ? `把${o.instead_of}换成${o.exercise}` : `把${o.exercise}加进计划`}，${sets} 组，每组 ${reps ? `${repsText(reps)} 次` : o.reps}`;
+  openSheet(o.exercise, steps, h("p", { class: "caption" }, "IronM 会出一张预览，确认了才改计划"),
+    h("button", { class: "btn block", type: "button", onclick: () => { closeSheet(); ask(said()); } }, o.instead_of ? "换这个" : "加进计划"));
 }
 function optionsView(msg) {
   if (!msg.optLoaded) { msg.optLoaded = true; loadOptions(msg); }
   return h("div", { class: "opt-list" }, msg.options.map((o, i) => {
-    const meal = o.kind === "meal";
-    const what = meal ? `${o.label}${o.kcal != null ? ` · 约 ${o.kcal} 千卡` : ""}` : `换成${o.exercise}${o.instead_of ? `（替${o.instead_of}）` : ""}`;
+    const meal = o.kind === "meal", add = !meal && !o.instead_of;
+    const what = meal ? `${o.label}${o.kcal != null ? ` · 约 ${o.kcal} 千卡` : ""}`
+      : `${add ? "" : "换成"}${o.exercise}${o.sets ? ` ${o.sets}×${o.reps || "8–12"}` : ""}${o.instead_of ? `（替${o.instead_of}）` : ""}`;
     const btn = o.chosen ? h("span", { class: "opt-done" }, meal ? "已记" : "已选")
       : o.expired ? h("span", { class: "opt-done" }, "已过期")
-      : meal ? h("button", { class: "btn small", type: "button", disabled: !!o.busy || chat.busy, onclick: () => logOption(msg, o) }, o.busy ? "在记…" : "记这顿")
-      : h("button", { class: "btn small ghost", type: "button", disabled: chat.busy, onclick: () => ask(`换成${o.exercise}${o.instead_of ? `，替掉${o.instead_of}` : ""}`) }, "换这个");
-    return h("div", { class: "opt-row" }, h("span", { class: "opt-no" }, String(i + 1)), h("span", { class: "opt-what" }, what), btn);
+      : meal ? h("button", { class: "btn small", type: "button", disabled: chat.busy, onclick: () => logOption(msg, o) }, "记这顿")
+      : h("button", { class: "btn small ghost", type: "button", disabled: chat.busy, onclick: () => moveOption(o) }, add ? "加进计划" : "换这个");
+    return h("div", { class: "opt-row" }, h("span", { class: "opt-no" }, String(i + 1)), h("span", { class: "opt-what" }, what,
+      meal && o.foods?.length ? h("small", {}, o.foods.map((f) => f.name).join("、")) : null), btn);
   }));
+}
+// 问他选哪个时现成的几个答案（§516）：只有最新一条能点，点了等于他说了这句
+function choicesView(msg) {
+  if (!msg.done || !msg.choices?.length || chat.busy || chat.messages[chat.messages.length - 1] !== msg) return null;
+  return h("div", { class: "opt-kinds opt-say" }, msg.choices.map((x) => h("button", { class: "btn small ghost", type: "button", onclick: () => ask(x) }, x)));
+}
+const goLink = (href, text) => h("a", { class: "cd-go", href }, text, icon("chevron", "xs"));
+// 一行一个动作，点了能改（§516）：只列变化的计划卡、临时调整卡、今天的训练共用
+function moveRows(s, tap) {
+  return h("div", { class: "cd-lis" }, s.items.map((x) => h("button", { class: "cd-li tap", type: "button", "aria-label": `改${x.exercise}`, onclick: () => tap(x) },
+    h("b", {}, x.exercise), h("span", {}, `${x.sets}×${x.reps}`, icon("chevron", "xs")))));
+}
+// 四顿一行一个，点了换、改份数、去掉：饮食计划预览、今天的四顿共用
+function slotRows(slots, order, tap) {
+  return h("div", { class: "cd-lis" }, order.map((k) => {
+    const x = slots[k];
+    return h("button", { class: "cd-li tap", type: "button", "aria-label": x ? `改${k}：${x.name}` : `${k}选一样`, onclick: () => tap(k, x) },
+      h("b", {}, h("i", { class: "cd-k" }, k), x ? x.name : "空着"), h("span", {}, x ? `${Math.round(x.kcal)} 千卡` : "选一样", icon("chevron", "xs")));
+  }));
+}
+// 改一顿：份数、换一样、去掉。put(ref, 说明) 存；减脂餐、常吃的是固定一份，不改份数
+async function slotSheet(k, x, put) {
+  const swap = async () => {
+    openSheet(x ? `换${k}` : `${k}选一样`, ...skeleton(64, 64, 64));
+    planPickSheet(k, x, await dietPicks(), (o) => put(o.ref, x ? `${k}换成了${o.name}` : `${k}选了${o.name}`));
+  };
+  if (!x) return swap();
+  let n = x.servings || 1;
+  const box = h("div", { class: "ie-steps" });
+  const save = h("button", { class: "btn block", type: "button", onclick: () => { closeSheet(); put({ type: x.type, id: x.id, servings: n }, `${k}改成 ${n} 份`); } }, "保存份数");
+  const set = (d) => { n = Math.min(3, Math.max(0.5, n + d)); draw(); };
+  const draw = () => {
+    box.replaceChildren(h("div", { class: "stepper" }, h("button", { class: "step-btn", type: "button", "aria-label": "份数减", onclick: () => set(-0.5) }, "−"),
+      h("span", { class: "step-val" }, h("b", { class: "num" }, String(n)), h("small", {}, "份")),
+      h("button", { class: "step-btn", type: "button", "aria-label": "份数加", onclick: () => set(0.5) }, "+")),
+      h("p", { class: "caption" }, `约 ${Math.round(x.kcal / (x.servings || 1) * n)} 千卡`));
+    save.disabled = n === (x.servings || 1);
+  };
+  draw();
+  const scaled = !x.missing && ["recipe", "mine"].includes(x.type);
+  openSheet(`${k}：${x.name}`, (x.foods || []).length ? h("p", { class: "muted" }, x.foods.map((f) => `${f.name} ${Math.round(f.grams)} 克`).join("、")) : null,
+    scaled ? box : null, scaled ? save : null,
+    h("button", { class: "btn ghost block", type: "button", onclick: swap }, "换一样"),
+    h("button", { class: "link danger-text", type: "button", onclick: () => { closeSheet(); put(null, `去掉了${k}`); } }, "这顿不要"));
+}
+// 说的就是今天练什么、吃什么，或刚改了今天的（§516）：下面列出今天的，点了能改。隔天再看不列
+const isToday = (at) => !!at && new Date(at).toDateString() === new Date().toDateString();
+function todayView(msg) {
+  if (!msg.done || !msg.today?.length || !isToday(msg.at)) return null;
+  if (!msg.day && !msg.dayBusy) { msg.dayBusy = true; loadToday(msg); }
+  const d = msg.day;
+  if (!d) return null;
+  const s = d.train?.session, eat = d.eat, set = eat?.today_set, slots = eat?.sets?.[set] || {};
+  const move = (it) => {
+    if (chat.busy) return;
+    itemSheet({ day: s.day, isToday: true, onlyToday: true, lib: cache.exercises, items: s.items, name: "今天",
+      onDone: (r) => { flash(`今天改好了：${[...r.lines, ...r.warnings.map((w) => `提醒：${w.split("：")[0]}`)].join("；")}`, 4000); loadToday(msg); } }, it, { v: "today" });
+  };
+  const put = async (k, ref, said) => {
+    try { msg.day = { ...d, eat: await api("/iron/api/diet/plan", { method: "PUT", body: JSON.stringify({ set, slot: k, ref }) }) }; flash(said); refresh(msg); }
+    catch (err) { flash(err.message); }
+  };
+  return h("div", { class: "cd-now" },
+    s ? h("div", { class: "preview cd" }, h("div", { class: "cd-hd" }, h("div", { class: "cd-ht" }, h("small", {}, "今天的训练"), h("b", {}, s.name))),
+      moveRows(s, move), goLink("#plan", "去计划页看")) : null,
+    eat && eat.slots.some((k) => slots[k]) ? h("div", { class: "preview cd" },
+      h("div", { class: "cd-hd" }, h("div", { class: "cd-ht" }, h("small", {}, `${set === "weekend" ? "周末" : "工作日"}每天吃的`), h("b", {}, `约 ${eat.totals[set].kcal} 千卡`))),
+      slotRows(slots, eat.slots, (k, x) => slotSheet(k, x, (ref, said) => put(k, ref, said))), goLink("#home/eat-plan", "去饮食计划看")) : null);
+}
+async function loadToday(msg) {
+  const get = (want, url) => (msg.today.includes(want) ? api(url).catch(() => null) : null);
+  const [train, eat] = await Promise.all([get("train", "/iron/api/plan/today"), get("eat", "/iron/api/diet/plan"), exercises().catch(() => null)]);
+  msg.day = { train, eat }; refresh(msg);
 }
 
 // 预览卡片（计划、训练记录、临时调整……）：确认才写入，写入后能撤销；状态从服务端取（刷新后也对）
@@ -7400,18 +7886,20 @@ function cardView(msg, card) {
   const body = plan
     ? (handled ? [cdWeek(d, mode)]
       : [d.changes ? h("p", { class: "cd-say" }, d.changes) : null, cdWeek(d), d.rows ? cdSwaps(d) : cdDays(d, (day, name) => cardItemSheet(msg, card, day, name)),
+        d.rows ? cardMoves(msg, card, [...cdChanged(d).byDay.keys()]) : null,
         ...(d.skipped || []).map((x) => h("p", { class: "msg-note" }, `没改：${x}`)), d.hint ? h("p", { class: "muted" }, d.hint) : null,
         ...cdImpact(d)])
     : ruler
     ? (handled ? [cdRuler(d.before, d.after, mode)]
       : [cdRuler(d.before, d.after), ...(d.items || []).map((it) => /^原因/.test(it) ? h("p", { class: "cd-why" }, icon("info", "xs"), it) : h("p", { class: "cd-cap" }, it))])
     : diet
-    ? [(d.items || []).length ? h("ul", {}, d.items.map((it) => h("li", {}, it))) : null,
+    ? [open && card.diet ? dietCardRows(msg, card) : (d.items || []).length ? h("ul", {}, d.items.map((it) => h("li", {}, it))) : null,
       open ? h("p", { class: "caption" }, d.note || "确认后换掉工作日、周末四顿，份数按确认时的热量目标算；同时改了目标的，先确认改目标。") : null]
     : gear
     ? (handled ? gearAfter(card, state === "confirmed" && !voided) : [(d.items || []).length ? h("ul", {}, d.items.map((it) => h("li", {}, it))) : null])
     : temp
     ? [(d.items || []).length ? h("ul", { class: "temp-lines" }, d.items.map((it) => h("li", {}, it))) : null,
+      open ? cardMoves(msg, card) : null,
       open ? h("p", { class: "caption" }, `${TEMP_RULE}没确认的过了开始日期就作废。`)
         : state === "confirmed" ? h("p", { class: "caption" }, "到了结束日期自动回到原计划，也可以提前撤销。") : null]
     : handled ? []
@@ -7420,7 +7908,10 @@ function cardView(msg, card) {
   const buttons = open && !voided ? h("div", { class: "pv-actions" },
     h("button", { class: "btn small", type: "button", disabled: card.busy, onclick: () => act("confirm") }, plan ? "确认，保存计划" : temp ? "确认，这几天这样练" : diet ? "确认，换饮食计划" : kcal ? "确认，调热量" : gear ? "加上" : "确认，记下"),
     h("button", { class: "btn quiet small", type: "button", disabled: card.busy, onclick: () => act("cancel") }, gear ? "不用" : "取消")) : null;
-  return h("div", { class: `preview cd ${state}${handled ? " done" : ""}` }, head, ...body, buttons,
+  // 确认后去哪看（§516）：那一页每次打开都重新读，看到的就是刚确认的
+  const see = state === "confirmed" && !voided ? { plan: ["#plan", "去计划页看"], temp: ["#plan", "去计划页看"], diet: ["#home/eat-plan", "去饮食计划看"],
+    log: ["#record/timeline", "去训练记录看"] }[card.kind] : null;
+  return h("div", { class: `preview cd ${state}${handled ? " done" : ""}` }, head, ...body, buttons, see ? goLink(...see) : null,
     card.error ? h("p", { class: "cd-warn" }, icon("alert", "xs"), h("span", {}, card.error,
       card.stale ? h("button", { class: "link", type: "button", onclick: () => cardAction(msg, card, "confirm", true) }, " 仍然覆盖") : null)) : null);
 }
@@ -7453,6 +7944,8 @@ function receiptsView(msg) {
     [...groups].map(([k, rs]) => h("div", { class: "cd-pin", style: `left:${pct(cdAt(rs[0].data))}%` }, h("b", {}, k),
       h("div", { class: "ics" }, rs.map((r) => h("span", { class: `cd-pi${meal(r) ? "" : " reading"} ${r.state || ""}` }, icon(meal(r) ? "food" : "wave", "xs")))),
       h("i", { class: "stem" }), h("i", { class: `cd-pt ${rs.every((r) => r.state) ? "off" : ""}` })))) : null;
+  for (const r of list) if (meal(r) && !r.checked) { r.checked = true; checkMeal(msg, r); }
+  const live = list.filter((r) => meal(r) && !r.state);
   return h("div", { class: "preview cd cd-rc" }, ribbon, list.map((r) => {
     const p = cdReceipt(r.data.title), open = Date.parse(r.data.until) > Date.now();
     const right = r.state === "undone" ? h("span", { class: "chip" }, "已撤销") : r.state === "gone" ? h("span", { class: "chip" }, "这条已经删掉了")
@@ -7461,9 +7954,50 @@ function receiptsView(msg) {
     return h("div", { class: `cd-rr ${r.state || ""}` }, h("span", { class: `cd-tile ${meal(r) ? "acc" : "vio"}` }, icon(meal(r) ? "food" : "wave", "sm")),
       h("div", { class: "tx" }, h("small", {}, p.label ? `已记下 · ${p.label}` : "已记下"),
         h("p", { class: "v" }, p.num ? [p.pre || "", h("b", {}, p.num), p.unit] : p.value), p.sub ? h("p", { class: "sub" }, p.sub) : null,
-        r.error ? h("p", { class: "msg-note" }, r.error) : null),
+        r.error ? h("p", { class: "msg-note" }, r.error) : null,
+        r.meal && !r.state ? h("button", { class: "link", type: "button", onclick: () => editReceipt(msg, r) }, "改份量") : null),
       right);
-  }));
+  }), live.length ? goLink("#home/eat", "去饮食页看") : null);
+}
+// 记下的一餐现在是什么样（§516）：在饮食页改过的写现在的数，删掉的说一声
+async function checkMeal(msg, r) {
+  const id = String(r.id).slice("receipt-meal-".length), t = cdAt(r.data);
+  const day = `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, "0")}-${String(t.getDate()).padStart(2, "0")}`;
+  try {
+    const got = await api(`/iron/api/meals?day=${day}`), x = got.meals.find((m) => m.id === id);
+    if (x) setReceipt(r, x); else if (got.deleted.some((m) => m.id === id)) r.state ||= "gone";
+  } catch { return; }  // 读不到：照记下时的写
+  refresh(msg);
+}
+function setReceipt(r, x) {
+  r.meal = x.foods?.length ? x : null;
+  r.data = { ...r.data, title: `${x.kind}：${x.name}，约 ${Math.round(x.macros.kcal)} 千卡` };
+}
+function editReceipt(msg, r) {
+  openSheet(`改${r.meal.kind}`, editFoods(r.meal, () => { cache.metrics = null; checkMeal(msg, r); }));
+}
+// 只列变化的计划卡、临时调整卡（§516）：改到的那几天每个动作一行，点开和计划页同一个面板。days 不给就列全部
+function cardMoves(msg, card, days = null) {
+  const list = (card.plan?.sessions || []).filter((s) => !days || days.includes(CD_DAYS[s.day - 1]));
+  return list.length ? h("details", { class: "cd-more", open: !!card.open, ontoggle: (e) => { card.open = e.currentTarget.open; } },
+    h("summary", {}, "逐个动作改", icon("chevron", "xs")), h("div", { class: "cd-days" }, list.map((s) => h("div", { class: "cd-dt cd-dt1" },
+      h("h4", {}, CD_DAYS[s.day - 1], h("i", {}, s.name)), moveRows(s, (x) => cardItemSheet(msg, card, CD_DAYS[s.day - 1], x.exercise)))))) : null;
+}
+// 换饮食计划的预览（§516）：工作日、周末每顿一行，点了换、改份数、去掉，合计跟着变
+function dietCardRows(msg, card) {
+  const p = card.diet;
+  const put = async (set, k, ref, said) => {
+    card.error = "";
+    try {
+      const r = await api(`/iron/api/drafts/${encodeURIComponent(card.draft)}/diet`, { method: "POST", body: JSON.stringify({ set, slot: k, ref }) });
+      card.diet = r.diet; card.data = { ...card.data, ...r.card };
+      flash([said, ...r.warnings.map((w) => `提醒：${w}`)].join("；"), r.warnings.length ? 5000 : 2400);
+    } catch (err) { flash(err.message, 5000); }
+    refresh(msg);
+  };
+  return h("div", { class: "cd-days" }, [["weekday", "工作日"], ["weekend", "周末"]].map(([set, name]) => h("div", { class: "cd-dt cd-dt1" },
+    h("h4", {}, name, h("em", {}, `约 ${p.totals[set].kcal} 千卡${p.target ? ` / 目标 ${p.target.kcal}` : ""}，蛋白 ${p.totals[set].protein_g} 克`)),
+    slotRows(p.sets[set] || {}, p.slots, (k, x) => { if (!chat.busy) slotSheet(k, x, (ref, said) => put(set, k, ref, said)); }))));
 }
 // 计划卡片上点动作（§354）：和计划页同一个面板，改的是这张预览；改完卡片当场换成新的
 function cardItemSheet(msg, card, dayLabel, name) {
@@ -7471,7 +8005,9 @@ function cardItemSheet(msg, card, dayLabel, name) {
   const it = s?.items.find((x) => x.exercise === name);
   if (!it || chat.busy) return;  // 预览还没读到，或正在回答
   const ctx = { draft: card.draft, day, isToday: false, lib: cache.exercises, items: s.items, name: dayLabel, onDone: (r) => {
-    card.plan = r.plan; if (r.card) card.data = { ...card.data, ...r.card };
+    const keep = new Set((card.plan?.sessions || []).map((x) => x.day));  // 临时调整只列日期里有的那几天
+    card.plan = card.kind === "temp" ? { ...r.plan, sessions: r.plan.sessions.filter((x) => keep.has(x.day)) } : r.plan;
+    if (r.card) card.data = { ...card.data, ...r.card };
     flash(`改好了：${[...r.lines, ...r.warnings.map((w) => `提醒：${w.split("：")[0]}`)].join("；")}`, 4000);
     refresh(msg);
   } };
@@ -7480,7 +8016,7 @@ function cardItemSheet(msg, card, dayLabel, name) {
 async function loadCard(msg, card) {
   try {
     const r = await api(`/iron/api/drafts/${encodeURIComponent(card.draft)}`);
-    card.state = r.draft.state; card.plan = r.draft.plan || null;
+    card.state = r.draft.state; card.plan = r.draft.plan || r.plan || null; card.diet = r.diet || null;
     if (r.card) card.data = { ...card.data, ...r.card };  // 卡片上改过（§354）：显示改过的
   } catch { card.state = "pending"; }
   card.busy = false; refresh(msg);
@@ -7748,7 +8284,7 @@ function loginView(view) {
     h("div", { class: "lg-sheet" }, tabs, form, foot)));
 }
 
-// ---- 注册后建档（§244，取代 §174 需求 4 的一整张表）：一屏问一个，选项是图标卡片；最后一屏"完成"一起存，再提示填模型 ----
+// ---- 注册后建档（§244，取代 §174 需求 4 的一整张表）：一屏问一个，选项是图标卡片；最后一屏"完成"一起存，接着挑一套方案（§545） ----
 // 出生日期、身高、体重必填；其余能"先跳过"。中途关掉下次从头来（只在这一页记着）
 const OB_LEVELS = [["none", "零基础"], ["lt6m", "不到 6 个月"], ["6m-2y", "6 个月到 2 年"], ["2y+", "2 年以上"]];
 const OB_GOAL_ICONS = { muscle: "biceps", strength: "barbell", fat_loss: "flame", endurance: "wave", health: "heart" };
@@ -7802,7 +8338,7 @@ async function welcomePage(view, only = null, onDone = null) {
   const [by, bm, bd] = (p.birth || "").split("-").map(Number);
   const st = { sex: p.sex || null, goal: p.goal || null, activity: p.activity || null, y: by || 0, m: bm || 0, d: bd || 0,
     height: p.height_cm ?? null, weight: null, level: null, per_week: null, minutes: null,
-    place: null, gear: new Set(), custom: [], kg: {}, parts: new Set(), none: false, note: "",
+    place: null, gear: new Set(), custom: [], kg: {}, tiers: {}, parts: new Set(), none: false, note: "",
     cond: new Set(), condNone: false, sym: new Set(), symNone: false };
   const msg = h("p", { class: "error ob-msg", role: "status" });
   let i = 0, moving = 0;
@@ -7833,7 +8369,7 @@ async function welcomePage(view, only = null, onDone = null) {
       if (/没有|无|不/.test(v)) { msg.textContent = "写有的器材就行，没有的不用写"; return; }
       if (st.custom.length >= 8) { msg.textContent = "最多加 8 样"; return; }
       const same = GEAR.find(([k, w]) => k === v || w === v), withKg = gearWithKg(v);
-      if (same) st.gear.add(same[0]); else if (withKg) { st.gear.add(withKg.kind); st.kg[withKg.kind] = withKg.kg; }
+      if (same) st.gear.add(same[0]); else if (withKg) { st.gear.add(withKg.kind); if (st.tiers[withKg.kind]?.trim()) st.tiers[withKg.kind] += `、${withKg.kg}`; else st.kg[withKg.kind] = withKg.kg; }
       else if (!st.custom.includes(v)) st.custom.push(v);
       draw();
     };
@@ -7857,7 +8393,7 @@ async function welcomePage(view, only = null, onDone = null) {
       h("div", { class: "ob-grid five" }, OB_DAYS.map((n) => obCard(h("span", { class: "ob-big num" }, String(n)), "天", st.per_week === n, () => { st.per_week = st.per_week === n ? null : n; draw(); }))),
       h("span", { class: "label" }, "每次多久"),
       h("div", { class: "ob-grid four" }, OB_MINUTES.map((n) => obCard(icon("timer"), `${n} 分钟`, st.minutes === n, () => { st.minutes = st.minutes === n ? null : n; draw(); })))) },
-    { id: "place", q: "一般在哪练？", multi: true, ok: () => !!st.place, clear: () => { st.place = null; st.gear.clear(); st.custom = []; }, body: () => h("div", { class: "ob-stack" },
+    { id: "place", q: "一般在哪练？", multi: true, ok: () => !!st.place, check: () => { try { if (st.place !== "gym") gearTiersBody(st); return ""; } catch (err) { return err.message; } }, clear: () => { st.tiers = {}; st.place = null; st.gear.clear(); st.custom = []; }, body: () => h("div", { class: "ob-stack" },
       h("div", { class: "ob-grid three" }, OB_PLACES.map(([k, v, ic]) => obCard(icon(ic), v, st.place === k, () => { st.place = k; draw(); }))),
       st.place && st.place !== "gym" ? h("div", { class: "ob-stack" }, h("span", { class: "label" }, "家里有什么（可多选）"),
         h("div", { class: "ob-grid three" }, [...GEAR.map(([k, v]) => obCard(icon(OB_GEAR_ICONS[k]), v, st.gear.has(k), () => { if (!st.gear.delete(k)) st.gear.add(k); draw(); })),
@@ -7900,18 +8436,16 @@ async function welcomePage(view, only = null, onDone = null) {
         await api("/iron/api/profile", { method: "PUT", body: JSON.stringify(body) });
         await api("/iron/api/readings", { method: "POST", body: JSON.stringify({ kind: "weight", value: st.weight }) });
       }
-      if (st.place) await api("/iron/api/gear", { method: "PUT", body: JSON.stringify({ place: st.place, gear: st.place === "gym" ? [] : [...st.gear], custom: st.place === "gym" ? [] : st.custom, max_kg: st.place === "gym" ? {} : gearKgBody(st) }) });
+      if (st.place) await api("/iron/api/gear", { method: "PUT", body: JSON.stringify({ place: st.place, gear: st.place === "gym" ? [] : [...st.gear], custom: st.place === "gym" ? [] : st.custom, max_kg: st.place === "gym" ? {} : gearKgBody(st), tiers: st.place === "gym" ? {} : gearTiersBody(st) }) });
       if (Object.keys(intake).length) await api("/iron/api/intake", { method: "PUT", body: JSON.stringify(intake) });
       cache.metrics = null;
     } catch (err) { msg.className = "error ob-msg"; msg.textContent = err.message; return; }
     if (only) { onDone?.(); return; }
-    const doctor = st.sym.size ? "这些情况先请医生看过再开始运动。" : st.cond.size ? "开始练之前先问一下医生。" : "";  // §324 护栏
-    box.replaceChildren(h("div", { class: "card login-form" },
-      h("p", {}, h("b", {}, "资料存好了。")),
-      doctor ? h("p", { class: "ob-doctor", role: "note" }, icon("alert", "xs"), " ", doctor) : null,
-      h("p", { class: "muted" }, "再填一个自己的模型（DeepSeek、通义千问、智谱等都可以）就能问 IronM、拍照估热量；记训练、看计划不填也能用。"),
-      h("button", { class: "btn block", type: "button", onclick: () => modelSheet(() => { location.hash = "#home"; }) }, "去填模型"),
-      h("button", { class: "link", type: "button", onclick: () => { location.hash = "#home"; } }, "以后再说，先进首页")));
+    const home = () => { location.hash = "#home"; };
+    const doctor = st.sym.size || st.cond.size;  // §324 护栏：话由服务端给，这时也不给方案
+    box.replaceChildren(h("h1", { class: "ob-q" }, doctor ? "资料存好了" : "挑一套就开练"), planPicks(home),
+      h("button", { class: doctor ? "btn block" : "link", type: "button", onclick: home }, "先进首页"),
+      h("p", { class: "caption" }, "想问 IronM、拍照估热量，以后在「我」里填个模型就行。"));
   };
   const skip = () => {  // 跳过：这一屏不答（之前选过的也不存）
     const step = STEPS[i];
@@ -7959,7 +8493,7 @@ const CAM_MOVES = new Set(["自重深蹲", "高脚杯深蹲", "箱式深蹲", "�
   "哑铃卧推", "杠铃卧推", "上斜哑铃卧推", "上斜杠铃卧推", "下斜杠铃卧推", "窄距杠铃卧推", "哑铃地板卧推", "哑铃对握卧推",
   "单臂哑铃划船", "杠铃俯身划船", "T 杠划船", "俯卧上斜哑铃划船", "杠铃彭德雷划船", "壶铃摇摆", "单腿罗马尼亚硬拉", "悬垂举腿",
   "哑铃直立划船", "俯身哑铃反向飞鸟", "哑铃俯身臂屈伸", "仰卧曲杆臂屈伸"]);
-const liveCam = { mode: "cue", info: null };
+const liveCam = { mode: "count", info: null };  // 默认只报数：做完一起说（§558）
 async function poseReady() {
   if (!liveCam.info) liveCam.info = await api("/iron/api/pose").catch(() => ({ available: false, mb: 0 }));
   return liveCam.info;
@@ -8057,6 +8591,92 @@ function chime(kind) {
   else beep(90, 660);
 }
 
+// 组的类型和超级组（§519）：先做哪组、歇不歇、加在哪、怎么挪；手机 App 的 features/live/logic.ts 是同一套
+const LIVE_KINDS = [["", "正式"], ["warmup", "热身"], ["drop", "递减"], ["failure", "力竭"]];
+const liveSets = (() => {
+  const isMain = (s) => s.kind !== "warmup" && s.kind !== "drop";
+  const newId = () => Math.random().toString(36).slice(2, 10);
+  const openAt = (it) => it.sets.findIndex((s) => !s.done);
+  const mains = (it) => it.sets.filter((s) => s.done && isMain(s)).length;
+  const mate = (items, i) => { const p = items[i]?.pair; return !p ? -1 : items[i + 1]?.pair === p ? i + 1 : items[i - 1]?.pair === p ? i - 1 : -1; };
+  // 这个动作（连着的两个算一起）接下来做哪组：递减紧跟着做，热身先做完，再是正式组做得少的那个
+  const block = (items, i) => {
+    const m = mate(items, i);
+    const open = (m < 0 ? [i] : [Math.min(i, m), Math.max(i, m)]).map((k) => ({ i: k, j: openAt(items[k]) })).filter((x) => x.j >= 0);
+    if (open.length < 2) return open[0] ?? null;
+    const at = (x) => items[x.i].sets[x.j];
+    return open.find((x) => at(x).kind === "drop" && items[x.i].sets[x.j - 1]?.done) ?? open.find((x) => at(x).kind === "warmup")
+      ?? (mains(items[open[1].i]) < mains(items[open[0].i]) ? open[1] : open[0]);
+  };
+  const next = (items) => { for (let i = 0; i < items.length; i++) { const p = block(items, i); if (p) return p; } return null; };
+  // 这组做完歇谁的休息时间；不歇（后面跟着递减，或另一个动作这一轮还没做）是 null
+  const restOf = (items, i, j) => {
+    const it = items[i], after = it.sets[j + 1], m = mate(items, i);
+    if (after && !after.done && after.kind === "drop") return null;
+    if (m < 0 || it.sets[j].kind === "warmup") return i;
+    if (mains(items[m]) >= mains(it)) return items[m].rest > it.rest ? m : i;
+    return items[m].sets.some((s) => !s.done && isMain(s)) ? null : i;
+  };
+  const tidy = (items) => items.forEach((it, i) => { if (it.pair && mate(items, i) < 0) it.pair = ""; });
+  const unlink = (items, i) => { const m = mate(items, i); items[i].pair = ""; if (m >= 0) items[m].pair = ""; };
+  const link = (items, i) => { unlink(items, i); unlink(items, i + 1); items[i].pair = items[i + 1].pair = newId().slice(0, 6); };
+  const drop = (items, i) => { items.splice(i, 1); tidy(items); };
+  const span = (items, k) => { const m = mate(items, k); return m < 0 ? [k, k] : [Math.min(k, m), Math.max(k, m)]; };
+  const move = (items, i, d) => {  // 连着的两个一起动，也整个越过别的超级组
+    const [a, b] = span(items, i), k = d > 0 ? b + 1 : a - 1;
+    if (k < 0 || k >= items.length) return false;
+    const [x, y] = span(items, k), mine = items.slice(a, b + 1), other = items.slice(x, y + 1);
+    items.splice(Math.min(a, x), mine.length + other.length, ...(d > 0 ? [...other, ...mine] : [...mine, ...other]));
+    return true;
+  };
+  // 加一组：正式的放在最后一个正式组后面，热身放最前面（先摆一半重量），递减放最后（先摆八成）
+  const add = (it, kind, step) => {
+    if (it.sets.length >= 20) return false;
+    const last = it.sets.findLastIndex(isMain), firstWork = it.sets.findIndex((s) => s.kind !== "warmup");
+    const at = kind === "warmup" ? (firstWork < 0 ? it.sets.length : firstWork) : kind === "drop" || last < 0 ? it.sets.length : last + 1;
+    const from = (kind === "warmup" ? it.sets.find(isMain) : kind === "drop" || last < 0 ? it.sets[it.sets.length - 1] : it.sets[last]) || {};
+    const k = kind === "warmup" ? 0.5 : kind === "drop" ? 0.8 : 1, w = from.weight_kg ?? null;
+    const own = it.tiers?.length ? it.tiers.findLast((x) => x <= w * k) ?? it.tiers[0] : 0;  // 填了有哪几档的，落在有的那档（§521）
+    it.sets.splice(at, 0, { weight_kg: w == null || k === 1 ? w : own || Math.round(Math.floor((w * k) / step + 1e-9) * step * 100) / 100 || w,
+      reps: it.timed ? null : from.reps ?? null, seconds: it.timed ? from.seconds ?? null : null, done: false, at: null, kind, id: newId() });
+    return true;
+  };
+  const name = (it, j) => {  // 没标类型的还是"第 2/3 组"，热身、递减不占正式组的数
+    const s = it.sets[j], n = (ok) => it.sets.slice(0, j + 1).filter(ok).length;
+    return s.kind === "drop" ? "递减组" : s.kind === "warmup" ? `热身第 ${n((x) => x.kind === "warmup")} 组` : `第 ${n(isMain)}/${it.sets.filter(isMain).length} 组`;
+  };
+  return { isMain, mate, block, next, restOf, unlink, link, drop, move, add, name };
+})();
+
+// 从开始到最后做完的那一组多少分钟（§538，算法同服务端 live.minutes_of）；t0、now 都是手机的钟
+function liveMinutes(items, t0, now) {
+  const ats = items.flatMap((it) => it.sets.filter((s) => s.done).map((s) => (s.at ? Date.parse(s.at) : 0)));
+  const end = ats.length && Math.min(...ats) >= t0 ? Math.min(now, Math.max(...ats)) : now;
+  return { minutes: Math.max(1, Math.min(300, Math.round((end - t0) / 60000))), late: now - end > 10 * 60000 };
+}
+// 训练页在最前面时屏幕不自己熄（§537）：15 分钟没碰就放开，摄像头开着时一直亮。浏览器不支持就照旧熄
+const stayOn = (() => {
+  const LIMIT = 15 * 60000;
+  let lock = null, asking = false, no = false, on = false, cam = () => false, last = 0;
+  const want = () => on && document.visibilityState === "visible" && (cam() || Date.now() - last < LIMIT);
+  const sync = async () => {
+    if (!want()) { const x = lock; lock = null; x?.release().catch(() => {}); return; }
+    if (lock || asking || no || !navigator.wakeLock) return;
+    asking = true;
+    try {
+      const x = await navigator.wakeLock.request("screen");
+      x.addEventListener("release", () => { if (lock === x) lock = null; });  // 切走时浏览器自己会放开
+      lock = x;
+    } catch { no = true; /* 省电模式等不给：照旧熄，下次碰屏幕再试 */ }
+    asking = false;
+    if (!want()) sync();
+  };
+  const touch = () => { last = Date.now(); no = false; if (on) sync(); };
+  for (const e of ["pointerdown", "keydown"]) document.addEventListener(e, touch, { passive: true, capture: true });
+  document.addEventListener("visibilitychange", touch);
+  return { start: (isCam) => { on = true; cam = isCam; touch(); }, sync, stop: () => { on = false; sync(); } };
+})();
+
 async function livePage(view) {
   let data;
   try { data = await api("/iron/api/live"); } catch (err) { view.replaceChildren(failed(err, render)); return; }
@@ -8077,10 +8697,7 @@ async function livePage(view) {
   let warn = null;  // 页面内提示 {i, text, back}：超上限可以确定或改回，空的一组提醒先填
   const okKg = {};  // 已经确认过的重量（每个动作）
   const stepOf = (it) => steps[it.exercise] || 2.5;
-  const curPos = () => {
-    for (let i = 0; i < L.items.length; i++) { const j = L.items[i].sets.findIndex((s) => !s.done); if (j >= 0) return { i, j }; }
-    return null;
-  };
+  const curPos = () => liveSets.next(L.items);
   // 上下限：比计划重一档以内、10% 以内不提示；超出要确认；特殊人群和这次说过疼的不能比计划重；比以前最好成绩重 10% 以上提醒防手误
   const checkKg = (i, j, prev) => {
     const it = L.items[i], s = it.sets[j], w = s.weight_kg, plan = it.plan_kg;
@@ -8103,7 +8720,7 @@ async function livePage(view) {
   const t0 = new Date(L.started).getTime() + skew;
   let timing = null;  // 正在计时的一组 {i, j, from}
   let justDone = null;  // 刚点完成的一组：这一次画的时候弹一下（§92）
-  let rest = null;    // 组间休息 {i, end}
+  let rest = null;    // 组间休息 {i, end}：i 是按谁的秒数歇（超级组用长的，§519）
   let saveT = null;
   const total = h("b", { class: "live-total" }, "0:00");
   const status = h("span", { class: "live-status" });
@@ -8116,12 +8733,35 @@ async function livePage(view) {
   let setFrom = Date.now(), cheerPrev = "", cheerN = 0, cheerT = null;
   const sound =h("button", { class: "icon-btn", type: "button", "aria-label": "提示音", onclick: () => { liveSound.on = !liveSound.on; sound.replaceChildren(icon(liveSound.on ? "bell" : "mute", "sm")); } }, icon(liveSound.on ? "bell" : "mute", "sm"));
 
-  const save = (now = false) => {
+  // 手机上也开着同一次时，服务器按"上次看到的那份 + 每组改动的时间"合（§517）；网页不在浏览器里存训练内容
+  const by = `web-${Math.random().toString(36).slice(2, 12)}`;
+  const wallTime = (ms) => { const d = ms - skew; return new Date(d - new Date(d).getTimezoneOffset() * 60000).toISOString().slice(0, 23); };  // 服务器的钟面时间
+  let was = structuredClone(L.items), rev = 0, putting = Promise.resolve(true);
+  const stamp = () => {  // 改过的组记下时间
+    const at = wallTime(Date.now());
+    const nth = (items, i) => items.slice(0, i).filter((x) => x.exercise === items[i].exercise).length;
+    L.items.forEach((it, i) => {
+      const old = was.filter((x) => x.exercise === it.exercise)[nth(L.items, i)];
+      it.sets.forEach((s, j) => { if (JSON.stringify(s) !== JSON.stringify(s.id ? old?.sets.find((x) => x.id === s.id) : old?.sets[j])) s.edited = at; });
+    });
+    was = structuredClone(L.items);
+  };
+  const adoptLive = (live) => { L.items = live.items; L.updated = live.updated; was = structuredClone(L.items); };
+  const whole = () => ({ id: L.id, items: L.items, seen: L.updated, by });
+  const save = (now = false) => {  // 一次传一份；返回存上没有
     clearTimeout(saveT);
-    const go = async () => {
-      try { await api("/iron/api/live", { method: "PUT", body: JSON.stringify({ id: L.id, items: L.items }) }); status.textContent = ""; }
-      catch (err) { status.textContent = err.message; if (err.message.includes("刷新")) render(); }
-    };
+    stamp();
+    rev += 1;
+    const go = () => (putting = putting.then(async () => {
+      const mine = rev;
+      try {
+        const r = await api("/iron/api/live", { method: "PUT", body: JSON.stringify(whole()) });
+        status.textContent = "";
+        if (!r.merged) L.updated = r.live.updated;
+        else if (mine === rev) { adoptLive(r.live); draw(); }  // 传的时候又改了就先不换，下一次再合
+        return true;
+      } catch (err) { status.textContent = err.message; if (err.message.includes("刷新")) render(); return false; }
+    }));
     if (now) return go();
     saveT = setTimeout(go, 500);
   };
@@ -8147,6 +8787,7 @@ async function livePage(view) {
     if (key === "weight_kg") checkKg(i, j, prev);
     save(); draw();
   };
+  const step = (it, kg, d) => (it.tiers?.length ? tierMove(it.tiers, kg, d) : Math.max(0, Math.round(((kg || 0) + d * stepOf(it)) * 100) / 100));  // 加减一档；填了档位的到有的下一档（§521）
   const bump = (i, j, key, d) => setVal(i, j, key, Math.max(0, Math.round(((L.items[i].sets[j][key] || 0) + d) * 100) / 100));
   const markDone = (i, j) => {
     readyAudio();
@@ -8160,11 +8801,15 @@ async function livePage(view) {
     if (warn && warn.i === i) warn = null;
     if (timing && timing.i === i && timing.j === j) { s.seconds = Math.max(1, Math.round((Date.now() - timing.from) / 1000)); timing = null; }
     s.done = true; s.at = new Date().toISOString();
-    rest = { i, end: Date.now() + it.rest * 1000 };
+    if (it.cut) it.cut = false;  // 换掉以后又回来做：照平常算（§536）
+    const of = liveSets.restOf(L.items, i, j);  // 后面跟着递减、超级组另一个还没做：不歇（§519）
+    rest = of == null ? null : { i: of, end: Date.now() + L.items[of].rest * 1000 };
+    if (!rest) { restBar.hidden = true; setFrom = Date.now(); }
+    const main = liveSets.isMain(s);
     // 破纪录：比以前最好的一组更重（一样重看次数），也超过这次已经做完的（同一次只提示新高的那一下，§92；比法同分享卡，§328）
     const was = liveBest(it);
-    const bar = it.sets.filter((x, k) => x.done && k !== j && x.weight_kg && x.reps).reduce((a, x) => (!a || better(x, a) ? x : a), was);
-    const pr = Boolean(was && s.weight_kg && s.reps && better(s, bar));
+    const bar = it.sets.filter((x, k) => x.done && k !== j && x.weight_kg && x.reps && liveSets.isMain(x)).reduce((a, x) => (!a || better(x, a) ? x : a), was);
+    const pr = Boolean(main && was && s.weight_kg && s.reps && better(s, bar));
     if (pr) {
       buzz([30, 60, 30]);
       flash(h("span", {}, icon("trophy", "sm"), h("b", {}, "新纪录 "),
@@ -8174,22 +8819,22 @@ async function livePage(view) {
     if (liveSound.on) chime(pr ? "pr" : "done");
     // 打气话（§355 需求 4）：用这组记下的数挑一句，4 秒后自己走
     const line = cheerLine({ exercise: it.exercise, w: it.timed ? null : s.weight_kg, r: it.timed ? null : s.reps, s: it.timed ? s.seconds : null, cardio: it.cardio,
-      set: j + 1, target: it.timed ? null : targetReps(it.target), plan: it.plan_kg, pr,
+      set: it.sets.filter((x, k) => k <= j && liveSets.isMain(x)).length || 1, target: it.timed || !main ? null : targetReps(it.target), plan: main ? it.plan_kg : null, pr,
       lastOfMove: it.sets.every((x) => x.done), lastOfAll: !curPos(),
-      vol: Math.round(it.sets.reduce((a, x) => a + (x.done && !it.timed ? (x.weight_kg || 0) * (x.reps || 0) : 0), 0)) }, cheerPrev, cheerN++);
+      vol: Math.round(it.sets.reduce((a, x) => a + (x.done && !it.timed && x.kind !== "warmup" ? (x.weight_kg || 0) * (x.reps || 0) : 0), 0)) }, cheerPrev, cheerN++);
     cheerPrev = line;
     cheer.textContent = line; cheer.classList.add("on");
     clearTimeout(cheerT); cheerT = setTimeout(() => cheer.classList.remove("on"), 4000);
     // 后面还空着的组照这组填上（§343 需求 1）：第一次做的动作没有目标、没有上次，不用每组再填一遍；填了的、打了勾的不动
     for (const x of it.sets.slice(j + 1)) {
-      if (x.done) continue;
+      if (x.done || !main || !liveSets.isMain(x)) continue;  // 热身的数不拿去填正式组
       for (const key of it.timed ? ["seconds"] : ["weight_kg", "reps"]) if (x[key] == null && s[key] != null) x[key] = s[key];
     }
     // 下一组的建议：这组次数没做够，下一组降一档（还是原来的重量时才改，他自己改过的不动）
     const next = it.sets[j + 1];
-    if (!it.timed && next && !next.done && s.weight_kg && next.weight_kg === s.weight_kg && next.reps && s.reps < next.reps) {
-      next.weight_kg = Math.max(0, Math.round((s.weight_kg - stepOf(it)) * 100) / 100);
-      flash(`这组少了 ${next.reps - s.reps} 次，下一组先用 ${next.weight_kg} 公斤`);
+    if (!it.timed && next && !next.done && main && liveSets.isMain(next) && s.weight_kg && next.weight_kg === s.weight_kg && next.reps && s.reps < next.reps) {
+      next.weight_kg = step(it, s.weight_kg, -1);
+      if (next.weight_kg !== s.weight_kg) flash(`这组少了 ${next.reps - s.reps} 次，下一组先用 ${next.weight_kg} 公斤`);
     }
     justDone = { i, j };
     save(true); draw(); tick();
@@ -8200,13 +8845,14 @@ async function livePage(view) {
     timing = timing && timing.i === i && timing.j === j ? null : { i, j, from: Date.now() };
     draw();
   };
-  const move = (i, d) => { const k = i + d; if (k < 0 || k >= L.items.length) return; [L.items[i], L.items[k]] = [L.items[k], L.items[i]]; rest = null; timing = null; save(true); draw(); };
-  const dropItem = (i) => { L.items.splice(i, 1); rest = null; timing = null; save(true); draw(); };
-  const addSet = (i) => {
-    const it = L.items[i], last = it.sets[it.sets.length - 1] || {};
-    if (it.sets.length >= 20) return;
-    it.sets.push({ weight_kg: last.weight_kg ?? null, reps: it.timed ? null : last.reps ?? null, seconds: it.timed ? last.seconds ?? null : null, done: false, at: null });
-    save(true); draw();
+  const move = (i, d) => { if (!liveSets.move(L.items, i, d)) return; rest = null; timing = null; save(true); draw(); };
+  const dropItem = (i) => { liveSets.drop(L.items, i); rest = null; timing = null; save(true); draw(); };
+  const addSet = (i, kind = "") => { if (liveSets.add(L.items[i], kind, stepOf(L.items[i]))) { timing = null; save(true); draw(); } };
+  const pairUp = (i, on) => { if (on) liveSets.link(L.items, i); else liveSets.unlink(L.items, i); rest = null; restBar.hidden = true; save(true); draw(); };
+  const pickKind = (i, j) => {
+    const s = L.items[i].sets[j];
+    openSheet(`${liveSets.name(L.items[i], j)}是哪种`, h("div", { class: "kind-pick" }, LIVE_KINDS.map(([k, t]) => h("button", { class: `btn block${(s.kind || "") === k ? "" : " ghost"}`, type: "button",
+      onclick: () => { s.kind = k; closeSheet(); save(true); draw(); } }, t))), h("p", { class: "caption" }, "热身不算训练量；递减接着上一组做，不歇"));
   };
   const dropSet = (i, j) => { L.items[i].sets.splice(j, 1); timing = null; save(true); draw(); };
 
@@ -8221,13 +8867,14 @@ async function livePage(view) {
       : [field(s, "weight_kg", { inputmode: "decimal", min: "0", max: "500", step: "0.5", placeholder: "公斤", "aria-label": `第 ${j + 1} 组重量` }, i, j), h("span", { class: "unit" }, "×"),
         field(s, "reps", { inputmode: "numeric", min: "0", max: "100", placeholder: "次", "aria-label": `第 ${j + 1} 组次数` }, i, j)];
     const pop = justDone && justDone.i === i && justDone.j === j;
-    const pr = s.done && liveBest(it) && better(s, liveBest(it));
+    const pr = s.done && liveSets.isMain(s) && liveBest(it) && better(s, liveBest(it));
     const here = curPos();
     if (here && here.i === i && here.j === j && !it.cardio && !it.timed) {  // 正在做的这组上面有大加减号，这里只显示，免得两处都能改（12-22）
       inputs.splice(0, inputs.length, h("span", { class: "set-ro num" }, s.weight_kg ?? "—"), h("span", { class: "unit" }, "×"), h("span", { class: "set-ro num" }, s.reps ?? "—"));
     }
     return h("div", { class: `set-row${s.done ? " done" : ""}${pop ? " pop" : ""}${here && here.i === i && here.j === j ? " cur" : ""}` },
-      h("span", { class: "set-n" }, String(j + 1)), ...inputs, it.timed ? null : tbtn,
+      it.cardio ? h("span", { class: "set-n" }, String(j + 1)) : h("button", { class: `set-n${s.kind ? " kind" : ""}`, type: "button", "aria-label": `${liveSets.name(it, j)}${s.kind === "failure" ? "，力竭" : ""}，点一下改成热身、递减或力竭`, onclick: () => pickKind(i, j) },
+        s.kind ? { warmup: "热", drop: "减", failure: "竭" }[s.kind] : String(it.sets.slice(0, j + 1).filter(liveSets.isMain).length)), ...inputs, it.timed ? null : tbtn,
       pr ? h("span", { class: "pr-tag" }, "新纪录") : null,
       h("button", { class: "live-done", type: "button", "aria-pressed": String(s.done), "aria-label": s.done ? "取消完成" : "完成这一组", onclick: () => markDone(i, j) }, icon("check", "sm")),
       !s.done && it.sets.length > 1 ? h("button", { class: "live-x", type: "button", "aria-label": "删掉这一组", onclick: twoTap(() => dropSet(i, j)) }, icon("x", "xs"), h("span", { class: "arm-t" }, "删除")) : h("span", { class: "live-x" }));
@@ -8253,9 +8900,11 @@ async function livePage(view) {
     window.removeEventListener("hashchange", closeCam);
     cam = null;
   };
-  const openCam = async (i) => {
+  // i 不给：不选动作，直接开始数（§559），数完再选刚才练的是什么
+  const openCam = async (i = null) => {
     closeCam();
-    const it = L.items[i], hold = Boolean(it.timed);  // 计时动作（平板支撑）数秒、填秒数
+    const it = i == null ? { exercise: "不选动作" } : L.items[i], hold = Boolean(it.timed);  // 计时动作（平板支撑）数秒、填秒数
+    let held = null;  // 不选动作时数到的 {reps, look}
     const video = h("video", { playsinline: "", muted: "" }), canvas = h("canvas");
     const count = h("b", { class: "num" }, "0");
     const cue = h("div", { class: "fc-cue", hidden: true });
@@ -8267,7 +8916,7 @@ async function livePage(view) {
       h("button", { type: "button", class: liveCam.mode === k ? "on" : "", "aria-pressed": String(liveCam.mode === k),
         onclick: () => { liveCam.mode = k; if (cam?.coach) cam.coach.voice.mode = k; drawSeg(); } }, t)));
     drawSeg();
-    const doneBtn = h("button", { class: "btn block fc-done", type: "button", onclick: () => doneSet() }, icon("check", "sm"), "完成这组");
+    const doneBtn = h("button", { class: "btn block fc-done", type: "button", onclick: () => doneSet() }, icon("check", "sm"), i == null ? "做完了，选动作" : "完成这组");
     const el = h("div", { class: "fc", role: "dialog", "aria-label": `摄像头看动作：${it.exercise}` },
       h("div", { class: "fc-top" }, h("button", { class: "icon-btn", type: "button", "aria-label": "关掉摄像头", onclick: closeCam }, icon("x", "sm")),
         h("b", {}, it.exercise), fps),
@@ -8283,6 +8932,12 @@ async function livePage(view) {
       clearTimeout(cueT); cueT = setTimeout(() => { cue.hidden = true; }, 1800);
     };
     const doneSet = () => {
+      if (i == null) {
+        cam?.coach?.finishSet();
+        if (!held) { statusEl.textContent = "还没数到，做两三次再点"; return; }
+        closeCam(); addMove(held);
+        return;
+      }
       const here = curPos();
       if (!here || here.i !== i) { closeCam(); return; }
       const n = cam?.coach ? cam.coach.finishSet() : 0;
@@ -8290,7 +8945,7 @@ async function livePage(view) {
       markDone(i, here.j);  // 次数还是空的会照常提示先填
       count.textContent = "0";
       const next = curPos();
-      if (!next || next.i !== i) { statusEl.textContent = "这个动作做完了，可以关掉摄像头"; doneBtn.hidden = true; }
+      if (!next || next.i !== i) { statusEl.textContent = next && L.items[i].sets.some((x) => !x.done) ? `接着做${L.items[next.i].exercise}，先关掉摄像头` : "这个动作做完了，可以关掉摄像头"; doneBtn.hidden = true; }
       else if (next.j !== here.j) statusEl.textContent = `第 ${here.j + 1} 组记好了，休息完接着做`;
     };
     try {
@@ -8300,12 +8955,16 @@ async function livePage(view) {
         status: (t) => { statusEl.textContent = t; },
         fps: (n) => { fps.textContent = `${n} 帧/秒`; },
         event: (e) => {
-          if (e.type === "rep") { count.textContent = String(e.n); showCue(e.faults.length ? words[e.faults[0]] : `第 ${e.n} 个`, e.faults.length > 0); }
-          else if (e.type === "cue") showCue(words[e.id], true);
+          if (e.type === "rep") { count.textContent = String(e.n); const bad = liveCam.mode === "cue" && e.faults.length > 0; showCue(bad ? words[e.faults[0]] : `第 ${e.n} 个`, bad); }
+          else if (e.type === "cue") { if (liveCam.mode === "cue") showCue(words[e.id], true); }
           else if (e.type === "tick") count.textContent = String(e.seconds);
+          else if (e.type === "set" && i == null) {
+            held = { reps: e.reps, look: e.look || "" };
+            count.textContent = String(e.reps); statusEl.textContent = `${e.text}。点下面选刚才练的动作`;
+          }
           else if (e.type === "set") {
             const here = curPos();
-            if (here && here.i === i) setVal(i, here.j, hold ? "seconds" : "reps", hold ? e.seconds : e.reps);
+            if (here && here.i === i) { L.items[i].sets[here.j].look = e.look || ""; setVal(i, here.j, hold ? "seconds" : "reps", hold ? e.seconds : e.reps); }
             count.textContent = "0";
             statusEl.textContent = `${e.text}。${hold ? "秒数" : "次数"}填好了，没问题点「完成这组」`;
           }
@@ -8330,11 +8989,11 @@ async function livePage(view) {
     const plan = /^计划/.test(it.target || "") ? String(it.target).match(/×\s*([^，,、）)]+)/)?.[1] : null;
     const target = plan ? `目标 ${plan}${/\d$/.test(plan) ? " 次" : ""}` : it.target || "";
     return h("div", { class: "live-focus" },
-      h("span", { class: "tag coral lf-now" }, icon("timer", "xs"), `进行中 · 第 ${j + 1}/${it.sets.length} 组`),
+      h("span", { class: "tag coral lf-now" }, icon("timer", "xs"), `进行中 · ${liveSets.name(it, j)}`),
       h("div", { class: "lf-top" }, thumb(lib, it.exercise, "lf-img"),
         h("div", { class: "row-main" }, move?.cues?.[0] ? h("span", { class: "lf-cue" }, icon("info", "xs"), move.cues[0]) : null)),
       it.timed ? null : h("div", { class: "lf-steps" },
-        stepper("重量", s.weight_kg, "公斤", () => bump(i, j, "weight_kg", -stepOf(it)), () => bump(i, j, "weight_kg", stepOf(it)), hot,
+        stepper("重量", s.weight_kg, "公斤", () => setVal(i, j, "weight_kg", step(it, s.weight_kg, -1)), () => setVal(i, j, "weight_kg", step(it, s.weight_kg, 1)), hot,
           bestKg[it.exercise] ? h("span", { class: "tag green" }, `最近最佳 ${bestKg[it.exercise]} kg`) : null,
           { range: { max: 500, dec: true }, set: (v) => setVal(i, j, "weight_kg", v) }),
         stepper("次数", s.reps, "次", () => bump(i, j, "reps", -1), () => bump(i, j, "reps", 1), false,
@@ -8348,12 +9007,18 @@ async function livePage(view) {
       warn && warn.i === i ? h("div", { class: "lf-warn", role: "status" }, h("span", {}, warn.text),
         warn.back != null ? h("button", { class: "btn small warn-ok", type: "button", onclick: () => { okKg[i] = warn.w; warn = null; draw(); } }, "确定") : null,
         warn.back != null ? h("button", { class: "link warn-back", type: "button", onclick: () => { s.weight_kg = warn.back; warn = null; save(); draw(); } }, `改回 ${warn.back}`) : null) : null,
-      h("button", { class: "btn block lf-done", type: "button", onclick: () => markDone(i, j) }, icon("check", "sm"), `完成第 ${j + 1} 组`));
+      h("button", { class: "btn block lf-done", type: "button", onclick: () => markDone(i, j) }, icon("check", "sm"), `完成${liveSets.name(it, j).replace(/\/\d+/, "")}`));
+  };
+  const pairLine = (i) => {  // 和挨着的动作交替做（§519）
+    const m = liveSets.mate(L.items, i), next = L.items[i + 1];
+    if (m >= 0) return h("button", { class: "link", type: "button", onclick: () => pairUp(i, false) }, `和${L.items[m].exercise}分开做`);
+    return next && !L.items[i].cardio && !next.cardio ? h("button", { class: "link", type: "button", onclick: () => pairUp(i, true) }, `和${next.exercise}交替做`) : null;
   };
   const card = (it, i) => h("section", { class: `card live-card${it.sets.length && it.sets.every((s) => s.done) ? " all-done" : ""}${curPos()?.i === i ? " cur" : ""}` },
     h("div", { class: "live-head" },
       h("div", { class: "row-main" }, h("b", {}, it.exercise, it.sets.length && it.sets.every((s) => s.done) ? h("span", { class: "done-mark", "aria-label": "这个动作做完了" }, icon("check", "xs")) : null),
-        it.target ? h("span", { class: "row-sub" }, it.target) : null),
+        it.target ? h("span", { class: "row-sub" }, it.target) : null,
+        liveSets.mate(L.items, i) >= 0 ? h("span", { class: "row-sub" }, `和${L.items[liveSets.mate(L.items, i)].exercise}交替做`) : null),
       h("button", { class: "icon-btn", type: "button", "aria-label": "上移", onclick: () => move(i, -1), disabled: i === 0 }, icon("arrowUp", "xs")),
       h("button", { class: "icon-btn", type: "button", "aria-label": "下移", onclick: () => move(i, 1), disabled: i === L.items.length - 1 }, icon("arrowDown", "xs")),
       h("button", { class: "icon-btn live-drop", type: "button", "aria-label": "删掉这个动作", onclick: twoTap(() => dropItem(i)) }, icon("x", "xs"), h("span", { class: "arm-t" }, "删除"))),
@@ -8362,7 +9027,10 @@ async function livePage(view) {
     it.timed ? h("p", { class: "caption" }, it.cardio ? "有氧：填做了多少分钟，或点开始计时" : "计时动作：填秒数，或点计时") : null,
     it.timed ? h("div", { class: "live-timed" }, h("button", { class: `btn small${timing && timing.i === i ? "" : " ghost"}`, type: "button", onclick: () => { const j = it.sets.findIndex((s) => !s.done); if (j >= 0) (timing && timing.i === i ? markDone(i, timing.j) : toggleTiming(i, j)); } }, icon("timer", "sm"), timing && timing.i === i ? "停，记下这组" : "开始计时")) : null,
     h("div", { class: "set-list" }, it.sets.map((s, j) => row(it, i, s, j))),
-    h("button", { class: "link", type: "button", onclick: () => addSet(i) }, icon("plus", "xs"), it.cardio ? "再加一段" : "加一组"));
+    h("div", { class: "live-more" }, h("button", { class: "link", type: "button", onclick: () => addSet(i) }, icon("plus", "xs"), it.cardio ? "再加一段" : "加一组"),
+      it.sets.some((s) => !s.done && liveSets.isMain(s)) ? h("button", { class: "link", type: "button", onclick: () => swapMove(i) }, icon("replace", "xs"), "换一个") : null,
+      it.timed ? null : [h("button", { class: "link", type: "button", onclick: () => addSet(i, "warmup") }, "加热身组"), h("button", { class: "link", type: "button", onclick: () => addSet(i, "drop") }, "加递减组")],
+      pairLine(i)));
   // 光现在该是什么样（§355）：有提醒或摄像头开着就停；休息退到底边、最后 3 秒涨上来；做组按估计用时变亮
   const glow = () => {
     const at = curPos(), it = at && L.items[at.i], c = calm() ? " calm" : "";
@@ -8384,6 +9052,7 @@ async function livePage(view) {
   };
   const tick = () => {
     total.textContent = clock((Date.now() - t0) / 1000);
+    stayOn.sync();
     if (cam) cam.restEl.textContent = rest ? `组间休息 ${clock((rest.end - Date.now()) / 1000)}` : "";
     const run = list.querySelector('[data-run="1"]');
     if (run && timing) run.textContent = clock((Date.now() - timing.from) / 1000);
@@ -8420,7 +9089,47 @@ async function livePage(view) {
     }
     glow();
   };
-  const addMove = async () => {
+  // 换一个（§536）：器材被占时换成能替的；做完的组留着，只算这一次
+  const swapMove = async (i) => {
+    const old = L.items[i], name = old.exercise;
+    const box = h("div", { class: "pv-alt" }, h("p", { class: "muted" }, "正在找…"));
+    const msg = h("p", { class: "error", role: "alert" });
+    openSheet(`换掉${name}`, box, msg);
+    let r;
+    try { r = await api(`/iron/api/live/alternatives?exercise=${encodeURIComponent(name)}`); }
+    catch (err) { box.replaceChildren(); msg.textContent = `换动作要联网。${err.message}`; return; }
+    if (!r.alternatives.length) { box.replaceChildren(h("p", { class: "muted" }, "按你的器械和身体情况，没找到合适的。")); return; }
+    const pick = async (to, b) => {
+      b.disabled = true;
+      const at = L.items.indexOf(old), before = structuredClone(old);
+      if (at < 0 || !(await save(true))) { msg.textContent = "刚才的改动没存上，连上网再换。"; b.disabled = false; return; }
+      try {
+        const got = await api("/iron/api/live/swap", { method: "POST", body: JSON.stringify({ id: L.id, item: at, exercise: name, to }) });
+        adoptLive(got.live); Object.assign(steps, got.steps); rest = null; timing = null; restBar.hidden = true; closeSheet(); draw();
+        flash(h("span", {}, `换成${to}了 `, h("button", { class: "link", type: "button", onclick: () => undoSwap(before, to) }, "撤销")), 8000);
+      } catch (err) { msg.textContent = err.message; b.disabled = false; }
+    };
+    box.replaceChildren(...r.alternatives.map((a) => h("div", { class: "pv-alt-row" }, thumb(lib, a.name, "pv-alt-pic"),
+      h("div", { class: "pv-main" }, h("b", {}, a.name), h("small", {}, [a.same ? "练的地方一样" : "练的地方相近", a.equipment.join("、")].filter(Boolean).join("，")), a.last ? h("small", {}, a.last) : null),
+      h("button", { class: "pv-alt-go", type: "button", "aria-label": `换成${a.name}`, onclick: (e) => pick(a.name, e.currentTarget) }, "换"))));
+  };
+  const undoSwap = (before, to) => {
+    const k = L.items.findIndex((x) => x.exercise === to);
+    if (k < 0 || L.items[k].sets.some((s) => s.done)) { flash("换上的已经做了一组，撤不了；可以再换一次。"); return; }
+    const c = L.items.findIndex((x) => x.cut && x.exercise === before.exercise);
+    L.items[k] = { ...before, pair: L.items[k].pair };
+    if (c >= 0) L.items.splice(c, 1);
+    timing = null; save(true); draw(); flash("换回来了");
+  };
+  // got：不选动作数完的那组（§559），选了动作就填进它没做的第一组，看一眼再点完成
+  const addMove = async (got = null) => {
+    const fill = (name) => {
+      const it = L.items.findLast((x) => x.exercise === name && x.sets.some((s) => !s.done)), s = it?.sets.find((x) => !x.done);
+      if (!s) return false;
+      if (it.timed) flash("这个动作按时间记，次数没填");
+      else { s.reps = got.reps; s.look = got.look; save(); flash(`${got.reps} 个填进${name}了，看一眼再点完成`); }
+      return true;
+    };
     const [lib, mine] = await Promise.all([exercises(), myMoves()]);  // 我的动作排在前面（§198）
     const all = [...mine.map((x) => ({ ...x, muscles: "" })), ...lib.exercises];
     const q = h("input", { type: "search", placeholder: "搜动作，比如卧推", "aria-label": "搜动作" });
@@ -8429,39 +9138,49 @@ async function livePage(view) {
       const k = q.value.trim();
       box.replaceChildren(...all.filter((x) => !k || avMatch(x, k)).slice(0, 30).map((x) => pressable(h("div", { class: "row-item" },
         h("div", { class: "row-main" }, h("span", { class: "row-title" }, x.name, x.mine ? h("em", { class: "mine-tag" }, "我的") : null), h("span", { class: "row-sub" }, `${x.part} · ${x.equipment.slice(0, 2).join("、")}`))), async () => {
-        await save(true);
-        try { const r = await api("/iron/api/live/items", { method: "POST", body: JSON.stringify({ exercise: x.name }) }); L.items = r.live.items; closeSheet(); draw(); }
+        if (got && fill(x.name)) { closeSheet(); draw(); return; }  // 已经在练的，填进去就行
+        if (!(await save(true))) { flash("刚才的改动没存上，连上网再加动作。"); return; }  // 不然服务器回的整份会冲掉它
+        try { const r = await api("/iron/api/live/items", { method: "POST", body: JSON.stringify({ exercise: x.name }) }); adoptLive(r.live); Object.assign(steps, r.steps); if (got) fill(x.name); closeSheet(); draw(); }
         catch (err) { flash(err.message); }
       })));
     };
     q.addEventListener("input", show); show();
-    openSheet("加动作", q, box);
+    openSheet(got ? `刚才的 ${got.reps} 个，练的是什么` : "加动作", q, box);
   };
   const finish = () => {
-    const doneSets = L.items.flatMap((it) => it.sets.filter((s) => s.done).map((s) => [it, s]));
+    const doneSets = L.items.flatMap((it) => it.sets.filter((s) => s.done && s.kind !== "warmup").map((s) => [it, s]));
     const vol = doneSets.reduce((n, [it, s]) => n + (it.timed ? 0 : (s.weight_kg || 0) * (s.reps || 0)), 0);
     let rpe = null;
     const chips = h("div", { class: "rpe-pick" });
     const drawChips = () => chips.replaceChildren(...Array.from({ length: 10 }, (_, k) => h("button", { type: "button", class: rpe === k + 1 ? "on" : "", "aria-pressed": String(rpe === k + 1), onclick: () => { rpe = rpe === k + 1 ? null : k + 1; drawChips(); } }, String(k + 1))));
     drawChips();
     const st = stateBox();
+    // 时长算到最后一组（§538），能改：最后拉伸了一会儿没记组，自己加上
+    const len = liveMinutes(L.items, t0, Date.now());
+    const mins = scrub(h("input", { type: "number", class: "live-in", inputmode: "numeric", min: "1", max: "300", value: String(len.minutes), "aria-label": "总时长几分钟，能改" }));
     const msg = h("p", { class: "error" });
     const sure = h("div", { class: "btn-row", hidden: true },
       h("span", { class: "muted" }, "放弃后这次不留记录，确定吗？"),
       h("button", { class: "btn danger small", type: "button", onclick: async () => { await api("/iron/api/live", { method: "DELETE" }); liveNow = null; closeSheet(); location.hash = `#${liveBack}`; } }, "确定放弃"));
     const body = h("div", { class: "sheet-stack" },
       h("div", { class: "live-sum" },
-        ...[["总时长", clock((Date.now() - t0) / 1000)], ["动作", `${new Set(doneSets.map(([it]) => it.exercise)).size} 个`], ["组数", `${doneSets.length} 组`], ["总训练量", `${Math.round(vol)} 公斤`]]
+        h("div", {}, h("span", { class: "muted" }, "总时长（分钟）"), mins, len.late && doneSets.length ? h("small", { class: "muted" }, "按最后一组算") : null),
+        ...[["动作", `${new Set(doneSets.map(([it]) => it.exercise)).size} 个`], ["组数", `${doneSets.length} 组`], ["总训练量", `${Math.round(vol)} 公斤`]]
           .map(([k, v]) => h("div", {}, h("span", { class: "muted" }, k), h("b", {}, v)))),
       h("div", {}, h("h3", {}, "这次感受（1 很轻松 … 10 到极限，可不选）"), chips),
       st.el,
       msg,
       !doneSets.length ? h("button", { class: "btn block", type: "button", onclick: () => { sure.hidden = false; sure.scrollIntoView?.({ block: "nearest" }); } }, "放弃本次")  // 一组没做：没东西可存，放弃就是主按钮（12-22）
       : h("button", { class: "btn block", type: "button", onclick: async () => {
-        await save(true);
-        try {
-          const r = await api("/iron/api/live/finish", { method: "POST", body: JSON.stringify({ rpe, ...st.read() }) });
-          liveNow = null; cache.metrics = null;
+        const minutes = Number(mins.value);
+        if (!Number.isInteger(minutes) || minutes < 1 || minutes > 300) { msg.textContent = "总时长写 1 到 300 分钟"; mins.focus(); return; }
+        clearTimeout(saveT);
+        stamp();
+        await putting;
+        let over = false;
+        try {  // 整次训练一起交：成了就是全的，没成就没结束（§517）
+          const r = await api("/iron/api/live/finish", { method: "POST", body: JSON.stringify({ rpe, minutes, ...st.read(), ...whole(), started: L.started, session: L.session, ended: wallTime(Date.now()) }) });
+          over = true; liveNow = null; cache.metrics = null; stayOn.stop();
           const warn = await st.attach(r.workout?.id);
           if (warn) flash(warn);
           const line = r.workout?.line || "";
@@ -8489,7 +9208,7 @@ async function livePage(view) {
           }, calm() ? 0 : 350);
           buzz(won || prs.length ? [40, 60, 40] : 25);
           if (won || prs.length) confetti();
-        } catch (err) { msg.textContent = err.message; }
+        } catch (err) { msg.textContent = over ? err.message : `没存上，这次还没结束，连上网再点一次。${err.message}`; }
       } }, "保存这次训练"),
       doneSets.length ? h("button", { class: "link danger-link", type: "button", onclick: () => { sure.hidden = false; } }, "放弃本次") : null, sure);
     openSheet("结束训练", body);
@@ -8501,9 +9220,11 @@ async function livePage(view) {
       sound, h("button", { class: "btn quiet small live-end", type: "button", onclick: finish }, icon("stop", "xs"), "结束训练")),
     prog, restBar, status, list, fx, cheer,
     // 按计划的训练动作已经带好了；只有自由训练能加动作（§133）
-    !L.session ? h("button", { class: "btn ghost", type: "button", onclick: addMove }, icon("plus", "sm"), "加动作") : null));
+    !L.session ? h("button", { class: "btn ghost", type: "button", onclick: () => addMove() }, icon("plus", "sm"), "加动作") : null,
+    !L.session && pose.available ? h("button", { class: "btn ghost", type: "button", onclick: () => openCam() }, icon("camera", "sm"), "直接开始数") : null));
   draw(); tick();
   liveTick = setInterval(tick, 500);
+  stayOn.start(() => Boolean(cam));
 }
 
 // ---- 路由 ---------------------------------------------------------------------------------
@@ -9096,7 +9817,7 @@ let shownRoute = "";  // 上一次画出来的是哪一页：同一页重画不�
 async function render() {
   closeSheet();
   if (rankTimer) { clearInterval(rankTimer); rankTimer = null; }
-  if (liveTick) { clearInterval(liveTick); liveTick = null; }  // 离开训练页：停掉计时（训练本身存在服务端，回来接着计）
+  if (liveTick) { clearInterval(liveTick); liveTick = null; stayOn.stop(); }  // 离开训练页：停掉计时（训练本身存在服务端，回来接着计）
   if (hotTick) { clearInterval(hotTick); hotTick = null; }  // 热搜只在图鉴首页（§434）
   if ($("bar-hot")) $("bar-hot").hidden = true;
   if (location.hash !== "#plan") planDay = null;

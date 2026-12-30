@@ -51,6 +51,7 @@ from ironm_agent.web_more import (
     GOAL,
     ILLNESS,
     KITCHEN,
+    MEALS,
     PAIN,
     PHOTOS,
     coach_later,
@@ -446,7 +447,7 @@ TRAINING = Depends(training_store)  # 测试时用 dependency_overrides 换成�
 
 @router.get("/iron/api/drafts/{draft_id}")
 async def get_draft(
-    draft_id: str, user_id: str = Depends(_verify()), store: TrainingStore = TRAINING
+    draft_id: str, user_id: str = Depends(_verify()), store: TrainingStore = TRAINING, kitchen: Any = KITCHEN, meals: Any = MEALS
 ) -> dict[str, Any]:
     d = await store.draft(user_id, draft_id)
     if d is None:
@@ -457,6 +458,18 @@ async def get_draft(
 
         stored = await store.plan(user_id)
         out["card"] = plan_card_data(d, stored.plan if stored else None)
+    if d.kind == "temp" and d.state == "pending":  # 那几天的动作，点了能改（§516）
+        from ironm_agent.web_plan import temp_plan
+
+        plan = await temp_plan(store, user_id, d)
+        out["plan"] = plan.model_dump(mode="json") if plan else None
+    if d.kind == "diet":
+        from ironm_agent.web_diet_draft import view
+
+        if d.state == "pending":
+            out["diet"] = await view(d, user_id, kitchen, meals)
+    if d.kind in ("diet", "temp"):  # 卡片上改过的，回看时是改过的几行
+        out["card"] = {k: d.content[k] for k in ("headline", "items", "note") if k in d.content}
     return out
 
 
@@ -592,9 +605,9 @@ async def _confirm_gear(user_id: str, draft_id: str, store: TrainingStore, memor
         items = await memory.items(user_id)
         live = [x for x in latest(items) if x.status == "active"]
         had = read(live)
-        gear, custom, kg = changed(had["gear"], had["custom"], gear_kg(live), g.get("add") or [], g.get("remove") or [])
+        gear, custom, kg, tiers = changed(had["gear"], had["custom"], gear_kg(live), g.get("add") or [], g.get("remove") or [], had["tiers"])
         old = [x for x in items if x.category == "equipment" and x.status in ("active", "pending")]
-        item, changes = record(old, g.get("place") or had["place"] or "home", gear, custom, kg,
+        item, changes = record(old, g.get("place") or had["place"] or "home", gear, custom, kg, tiers,
                                evidence=f"对话里确认的：{done.content.get('headline', '')}", origin="said")  # fmt: skip
         await memory.apply(user_id, changes)
         await store.amend(user_id, draft_id, {**done.content, "applied": item.id})  # 撤销时恢复用
@@ -649,7 +662,7 @@ async def _confirm_diet(user_id: str, draft_id: str, store: TrainingStore, kitch
     try:
         diet = done.content.get("diet") or {}
         if diet.get("custom"):  # 按他情况排的（§192）：份数出卡片时已经按目标定好，原样换上
-            raw = {s: {k: SlotRef.model_validate(v).model_dump(mode="json") for k, v in (diet["custom"].get(s) or {}).items()}
+            raw = {s: {k: SlotRef.model_validate(v).model_dump(mode="json") if v else None for k, v in (diet["custom"].get(s) or {}).items()}
                    for s in ("weekday", "weekend")}  # fmt: skip
             await apply_raw(user_id, raw, kitchen, applied="custom", name=str(diet.get("name") or ""), draft=draft_id)
         else:
@@ -753,6 +766,7 @@ class WorkoutIn(BaseModel):
     sore: list[str] = Field(default_factory=list, max_length=len(SORE_PARTS))
     rest: RestWhy | None = None  # 今天没练：休息、生病、出差、太忙（不算练了）
     at: str = ""  # 几点练的（§247），默认现在
+    day: str = ""  # 补记哪天（§527），不写是今天
 
 
 @router.post("/iron/api/workouts")
@@ -765,14 +779,15 @@ async def add_workout(
     illness: Any = ILLNESS,
     feel: Any = FEEL,
 ) -> dict[str, Any]:
-    from ironm_agent.web_more import meal_at
+    from ironm_agent.web_more import back_day, meal_at
 
-    data = body.model_dump()
-    data["at"] = meal_at(body.at) or datetime.now().strftime("%H:%M")  # 没选按现在（§247）
+    data = body.model_dump(exclude={"day"})
+    day = back_day(body.day)
+    data["at"] = meal_at(body.at, day) or (datetime.now().strftime("%H:%M") if day == date.today() else "")  # 没选按现在（§247）
     if body.rest is not None:  # 没练的那条：不算练了（§105）
         data.update(done=False, items=[])
     try:
-        log = WorkoutLog(day=date.today(), **data)
+        log = WorkoutLog(day=day, **data)
     except ValueError as err:
         raise HTTPException(422, "打卡的内容不对") from err
     row = await store.log(user_id, log)
@@ -809,6 +824,20 @@ async def after_workout(
     refresh_later(user_id, memory, store)  # 后台更新训练记录得出的偏好（spec [2026-10-23] §17）
     coach_later(user_id, "打卡")  # 管家重新评估当前方案（spec [2026-10-23] §23）
     _targets_later(user_id, log)  # 叫醒管家定下次怎么练（§132）
+
+
+def after_edit(user_id: str, old: WorkoutLog, new: WorkoutLog, store: TrainingStore, memory: MemoryStore) -> None:
+    """改了一次训练之后（§535）：和记下一次一样往后算，只是没变的不重来。
+    按错数定的下次目标不用清：它记着当时的每一组，对不上就不算数了。"""
+    from ironm_agent.record_edit import changed
+    from ironm_agent.web_more import body_later
+
+    if new.note != old.note and new.day >= date.today() - timedelta(days=6):  # 更早的备注说的不是现在的身体
+        body_later(user_id, new.note, new.day, "打卡备注")
+    refresh_later(user_id, memory, store)
+    coach_later(user_id, "改了训练记录")
+    if items := changed(old, new):  # 只对还是最近一次的动作重新定，由管家那边看
+        _targets_later(user_id, new.model_copy(update={"items": items}))
 
 
 @router.delete("/iron/api/workouts/{workout_id}")
@@ -859,8 +888,12 @@ async def get_training(
 
     older = await store.workouts(user_id, today - timedelta(days=LOOKBACK_DAYS))  # 重量往回多看一些（§229）
     logs = [x for x in older if (today - x.log.day).days <= 42]  # 下次目标照旧只看最近 6 周
-    found = targets(plan.plan if plan else None, [x.log for x in logs], await _decided(user_id))
     basis = await start_basis(user_id, memory) if plan else None
+    from ironm_agent.comeback import back_of
+    from ironm_agent.plan_layers import load as load_temps
+
+    back = back_of(today, [x.log for x in older], plan.plan, await load_temps(store, user_id)) if plan else None  # §525
+    found = targets(plan.plan if plan else None, [x.log for x in logs], await _decided(user_id), basis.tiers if basis else None, back)
     weights = starts(plan.plan if plan else None, [x.log for x in older], found, today, basis)
     shown = [x for x in reversed(logs) if (today - x.log.day).days <= 30]
     try:  # 哪些打卡带了照片（§117）；读不到当作都没有
@@ -884,6 +917,7 @@ async def get_training(
                 "by": t.by,  # coach：管家练完后定的（§132）；last：管家没定，照上次（§163 需求 6）
             }
             for k, t in found.items()
+            if not (t.by == "back" and k in weights and weights[k].kind == "light")  # 最轻的也太重：写"从最轻的"（§525）
         },
         # 每个要用重量的动作：有记录的是多重，没记录的按基本信息写建议重量（§229、§249）
         "weights": {k: v.json() for k, v in weights.items()},
@@ -1016,6 +1050,11 @@ from ironm_agent.web_live import router as _live  # noqa: E402
 
 router.include_router(_live)
 
+# 对话里逐顿改换饮食计划的预览（spec [2026-10-23] §516）
+from ironm_agent.web_diet_draft import router as _diet_draft  # noqa: E402
+
+router.include_router(_diet_draft)
+
 # 计划页直接改（spec [2026-10-23] §106）
 from ironm_agent.web_plan import router as _plan  # noqa: E402
 
@@ -1125,3 +1164,18 @@ router.include_router(_options)
 from ironm_agent.web_posture import router as _posture  # noqa: E402
 
 router.include_router(_posture)
+
+# 导入 Hevy、Strong 的训练记录（spec §518）
+from ironm_agent.web_import import router as _import  # noqa: E402
+
+router.include_router(_import)
+
+# 告诉我们（spec §529）
+from ironm_agent.web_feedback import router as _feedback  # noqa: E402
+
+router.include_router(_feedback)
+
+# 没有计划时直接挑一套（spec §545）
+from ironm_agent.web_picks import router as _picks  # noqa: E402
+
+router.include_router(_picks)

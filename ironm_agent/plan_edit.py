@@ -14,9 +14,17 @@ from datetime import date
 from ironm_agent.exercises import Equipment
 from ironm_agent.plan_ops import Op, apply
 from ironm_agent.progression import history
-from ironm_agent.protools.movement import find, ranked
+from ironm_agent.protools.movement import Move, find, ranked, same
 from ironm_agent.protools.plan_check import check_plan
-from ironm_agent.training import Plan, PlanEdit, PlanItem, Session, WorkoutLog, weekday_name
+from ironm_agent.training import (
+    Plan,
+    PlanEdit,
+    PlanItem,
+    Session,
+    WorkoutLog,
+    tidy_pairs,
+    weekday_name,
+)
 
 MAX_ALTERNATIVES = 6
 _REMIND = (
@@ -52,7 +60,7 @@ def reorder(plan: Plan, day: int, names: Sequence[str]) -> tuple[Plan, str]:
     if sorted(names) != sorted(now) or list(names) == now:
         return plan, ""
     by = {x.exercise: x for x in s.items}
-    moved = s.model_copy(update={"items": [by[n] for n in names]})
+    moved = s.model_copy(update={"items": tidy_pairs([by[n] for n in names])})
     sessions = [moved if x.day == day else x for x in plan.sessions]
     return plan.model_copy(update={"sessions": sessions}), (
         f"{weekday_name(day)}「{s.name}」顺序改成：{'、'.join(names)}"
@@ -169,6 +177,12 @@ def last_text(name: str, logs: Sequence[WorkoutLog]) -> str:
     )  # fmt: skip
 
 
+def _alt(m: Move, base: Move, logs: Sequence[WorkoutLog]) -> dict[str, object]:
+    return {"name": m.name, "same": m.tag.pattern == base.tag.pattern,
+            "equipment": list(m.exercise.equipment), "level": m.exercise.level,
+            "part": m.exercise.part, "last": last_text(m.name, logs)}  # fmt: skip
+
+
 def alternatives(
     plan: Plan,
     day: int,
@@ -176,6 +190,7 @@ def alternatives(
     *,
     equipment: frozenset[Equipment] | None = None,
     injured: Collection[str] = (),
+    sore: Collection[str] = (),
     special: Collection[str] = (),
     logs: Sequence[WorkoutLog] = (),
 ) -> list[dict[str, object]]:
@@ -185,15 +200,37 @@ def alternatives(
     if base is None or s is None:
         return []
     out: list[dict[str, object]] = []
-    for m in ranked(base, equipment=equipment, injured=injured, k=MAX_ALTERNATIVES * 3):
+    for m in ranked(base, equipment=equipment, injured=injured, sore=sore, k=MAX_ALTERNATIVES * 3):
         trial = edit(plan, day, [PlanEdit(kind="swap", exercise=exercise, to=m.name)],
                      equipment=equipment, injured=injured, special=special)  # fmt: skip
         got = _on(trial.plan, day)
         if not trial.ok or got is None or all(x.exercise != m.name for x in got.items):
             continue
-        out.append({"name": m.name, "same": m.tag.pattern == base.tag.pattern,
-                    "equipment": list(m.exercise.equipment), "level": m.exercise.level,
-                    "part": m.exercise.part, "last": last_text(m.name, logs)})  # fmt: skip
+        out.append(_alt(m, base, logs))
+        if len(out) >= MAX_ALTERNATIVES:
+            break
+    return out
+
+
+def live_alternatives(
+    exercise: str,
+    have: Collection[str],
+    *,
+    equipment: frozenset[Equipment] | None = None,
+    injured: Collection[str] = (),
+    sore: Collection[str] = (),
+    special: Collection[str] = (),
+    logs: Sequence[WorkoutLog] = (),
+) -> list[dict[str, object]]:
+    """训练中能替它的动作（§536）：和 alternatives 同一套挑法，只看动作本身合不合适，不看整份计划；have 是这次已经有的。"""
+    base = find(exercise)
+    if base is None:
+        return []
+    out: list[dict[str, object]] = []
+    for m in ranked(base, equipment=equipment, injured=injured, sore=sore, k=MAX_ALTERNATIVES * 3):
+        if any(same(m.name, x) for x in have) or _move_problems(m.name, 1, equipment, injured, special):
+            continue
+        out.append(_alt(m, base, logs))
         if len(out) >= MAX_ALTERNATIVES:
             break
     return out

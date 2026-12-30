@@ -273,10 +273,10 @@ def opening(
 
 
 def closing(
-    run: dict[str, Any], composed: Composed, prefix: str, desk: Desk, files: Attachments, facts: Sequence[str]
+    run: dict[str, Any], composed: Composed, prefix: str, desk: Desk, files: Attachments, facts: Sequence[str], *, show: bool = True
 ) -> tuple[Composed, str]:
-    """卡片说明、收到的文件、记下的回执这些系统的话：返回正文和开头。"""
-    if desk.cards:
+    """卡片说明、收到的文件、记下的回执这些系统的话：返回正文和开头。show 关掉：这一轮的卡片不给（急症）。"""
+    if desk.cards and show:
         # 系统另外换了动作、有没改的：它没说到的补一句，和卡片一致
         left = [x for x in run.pop("_plan_notes", []) if x not in composed.text]
         extra = f"另外：{'；'.join(left)}。" if left else ""

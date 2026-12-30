@@ -131,7 +131,7 @@ TOOLS: dict[str, dict[str, Any]] = {
                        {"delta": {"type": "integer"}}, ["delta"]),
     PLAN_EDIT: _tool(PLAN_EDIT, "提改计划（以后都这样）：交操作（swap/move/add/edit/remove/reduce，同对话里改计划）。系统套用、检查后存成预览，他同意才保存。",
                      {"ops": {"type": "array", "items": {"type": "object"}}}, ["ops"]),
-    TEMP_CHANGE: _tool(TEMP_CHANGE, "提临时调整（这几天这样练，到期回到原计划，如减量一周、病后一周、出差几天）：start、end（YYYY-MM-DD，最长 28 天）、ops（同改计划）。存成预览，他确认才生效。",
+    TEMP_CHANGE: _tool(TEMP_CHANGE, "提临时调整（这几天这样练，到期回到原计划，如减量一周、病后一周、出差几天）：start、end（YYYY-MM-DD，最长 28 天）、ops（同改计划；reduce 写 ratio 剩几成，可以多写 cut：weight 只减重量、sets 只减组数、both 都减）。存成预览，他确认才生效。",
                        {"start": {"type": "string"}, "end": {"type": "string"},
                         "ops": {"type": "array", "items": {"type": "object"}}}, ["start", "end", "ops"]),
     NOTE: _tool(NOTE, "只提醒他一句（kind 写 note），或者拿不准时问他一句（kind 写 ask）。",
@@ -634,7 +634,7 @@ async def _plan(
     from ironm_agent.protools.plan_check import check_plan
 
     ops = parse_ops(a.get("ops"))
-    if inp.plan is None or ops is None:
+    if inp.plan is None or ops is None or any(o.kind == "reduce" and o.cut != "sets" for o in ops):  # 减重量只能是临时的（§547）
         return None
     try:
         got = apply(inp.plan, ops)
@@ -797,6 +797,12 @@ async def daily(user_id: str, deps: Deps) -> None:
     try:
         if (llm := await pick_quiet(user_id)) is None:  # 用他自己的模型；没填今天就不看（§167）
             return
+        from ironm_agent.next_targets import come_back
+
+        try:
+            await come_back(user_id, deps, llm)  # 停练回来先把下次重量定低，今天的复盘看到的就是新的（§525）
+        except Exception as e:
+            _log.warning("come back failed: error_type=%s", type(e).__name__)
         await run(user_id, deps, llm)
     except Exception as e:
         _log.warning("daily review failed: error_type=%s", type(e).__name__)

@@ -162,7 +162,7 @@ def lines(
         if c.log.state():  # 打卡记的精力、睡眠、哪里酸（§105）
             bits.append(c.log.state())
         extra = "，".join(b for b in bits if b)
-        out.append(f"已打卡：{c.log.session or '训练'}（{at}{'，' + extra if extra else ''}）")
+        out.append(f"已打卡：{c.log.title()}（{at}{'，' + extra if extra else ''}）")
     for c in checkins:
         if c.log.day == today and getattr(c.log, "rest", None):  # 今天记了没练（§105）
             out.append(f"今天记了没练：{c.log.line().split(' ', 1)[-1]}")

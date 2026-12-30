@@ -52,6 +52,7 @@ from ironm_agent.memory_extract import (
 )
 from ironm_agent.options import option_lines
 from ironm_agent.plan_ops import (
+    NO_RATIO,
     SCOPE_HINT,
     Conflict,
     Op,
@@ -60,6 +61,7 @@ from ironm_agent.plan_ops import (
     describe,
     fit_time,
     meant,
+    no_ratio,
     parse_ops,
     scope_hint,
 )
@@ -297,9 +299,14 @@ async def edit(act: ActionCtx, desk: Desk, args: Mapping[str, Any]) -> Outcome:
     if not ops or act.tools is None or act.current is None:
         return Outcome(
             False,
-            "操作没写对：ops 要是工具说明里那六种操作的列表，每条写清哪天、哪个动作。",
+            "操作没写对：ops 要是工具说明里那七种操作的列表，每条写清哪天、哪个动作。",
             "format",
         )
+    if no_ratio(ops):
+        return Outcome(False, NO_RATIO, "format")
+    if any(o.kind == "reduce" and o.cut != "sets" for o in ops):  # 每次都按上次打折会越减越轻（§547）
+        return Outcome(False, f"改计划的减量只减组数。这几天要减重量，用 {TEMP_CHANGE} 写起止日期；以后都想轻一点，"
+                       "让他训练时把重量调低，下次就照新的来。", "rejected")  # fmt: skip
     busy = tuple(x for x in args.get("busy") or () if isinstance(x, int) and 1 <= x <= 7)
     scope = str(args.get("scope") or "")
     cards, say, draft = await _ops_preview(
@@ -494,13 +501,32 @@ async def log_body(act: ActionCtx, desk: Desk, args: Mapping[str, Any]) -> Outco
 
 
 async def log_meal(act: ActionCtx, desk: Desk, args: Mapping[str, Any]) -> Outcome:
-    from ironm_agent.meals import Macros, food_line, meal_from, record
+    from ironm_agent.meals import (
+        BACK_DAYS,
+        USUAL_AT,
+        Macros,
+        est_line,
+        food_line,
+        ingredient_only,
+        meal_from,
+        record,
+    )
 
     kind = str(args.get("kind") or "")
     if kind not in MEAL_KINDS:
         return Outcome(
             False, "要写哪一餐（早餐、午餐、晚餐、加餐、夜宵、练前、练后）。", "format"
         )
+    day = act.today  # 昨天、前天吃的记到那天（§527）
+    if args.get("day"):
+        try:
+            day = date.fromisoformat(str(args["day"]))
+        except ValueError:
+            return Outcome(False, "日期写成 YYYY-MM-DD（今天就不写），没记。", "day")
+    if not 0 <= (act.today - day).days <= BACK_DAYS:
+        return Outcome(False, f"只能记今天和前 {BACK_DAYS} 天以内吃的，没记，照实告诉他。", "day")
+    if day != act.today and not _WHEN.search(" ".join([*act.history[-2:], act.text])):
+        return Outcome(False, "他没说是哪天的，没记：没说就按今天记（day 不写），拿不准就问他。", "day")
     foods = [f for f in args.get("foods") or [] if isinstance(f, Mapping)]
     if len(foods) > MAX_FOODS:
         return Outcome(False, f"一餐最多记 {MAX_FOODS} 样，合并一下再交。", "format")
@@ -509,7 +535,7 @@ async def log_meal(act: ActionCtx, desk: Desk, args: Mapping[str, Any]) -> Outco
     if twice:  # §388："全都吃了"把三套推荐逐套列出，共有的几样记了两遍
         return Outcome(False, f"「{'、'.join(twice)}」写了两遍：同一样吃了两份就写一条、portions 写 2；"
                        "只吃了一份就只写一遍。按他说的再交一次。", "check")  # fmt: skip
-    sig = (kind, tuple(sorted((n, str(f.get("grams")), str(f.get("portions"))) for n, f in zip(names, foods, strict=True))),
+    sig = (day, kind, tuple(sorted((n, str(f.get("grams")), str(f.get("portions"))) for n, f in zip(names, foods, strict=True))),
            tuple(sorted(str(x).strip().upper() for x in args.get("options") or [])))  # fmt: skip
     if sig in act.meals_here and not args.get("options"):  # 这一轮已经记过一模一样的这一顿（推荐编号另有核对，§264）
         return Outcome(False, f"这一轮已经记过这顿{kind}了，没再记；不用再调。", "check")
@@ -548,6 +574,12 @@ async def log_meal(act: ActionCtx, desk: Desk, args: Mapping[str, Any]) -> Outco
         act.run["meal_unsaid"] = int(act.run.get("meal_unsaid") or 0) + len(unheard)
         return Outcome(False, f"「{'、'.join(unheard)}」他没说吃了，没记：只写他说了的；拿不准是什么、吃了多少就问他。",
                        "unsaid")  # fmt: skip
+    whole = {n for n in names if n and branded(n, said) is None and ingredient_only(n)}
+    vague = [n for n, f in zip(names, foods, strict=True) if n in whole
+             and not (isinstance(f.get("grams"), int | float) and isinstance(f.get("per100"), Mapping))]  # fmt: skip
+    if vague:
+        return Outcome(False, f"没记：库里没有「{'、'.join(vague)}」。整道写 grams 和 per100（每 100 克的估值，主食、油都算在内），"
+                       "不拆成原料；这一顿的几样一起再交一次。", "format")  # fmt: skip
     for f in foods:
         name, grams = str(f.get("name") or "").strip()[:30], f.get("grams")
         n = f.get("portions")
@@ -577,6 +609,9 @@ async def log_meal(act: ActionCtx, desk: Desk, args: Mapping[str, Any]) -> Outco
                 bad.append(f"{name}（每 100 克估值要写全 kcal、protein_g、carbs_g、fat_g）")
                 continue
         try:
+            if est is not None and str(f.get("name") or "").strip() in whole:
+                lines.append(est_line(name, float(grams), est))
+                continue
             lines.append(
                 food_line(name, float(grams), str(f.get("oil") or "正常"), est100=est)
             )
@@ -591,12 +626,16 @@ async def log_meal(act: ActionCtx, desk: Desk, args: Mapping[str, Any]) -> Outco
     title = (str(args.get("name") or "").strip() or "、".join(o.label for o in offered)
              or "、".join(x.name for x in lines))  # fmt: skip
     meal = meal_from(kind, title, lines, estimated=True, note="对话里记的，按食物库算", via="对话")  # type: ignore[arg-type]
-    stored, day_total = await record(act.agent._meals_store(), act.user_id, act.today, meal)  # 同一种餐可以记多条（§264）
+    if day != act.today:
+        meal = meal.model_copy(update={"at": USUAL_AT[kind]})
+    stored, day_total = await record(act.agent._meals_store(), act.user_id, day, meal)  # 同一种餐可以记多条（§264）
     act.meals_here.append(sig)
     act.agent._later(act.user_id, act.agent._coach(act.user_id, "记饮食", True), wait=False)
     if picked:
         await act.agent._options_store().choose(act.user_id, picked)
-    target = act.goal["kcal"]
+    target = act.goal["kcal"] if day == act.today else None  # 过去那天不说还能吃多少
+    when = "" if day == act.today else f"{day.month}月{day.day}日"
+    total = f"{when or '今天'}一共约 {round(day_total)} 千卡"
     left = (
         f"，目标约 {round(target)}，还能吃约 {max(0, round(target - day_total))} 千卡"
         if target
@@ -605,18 +644,17 @@ async def log_meal(act: ActionCtx, desk: Desk, args: Mapping[str, Any]) -> Outco
     skipped = "；".join(x for x in (f"{'、'.join(missed)}库里没有又没给估值" if missed else "",
                                     f"{'、'.join(bad)}没记" if bad else "") if x)  # fmt: skip
     portions = f"（{'、'.join(by_portion)}）" if by_portion else ""
-    return Outcome(True, f"已记下{kind}：{meal.name}{portions}，约 {round(meal.macros.kcal)} 千卡、蛋白质 "
-                   f"{round(meal.macros.protein_g)} 克；今天一共约 "
-                   f"{round(day_total)} 千卡{left}{'；' + skipped + '，没算进去' if skipped else ''}"
+    return Outcome(True, f"已记下{when}{kind}：{meal.name}{portions}，约 {round(meal.macros.kcal)} 千卡、蛋白质 "
+                   f"{round(meal.macros.protein_g)} 克；{total}{left}{'；' + skipped + '，没算进去' if skipped else ''}"
                    "（回执上能撤销，饮食页能改份量、删掉）。", kind="saved", what="meal",
-                   cards=tuple(receipt_card(f"meal-{stored.id}", f"{kind}：{meal.name}，约 {round(meal.macros.kcal)} 千卡",
+                   cards=tuple(receipt_card(f"meal-{stored.id}", f"{when}{kind}：{meal.name}，约 {round(meal.macros.kcal)} 千卡",
                                             f"/iron/api/meals/{stored.id}", datetime.now().astimezone())),
-                   extra={"receipt": f"已记下{kind}：{'、'.join(x.name for x in lines)}，约 {round(meal.macros.kcal)} 千卡、"
-                                     f"蛋白质 {round(meal.macros.protein_g)} 克；今天一共约 {round(day_total)} 千卡"
+                   extra={"receipt": f"已记下{when}{kind}：{'、'.join(x.name for x in lines)}，约 {round(meal.macros.kcal)} 千卡、"
+                                     f"蛋白质 {round(meal.macros.protein_g)} 克；{total}"
                                      + (f"，还能吃约 {max(0, round(target - day_total))} 千卡" if target else "") + "。"},
-                   note=f"记下了{kind}：{meal.name}（约 {round(meal.macros.kcal)} 千卡）",
-                   calc=f"{kind}{meal.name}按食物库算约 {round(meal.macros.kcal)} 千卡、蛋白质 "
-                        f"{round(meal.macros.protein_g)} 克；今天一共约 {round(day_total)} 千卡{left}")  # fmt: skip
+                   note=f"记下了{when}{kind}：{meal.name}（约 {round(meal.macros.kcal)} 千卡）",
+                   calc=f"{when}{kind}{meal.name}按食物库算约 {round(meal.macros.kcal)} 千卡、蛋白质 "
+                        f"{round(meal.macros.protein_g)} 克；{total}{left}")  # fmt: skip
 
 
 async def adjust_today(act: ActionCtx, desk: Desk, args: Mapping[str, Any]) -> Outcome:
@@ -912,12 +950,12 @@ async def save_gear(act: ActionCtx, desk: Desk, args: Mapping[str, Any]) -> Outc
     place = moved or had["place"]
     if place is None:
         return Outcome(False, "还不知道他在哪练：先问清在家还是健身房，再调一次。", "place")
-    gear, custom, kg = changed(had["gear"], had["custom"], gear_kg(live), add, remove)
+    gear, custom, kg, tiers = changed(had["gear"], had["custom"], gear_kg(live), add, remove, had["tiers"])
     parts = [f"把{'、'.join(add)}加进你的器材" if add else "", f"去掉{'、'.join(remove)}" if remove else "",
              f"场地改成{PLACES[moved]}" if moved else ""]  # fmt: skip
     headline = f"要{'，'.join(x for x in parts if x)}吗？"
     content = {"gear": {"add": add, "remove": remove, "place": moved}, "headline": headline,
-               "items": [f"改完：{sentence(place, gear, custom, kg)}"]}  # fmt: skip
+               "items": [f"改完：{sentence(place, gear, custom, kg, tiers)}"]}  # fmt: skip
     draft = await act.agent._training_store().add_draft(act.user_id, "gear", content)
     return Outcome(True, f"已出改器材的卡片：{headline}他点「加上」才改，这一轮器材没变，别说已经改了。",
                    kind="gear", what="gear", cards=tuple(gear_card(draft, content)), draft=draft.id)  # fmt: skip
@@ -1073,6 +1111,11 @@ async def _goal_preview(
                    extra={"kcal": round(k1) if k1 and kind and after != before else None})  # fmt: skip
 
 
+def _diet_limits(avoid: Sequence[str], body: Mapping[str, str], protein: float | None, cap: float | None) -> dict[str, Any]:
+    """出卡时查过的条件一起存下：他在卡片上换一顿时按同样的条件查（§516）。"""
+    return {"avoid": list(avoid), "body": dict(body), "protein": round(protein) if protein else None, "cap": cap}
+
+
 async def _diet_preview(
     agent: IronMAgent, user_id: str, args: Mapping[str, Any], ctx: Context, snapshot: Snapshot | None, today: date,
     store: Any, kcal: float | None,
@@ -1097,8 +1140,10 @@ async def _diet_preview(
                        "（avoid 照写）；没换成之前不要说已经避开了。", "check")  # fmt: skip
     items = preview_lines(p, kcal)
     items.append(f"按每天约 {round(kcal)} 千卡的热量目标算份数" if kcal else "还算不出热量目标：按推荐份数")
+    body, protein, cap = _body_diet(snapshot, today, _metric_value(snapshot, "protein_target") if snapshot is not None else None)
     content = {"title": "换饮食方案", "headline": str(args.get("why") or "")[:60] or f"换成「{p.name}」",
-               "items": items, "diet": {"id": p.id, "name": p.name, "kcal": round(kcal) if kcal else None}}  # fmt: skip
+               "items": items, "diet": {"id": p.id, "name": p.name, "kcal": round(kcal) if kcal else None,
+                                        **_diet_limits(avoid, body, protein, cap)}}  # fmt: skip
     try:  # 上一轮出的还没处理：作废，免得他点了旧的
         prior = await store.pending_plan(user_id, DRAFT_HOURS * 60, kind="diet")
     except Exception as e:
@@ -1138,6 +1183,7 @@ async def _compose_preview(
     protein = _metric_value(snapshot, "protein_target")
     avoid = [str(x) for x in args.get("avoid") or () if str(x).strip()][:12]
     body, protein, cap = _body_diet(snapshot, today, protein)  # 身体情况要避开的、蛋白质上限（§269）
+    limits_kept = _diet_limits(avoid, body, protein, cap)
     got = compose(args, kcal, protein, mine, [*avoid, *body], body, cap)
     if not got.ok:
         return Outcome(False, "没过检查，还没出卡片：" + "；".join(got.problems) + "。改了再交一次。", "check")
@@ -1145,7 +1191,7 @@ async def _compose_preview(
     content = {"title": "换饮食计划", "headline": str(args.get("why") or "")[:60] or "按你的情况排的",
                "items": [*got.lines(), goal if kcal else "还算不出热量目标：每顿按一份"],
                "note": "确认后换掉工作日、周末四顿，份数按上面定好的；同时改了目标的，先确认改目标。",
-               "diet": {"custom": got.raw(), "name": "按你的情况排的", "kcal": round(kcal) if kcal else None}}  # fmt: skip
+               "diet": {"custom": got.raw(), "name": "按你的情况排的", "kcal": round(kcal) if kcal else None, **limits_kept}}  # fmt: skip
     try:
         prior = await store.pending_plan(user_id, DRAFT_HOURS * 60, kind="diet")
     except Exception as e:
@@ -1166,7 +1212,7 @@ async def _temp_preview(
     """临时调整（§163 需求 2）：日期、改法核对后套到当前计划上、检查新带来的问题，存成预览。
     不按时长修剪：生效时也不修剪，预览要和生效的一样（复核 11-05）。检查按叠上重叠的临时调整后的那版。"""
     from ironm_agent import plan_layers
-    from ironm_agent.plan_ops import Conflict, apply, parse_ops
+    from ironm_agent.plan_ops import NO_RATIO, Conflict, apply, no_ratio, parse_ops
 
     try:
         start = date.fromisoformat(str(args.get("start") or ""))
@@ -1179,6 +1225,8 @@ async def _temp_preview(
     ops = parse_ops(args.get("ops"))
     if not ops:
         return Outcome(False, "ops 要是改法列表，写法同 propose_plan_edit。", "format")
+    if no_ratio(ops):
+        return Outcome(False, NO_RATIO, "format")
     base = plan_layers.stacked(current, await plan_layers.load(store, user_id), start, end)
     try:
         applied = apply(current, ops, equipment=tools.equipment, injured=tools.injured)

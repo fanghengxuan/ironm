@@ -112,8 +112,8 @@ def by_id() -> dict[str, Food]:
 _BRACKET = re.compile(r"[（(].*?[)）]")
 
 
-def find(name: str) -> Food | None:
-    """按名字找：先全名和别名，再去掉括号比，最后看名字里包含了哪个（取最长的）。"""
+def find(name: str, near: bool = True) -> Food | None:
+    """按名字找：先全名和别名，再去掉括号比，最后看名字里包含了哪个（取最长的；near 关掉就不做这步）。"""
     text = name.strip()
     if not text:
         return None
@@ -124,6 +124,8 @@ def find(name: str) -> Food | None:
     loose = {_BRACKET.sub("", w): f for w, f in exact.items()}
     if bare in loose:
         return loose[bare]
+    if not near:
+        return None
     hits = [(w, f) for w, f in loose.items() if len(w) >= 2 and w in bare and not f.exact]
     return max(hits, key=lambda x: (len(x[0]), x[1].dish))[1] if hits else None  # 一样长时取菜："牛肉炒面"是炒面不是牛肉
 

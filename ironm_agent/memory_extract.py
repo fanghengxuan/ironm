@@ -171,6 +171,11 @@ def norm(text: str) -> str:
     return _PUNCT.sub("", unicodedata.normalize("NFKC", text)).lower()
 
 
+def query_words(query: str) -> list[str]:
+    """一次搜的几个词，对上任何一个就算（§539）；数字中间的斜杠、逗号不拆（120/80、1,500）。"""
+    return [w for w in (norm(x) for x in re.split(r"[\s，、；;]+|(?<!\d)[/,]|[/,](?!\d)", query)) if w]
+
+
 _CN_RUN = re.compile(r"[零〇一二两三四五六七八九十百]+")
 _CN_DIGIT = {"零": 0, "〇": 0, "一": 1, "二": 2, "两": 2, "三": 3, "四": 4, "五": 5, "六": 6,
              "七": 7, "八": 8, "九": 9}  # fmt: skip

@@ -3,6 +3,9 @@
 // 判断全由下面的规则表和代码算，不用大模型；语音用设备自带的朗读。
 // 分两层：analyser 只吃关节点、吐事件（能在 node 里测）；startCoach 管摄像头、画火柴人、说话。
 
+import { createCounter } from "./rhythm.js";
+import { createPicture, PIC } from "./picture.js";
+
 // ---- 哪些动作能看：动作名 → 类 ---------------------------------------------------------------
 export const MOVES = {
   自重深蹲: "squat", 高脚杯深蹲: "squat", 箱式深蹲: "squat", 杠铃深蹲: "squat",
@@ -199,19 +202,23 @@ const READY_FRAMES = 15;           // 摆好、稳定这么多帧才开始
 const ANY_VIEW = ["curl"];         // 从哪拍都数次数，只在侧面拍时判那几条（§377）
 const mid = (a) => { const s = [...a].sort((x, y) => x - y); return s[(s.length - 1) >> 1]; };
 
-// 一组的总结："8 个，第 5、6 个没蹲够"（只说最要紧的那一种问题）
-export function summary(reps, faultsByRep) {
-  if (!reps) return "";
-  let top = null;
-  for (const id of [...RULES].sort((a, b) => a.rank - b.rank).map((r) => r.id)) if (faultsByRep.some((f) => f.includes(id))) { top = id; break; }
-  if (!top) return `${reps} 个，都不错`;
-  const which = faultsByRep.map((f, k) => (f.includes(top) ? k + 1 : 0)).filter(Boolean);
-  return `${reps} 个，第 ${which.join("、")} 个${RULE[top].short}`;
+// 一组的总结（§558）："8 个，第 5、6 个没蹲够，第 7 个没看清"。最多说两种问题；没看清的不说有问题，也不说不错
+export function lookText(reps, faultsByRep, unclear = [], angle = "") {  // angle：角度不对、判法一直没开始时，说该怎么拍
+  const which = (on) => Array.from({ length: reps }, (_, k) => k).filter(on).map((k) => k + 1);
+  const name = (ns, most = 3) => (ns.length > most ? `有 ${ns.length} 个` : `第 ${ns.join("、")} 个`), blind = which((k) => unclear[k]);
+  if (blind.length === reps) return angle ? `只数了次数，${angle}拍才看动作` : "动作没看清，只数了次数";
+  const bad = [...RULES].sort((a, b) => a.rank - b.rank).map((r) => [r, which((k) => faultsByRep[k]?.includes(r.id))]).filter(([, ns]) => ns.length).slice(0, 2)
+    .map(([r, ns]) => `${name(ns, 6)}${r.short}`);  // 太多就只说几个：服务端最多收 80 字，超了整次训练存不上
+  if (!blind.length) return bad.join("，") || "都不错";
+  return `${bad.join("，") || "看清的都不错"}，${name(blind)}没看清`;
+}
+export function summary(reps, faultsByRep, unclear, angle) {
+  return reps ? `${reps} 个，${lookText(reps, faultsByRep, unclear, angle)}` : "";
 }
 // 平板支撑的总结："坚持了 45 秒，塌腰 2 次"
+const holdLook = (counts) => Object.entries(counts).filter(([, n]) => n > 0).map(([id, n]) => `${RULE[id].short} ${n} 次`).join("、") || "姿势一直不错";
 export function holdSummary(seconds, counts) {
-  const bad = Object.entries(counts).filter(([, n]) => n > 0).map(([id, n]) => `${RULE[id].short} ${n} 次`);
-  return `坚持了 ${seconds} 秒${bad.length ? `，${bad.join("、")}` : "，姿势一直不错"}`;
+  return `坚持了 ${seconds} 秒，${holdLook(counts)}`;
 }
 
 // ---- 每类怎么数、怎么判断 ---------------------------------------------------------------------
@@ -318,6 +325,7 @@ function kinds(g) {
         start: () => ({ minElbow: 180, t0: null, tMin: null, upRun: 0, up: false }),
         frame: (j, r, t) => {
           drop(j, r, t);
+          if (horiz(j.s, j.h) > 60) r.unclear = true;  // 躺着做的，骨架却是站着的：认成保护的人了（§558）
           run(r, "up", ((base - j.h.y) * g.H) / (dist(j.s, j.h) || 1) > RULE.hipUp.limit);
         },
         live: (r) => [r.up && "hipUp"],
@@ -740,148 +748,14 @@ export function createRhythm() {
 // ---- 只看关节点的判断（不碰摄像头、页面，node 里也能跑） ---------------------------------------
 // step(lm, t) 每帧调一次，lm 是 33 个点（x、y 是 0–1 的画面坐标，visibility 是认得多确定），t 毫秒。
 // 返回这一帧发生的事：status（入镜提示）、start、cue（过程中马上说）、rep（做完一下）、tick（平板支撑的秒数）、set（一组结束）。
-// ---- 通用计数（§428 定版 period/cycles.mjs 93e904f1 原样搬来，§443 接进产品；只多给了每一下的 span）------------
-// 每条线从低到高、再往回走四成，算一个来回；连着两个像的才开始，前面像的一起补上。不知道从上面还是下面开始，两个方向都找，取多的。
-// 只有周期不够：站着身体轻轻晃也有周期，所以每个动作要说清至少动多大（躯干长）。数值〔经验〕，按开发视频定（§428），考试前写死。
-export const CYCLES = {
-  turn: 0.4,         // 往回走了四成才算转向
-  alike: 0.55, level: 0.4, shape: 0.5,  // 开始前两个来回：幅度之比、最高最低点差（占幅度）、样子的相关
-  half: 0.5, high: 0.6,  // 开始后：幅度不到平时一半、最高点差得多的不算
-  gap: 10000,        // 头两个隔得不超过这么久
-  idle: 8000, idleX: 3,  // 停这么久、且超过平时间隔这么多倍，这组结束
-  lost: 1500,        // 看不清、或不是这个动作的样子超过这么久，正在找的来回作废
-  cut: 0.6,          // 前后各三分之一秒髋左右差这么多（躯干长）= 切了镜头或认错人；上下不看，蹲得快也会差很多
-};
-// 每类动作看哪几条线、至少几条数得差不多、至少动多大；pose：这个动作该有的样子
-export const CYCLE_KINDS = {
-  squat: { lines: ["shoulder", "hip", "head", "leg"], agree: 3, min: 0.5 },
-  pullup: { lines: ["shoulder", "hip", "head"], agree: 1, min: 0.4, pose: (q) => (q.hand == null ? null : q.hand > -0.1) },  // 手在肩上方
-  hands: { lines: ["hand", "reach"], agree: 1, min: 0.25 },  // 举、推、拉、弯：只看手。没考过
-};
-const median = (a) => { const s = [...a].sort((x, y) => x - y); return s.length ? (s[(s.length - 1) >> 1] + s[s.length >> 1]) / 2 : 0; };
-const alikeness = (a, b) => {  // 两段样子的相关，-1 到 1
-  const ma = a.reduce((x, y) => x + y, 0) / a.length, mb = b.reduce((x, y) => x + y, 0) / b.length;
-  let s = 0, p = 0, q = 0;
-  a.forEach((x, i) => { s += (x - ma) * (b[i] - mb); p += (x - ma) ** 2; q += (b[i] - mb) ** 2; });
-  return s / (Math.sqrt(p * q) + 1e-9);
-};
-function createWave(min) {  // 一条线的一个方向
-  const C = CYCLES;
-  let dir, lo, hi, win, trace, reps, pend, seen;
-  const cut = () => { dir = -1; lo = hi = null; win = []; pend = []; };
-  const clear = () => { cut(); trace = []; reps = []; seen = 0; };
-  clear();
-  const shape = (a, b) => {  // 这一段取 24 个点
-    const p = trace.filter((q) => q.t >= a && q.t <= b);
-    let k = 0;
-    return p.length < 4 ? null : Array.from({ length: 24 }, (_, i) => { const t = a + ((b - a) * i) / 23; while (k < p.length - 1 && p[k + 1].t < t) k += 1; return p[k].v; });
-  };
-  const like = (p, q) => {
-    const up = Math.max(p.up, q.up);
-    return q.top - p.top <= C.gap && Math.min(p.up, q.up) >= C.alike * up && Math.abs(p.hi - q.hi) <= C.level * up && Math.abs(p.lo - q.lo) <= C.level * up
-      && (!p.shape || !q.shape || alikeness(p.shape, q.shape) >= C.shape);
-  };
-  return {
-    clear, cut, get reps() { return reps; },
-    step(t, raw) {
-      if (raw == null) { if (seen && t - seen > C.lost) { dir = -1; lo = hi = null; win = []; } return; }
-      seen = t; win.push({ t, v: raw }); while (win.length > 1 && t - win[0].t > 300) win.shift();
-      const v = median(win.map((p) => p.v)), last = reps.slice(-5), usual = median(last.map((c) => c.up));
-      trace.push({ t, v }); if (trace.length > 900) trace.splice(0, 300);
-      if (dir < 0) { if (!lo || v <= lo.v) lo = { t, v }; if (v > lo.v + Math.max(min * 0.7, 0.3 * usual)) { dir = 1; hi = { t, v }; } return; }
-      if (v > hi.v) hi = { t, v };
-      const up = hi.v - lo.v;
-      if (hi.v - v < Math.max(min * 0.5, C.turn * Math.min(up, usual ? 1.2 * usual : up))) return;
-      const c = { up, lo: lo.v, hi: hi.v, from: lo.t, top: hi.t, end: t, shape: shape(lo.t, hi.t) };
-      dir = -1; lo = { t, v };
-      if (up < min) return;
-      if (reps.length && up >= C.half * usual && up <= 2 * usual && Math.abs(c.hi - median(last.map((q) => q.hi))) <= C.high * usual) { reps.push(c); pend = []; return; }
-      pend.push(c); if (pend.length > 6) pend.shift();
-      let j = pend.length - 1; while (j > 0 && like(pend[j - 1], pend[j])) j -= 1;
-      const fresh = pend.slice(j);
-      if (fresh.length < (reps.length ? 3 : 2)) return;
-      reps = reps.length && c.up <= usual ? [...reps, ...fresh] : fresh;  // 换了更大的节奏：前面那几下多半是比划
-      pend = [];
-    },
-  };
-}
-const steadiness = (reps, min) => {  // 0–1：间隔、幅度、样子有多稳，动得多大
-  const c = reps.slice(-8), up = c.map((q) => q.up), m = median(up), gaps = c.slice(1).map((q, i) => q.top - c[i].top), G = median(gaps), s = c.filter((q) => q.shape);
-  const spread = (a) => 1 / (1 + 2 * median(a));
-  return Math.max(0, s.length > 1 ? median(s.slice(1).map((q, i) => alikeness(q.shape, s[i].shape))) : 0.7)
-    * spread(gaps.map((x) => Math.abs(Math.log(x / G)))) * spread(up.map((x) => Math.abs(x / m - 1))) * Math.min(1, m / (min * 2));
-};
-export function createCycles(kind) {
-  const C = CYCLES, K = CYCLE_KINDS[kind], L = Object.fromEntries(K.lines.map((k) => [k, { vis: 1, waves: [createWave(K.min), createWave(K.min)] }])), waves = Object.values(L).flatMap((l) => l.waves);
-  let n, last, gap, hips = [], posed = -1e9;
-  const clear = () => { waves.forEach((w) => w.clear()); n = 0; last = 0; gap = 0; };
-  clear();
-  return {
-    // q：{ hand, x 髋的左右（像素）, size 躯干长（像素）, lines: { 名字: { v 躯干长, vis } } }，v 看不清给 null
-    // 返回 { type: "rep", n, at, late }（开始时连着给前几次，late = 补上的）、{ type: "set", reps }
-    step(t, q) {
-      const out = [];
-      hips.push({ t, x: q.x }); while (hips[0].t < t - 700) hips.shift();
-      const [a, b] = [hips.filter((p) => p.t < t - 350), hips.filter((p) => p.t >= t - 350)];
-      if (a.length > 2 && b.length > 2 && Math.abs(median(a.map((p) => p.x)) - median(b.map((p) => p.x))) > C.cut * q.size) { waves.forEach((w) => w.cut()); hips = b; }
-      const p = K.pose ? K.pose(q) : true;
-      if (p) posed = t;
-      if (t - posed > C.lost && p != null) waves.forEach((w) => w.cut());
-      if (t - posed <= C.lost) for (const k of K.lines) {
-        const { v, vis } = q.lines[k], l = L[k];
-        l.vis = l.vis * 0.98 + vis * 0.02; l.waves[0].step(t, v); l.waves[1].step(t, v == null ? null : -v);
-      }
-      const votes = {}, many = {};
-      for (const { vis, waves: [up, down] } of Object.values(L)) {
-        const { reps } = down.reps.length > up.reps.length ? down : up, c = reps.length;
-        if (c < 2 || t - reps.at(-1).end > Math.max(6000, 3 * gap)) continue;
-        many[c] = (many[c] || 0) + 1; votes[c] = (votes[c] || 0) + steadiness(reps, K.min) ** 2 * (0.3 + vis);
-      }
-      const near = (o, c, w) => (o[c] || 0) + w * ((o[c - 1] || 0) + (o[c + 1] || 0));  // 差 1 个的算一半
-      const best = Object.keys(votes).map(Number).reduce((x, c) => (x == null || near(votes, c, 0.5) > near(votes, x, 0.5) ? c : x), null);
-      if (best > n && near(many, best, 1) >= K.agree && votes[best] > 0.02) {
-        if (n) gap = gap ? gap * 0.7 + (t - last) * 0.3 : t - last;
-        const span = (i) => {  // 这一下从哪到哪（§443：拿来对原来判法认出的那一下）：取数到 best 的那条线
-          for (const { waves: [up, down] } of Object.values(L)) { const { reps } = down.reps.length > up.reps.length ? down : up; if (reps.length === best) return [reps[i - 1].from, reps[i - 1].end]; }
-          return null;
-        };
-        for (let i = n + 1; i <= best; i += 1) out.push({ type: "rep", n: i, at: t, late: !n && i < best, span: span(i) });  // 只有开始时补上的算 late
-        n = best; last = t;
-      }
-      if (n && t - last > Math.max(C.idle, C.idleX * gap)) out.push(...this.end());
-      return out;
-    },
-    end() { const out = n ? [{ type: "set", reps: n }] : []; clear(); return out; },
-  };
-}
-// 33 个关节点（x、y 是 0–1 的画面坐标）→ 上面要的几条线。看不清、出了画面的点是编出来的，不用；size：躯干长（像素）
-export function cycleLines(lm, W, H, size) {
-  const ok = (i) => lm[i].visibility >= 0.5 && lm[i].x > 0.005 && lm[i].x < 0.995 && lm[i].y > 0.005 && lm[i].y < 0.995, near = [11, 13, 15, 23, 25, 27].reduce((s, i) => s + lm[i].visibility - lm[i + 1].visibility, 0) >= 0 ? 0 : 1;
-  const mid = (i) => [((lm[i].x + lm[i + 1].x) / 2) * W, ((lm[i].y + lm[i + 1].y) / 2) * H], S = mid(11), P = mid(23), F = mid(27), see = (i) => (ok(i) && ok(i + 1)) || ok(i + near);
-  const line = (v, good, vis) => ({ v: good ? v / size : null, vis }), vis = (i) => lm[i + near].visibility, hands = [0, 1].filter((i) => ok(11 + i) && ok(15 + i));
-  return {
-    x: P[0], size, hand: hands.length ? (hands.reduce((s, i) => s + (lm[11 + i].y - lm[15 + i].y) * H, 0) / hands.length) / size : null,
-    lines: { hand: line(hands.length ? (hands.reduce((s, i) => s + (lm[11 + i].y - lm[15 + i].y) * H, 0)) / hands.length : 0, hands.length, vis(15)),
-      reach: line(hands.length ? hands.reduce((s, i) => s + Math.hypot((lm[11 + i].x - lm[15 + i].x) * W, (lm[11 + i].y - lm[15 + i].y) * H), 0) / hands.length : 0, hands.length, vis(15)),
-      shoulder: line(-S[1], see(11), vis(11)), hip: line(-P[1], see(23), vis(23)), head: line(-lm[0].y * H, ok(0), lm[0].visibility), leg: line(Math.hypot(P[0] - F[0], P[1] - F[1]), ok(23 + near) && ok(27 + near), Math.min(vis(23), vis(27))) },
-  };
-}
-// 给骨架就能用：createCounter("squat", 宽, 高).step(毫秒, 33 个点)
-export function createCounter(kind, W, H) {
-  const c = createCycles(kind), T = [];
-  return {
-    step(t, lm) {
-      if (!lm) return [];
-      const mid = (i) => [((lm[i].x + lm[i + 1].x) / 2) * W, ((lm[i].y + lm[i + 1].y) / 2) * H], S = mid(11), P = mid(23);
-      if (!T.length || [23, 24].some((i) => lm[i].visibility >= 0.5 && lm[i].y < 0.995)) { T.push(Math.hypot(S[0] - P[0], S[1] - P[1])); if (T.length > 45) T.shift(); }
-      return c.step(t, cycleLines(lm, W, H, [...T].sort((a, b) => a - b)[T.length >> 1] || 1));
-    },
-    end: () => c.end(),
-  };
-}
+// 次数怎么数（§559）：考过的 9 类各用自己的设置；没考过的和"不选动作"用一套通用的，次数可能不准；计时的不在里面
+export const FREE = "不选动作";
+const COUNT = { squat: "深蹲", pullup: "引体", pushup: "俯卧撑", kneepush: "俯卧撑", bench: "卧推", raise: "平举", jacks: "开合跳", curl: "弯举", press: "推举", bentrow: "划船" };
+const ROUGH = "次数可能不准";
+const FPS = 15;  // 数法一秒看 15 格
 
 export function createAnalyser({ width, height, move = "自重深蹲" }) {
-  const kind = MOVES[move] || "squat";
+  const kind = move === FREE ? "free" : MOVES[move] || "squat";
   const W = width, H = height;
   const ang = (a, b, c) => {  // b 处的夹角（度），按画面宽高换算成真实比例
     const v1 = [(a.x - b.x) * W, (a.y - b.y) * H], v2 = [(c.x - b.x) * W, (c.y - b.y) * H];
@@ -900,14 +774,15 @@ export function createAnalyser({ width, height, move = "自重深蹲" }) {
   const HOLD = kind === "plank" || kind === "sideplank";  // 计时的：数姿势对的秒数
   const K = ["squat", "jumpsquat", "raise", "shrugs"].includes(kind) || HOLD ? null : kinds({ ang, lean, dist, horiz, line, W, H, side: () => S.view === "side",
     base: () => (S.amounts.length >= 3 ? mid(S.amounts.slice(0, 3)) : null) })[kind];
-  // §443：这几类的次数、开始、结束由通用计数给；原来的判法照跑，只取口令和每一下的问题
-  const CK = { squat: "squat", pullup: "pullup", pushup: "hands", bench: "hands", raise: "hands", jacks: "hands" }[kind];
+  // §559：次数、开始、结束由看节奏的数法（rhythm.js）给；原来的判法照跑，只取口令和每一下的问题
+  const CK = HOLD ? null : COUNT[kind] || "不选", rough = CK === "不选";
+  let quick = false;  // 只报数时：数到就报，不等判完
   let S, R, G;
-  const freshG = () => { G = { c: createCounter(CK, W, H), reps: [], found: [], seen: 0, started: G?.started ?? false, status: G?.status ?? "" }; };
+  const freshG = () => { G = { c: createCounter(CK, W, H), look: createPicture(), t0: null, k: 0, reps: [], found: [], jumps: [], down: 0, seen: 0, started: G?.started ?? false, status: G?.status ?? "" }; };
   if (CK) freshG();
   const fresh = (keepView = false) => {
     if (kind === "curl") R = createRhythm();
-    S = { reps: 0, phase: "up", rep: null, faults: [], view: keepView ? S.view : null, started: keepView ? S.started : false,
+    S = { reps: 0, phase: "up", rep: null, faults: [], blind: [], center: null, view: keepView ? S.view : null, started: keepView ? S.started : false,
       ready: 0, viewVote: null, standLeg: null, standHeel: null, standHipY: null, smooth: null, valgusRun: 0,
       lastRepAt: 0, lastSeen: 0, lastStatus: "", ear: keepView ? S.ear : null, peak: null,
       amounts: [], frames: [], torso: [], sure: [-1e9, -1e9], hold: 0, holdFrom: null, offSince: null, holdCounts: kind === "sideplank" ? { hipDrop: 0 } : { sag: 0, pike: 0 }, sagRun: 0, pikeRun: 0, inFault: null, lastTick: 0 };
@@ -919,22 +794,35 @@ export function createAnalyser({ width, height, move = "自重深蹲" }) {
       : lm.map((p) => ({ x: p.x, y: p.y, visibility: p.visibility ?? 1 }));
     return S.smooth;
   };
+  // 骨架突然跳开半个身子以上：认成了旁边的人（§558）。看肩和髋的中点；躯干长取前后大的那个
+  const jumped = (raw) => {
+    const q = [11, 12, 23, 24].map((i) => raw[i]), x = q.reduce((n, p) => n + p.x * W, 0) / 4, y = q.reduce((n, p) => n + p.y * H, 0) / 4;
+    const long = Math.hypot((q[0].x + q[1].x - q[2].x - q[3].x) * W, (q[0].y + q[1].y - q[2].y - q[3].y) * H) / 2, was = S.center;
+    S.center = { x, y, long };
+    return Boolean(was) && Math.hypot(x - was.x, y - was.y) > 0.5 * Math.max(long, was.long, 1);
+  };
   const status = (out, text) => { if (text !== S.lastStatus) { S.lastStatus = text; out.push({ type: "status", text }); } };
+  const ANGLE = kind === "squat" ? "侧对或正对手机" : kind === "raise" || K?.view === "front" ? "正对手机" : "侧对手机";
+  const setOf = (reps, faults, blind, more) => {
+    const angle = S.started && (kind !== "curl" || S.view === "side") ? "" : ANGLE, look = kind === "free" ? "只数了次数" : lookText(reps, faults, blind, angle);
+    return { type: "set", reps, faults, ...more, rough, look, text: `${reps} 个，${kind === "free" ? ROUGH : look + (rough ? `，${ROUGH}` : "")}` };
+  };  // look：不带次数，存进训练记录
   const endSet = (out) => {
     if (HOLD) {
       const seconds = Math.round(S.hold);
-      if (seconds) out.push({ type: "set", seconds, counts: { ...S.holdCounts }, text: holdSummary(seconds, S.holdCounts) });
+      if (seconds) out.push({ type: "set", seconds, counts: { ...S.holdCounts }, look: holdLook(S.holdCounts), text: holdSummary(seconds, S.holdCounts) });
     } else if (S.reps) {
-      out.push({ type: "set", reps: S.reps, faults: S.faults, text: summary(S.reps, S.faults) });
+      out.push(setOf(S.reps, S.faults, S.blind));
     }
     fresh(true);
   };
   const finishRep = (out, faults, detail, t) => {
     S.phase = "up"; S.reps += 1; S.lastRepAt = t;
     faults = faults.filter(Boolean).sort((a, b) => RULE[a].rank - RULE[b].rank);
-    S.faults.push(faults);
+    const unclear = Boolean(S.rep?.unclear);
+    S.faults.push(faults); S.blind.push(unclear);
     if (K?.amount) S.amounts.push(K.amount(S.rep));
-    out.push({ type: "rep", n: S.reps, faults, detail });
+    out.push({ type: "rep", n: S.reps, faults, detail, unclear });
   };
   // 过程中说口令（§223）：一下里同一个问题只说一次，几个一起出现先说最要紧的；看不清的那一下不说
   const cue = (out, r, ids) => {
@@ -988,7 +876,7 @@ export function createAnalyser({ width, height, move = "自重深蹲" }) {
       : { v: [(Y(s) - Y(w)) / size, -Math.hypot(X(s) - X(w), Y(s) - Y(w)) / size].map((v) => Math.max(-1.6, Math.min(1.2, v))), y: Y(w) }));
     const knee = Math.max(lm[25].visibility, lm[26].visibility) > 0.5 ? Math.min(Y(25), Y(26)) : hipY + 0.9 * size;
     const j = pick(lm, K.need), wide = dist(lm[11], lm[12]) / long;
-    S.frames.push({ t, j, wide }); while (t - S.frames[0].t > KEEP_MS) S.frames.shift();
+    S.frames.push({ t, j, wide, jump: jumped(raw) }); while (t - S.frames[0].t > KEEP_MS) S.frames.shift();
     const ev = R.step(t, hands, { x, y, size, knee });
     S.ready = j && K.ready(j) ? S.ready + 1 : 0;
     if (!S.started && (S.ready >= READY_FRAMES || ev.length)) { S.started = true; S.view = viewOf(wide); out.push({ type: "start", view: S.view }); }
@@ -1005,69 +893,103 @@ export function createAnalyser({ width, height, move = "自重深蹲" }) {
   }
   function rhythm(out, events) {
     for (const e of events) {
-      if (e.type === "set") { out.push({ type: "set", reps: e.reps, faults: S.faults, again: e.again, text: summary(e.reps, S.faults) }); continue; }
-      if (e.n === 1) { S.faults = []; S.amounts = []; S.wides = []; }
+      if (e.type === "set") { out.push(setOf(e.reps, S.faults, S.blind, { again: e.again })); continue; }
+      if (e.n === 1) { S.faults = []; S.blind = []; S.amounts = []; S.wides = []; }
       const fr = S.frames.filter((f) => f.t >= e.rep.from && f.t <= e.rep.end), on = fr.slice(Math.max(0, fr.findIndex((f) => f.j && K.bent(f.j))));
       const r = K.start();
       // 从哪拍：看这一组每次手垂到底时肩有多宽（手一抬，肩的点会跟着跑）
       S.wides.push(mid(fr.filter((f) => f.t - e.rep.from < 300).map((f) => f.wide))); S.view = viewOf(mid(S.wides));
       for (const f of on) if (f.j) K.frame(f.j, r, f.t);
-      const faults = on.every((f) => f.j) ? K.judge(r).filter(Boolean).sort((p, q) => RULE[p].rank - RULE[q].rank) : [];  // 有一段没看清，不判断问题
-      S.reps = e.n; S.faults.push(faults); S.amounts.push(K.amount(r));
-      out.push({ type: "rep", n: e.n, faults, detail: K.detail(r), at: e.rep.end / 1000, late: e.late });
+      const clear = on.length > 0 && on.every((f) => f.j && !f.jump) && S.view === "side";
+      const faults = clear ? K.judge(r).filter(Boolean).sort((p, q) => RULE[p].rank - RULE[q].rank) : [];  // 有一段没看清，不判断问题
+      S.reps = e.n; S.faults.push(faults); S.blind.push(!clear); S.amounts.push(K.amount(r));
+      out.push({ type: "rep", n: e.n, faults, detail: K.detail(r), from: e.rep.from, at: e.rep.end / 1000, late: e.late, unclear: !clear });
     }
   }
 
-  function step(raw, t) {
-    if (kind === "curl") return curl(raw, t);
-    return CK ? counted(raw, t) : judge(raw, t);
+  // grab：要用画面时才取这一帧 64×48 的灰度（没有就只看骨架）
+  function step(raw, t, grab = null) {
+    return CK ? counted(raw, t, grab) : judge(raw, t);
   }
 
-  // §443：通用计数数次数；原来的判法认出的一下落在哪一下的 span 里，问题就记到哪一下（落不进去的只当没认出）。
-  // 数到以后等原来的判法判完这一下（最多 1.5 秒）再报，报数和问题一起说；原来的判法还没开始看就不等
+  // 原来的判法认出的一下（from 离开起始姿势、t 回来）里有哪一次的时刻，问题就记到哪一次（对不上的只当没认出）。
+  // 报数加提醒时，数到以后等它判完（最多 1.5 秒）一起说；原来的判法还没开始看就不等
   const WAIT_MS = 1500;
   const say = (out, text) => { if (text !== G.status) { G.status = text; out.push({ type: "status", text }); } };
-  const attach = (t) => {
-    for (const f of G.found) {
-      const r = G.reps.filter((x) => !x.got && x.span && f.t >= x.span[0] - 300 && f.t <= x.span[1] + 1500).at(-1);
-      if (r) { r.got = f.used = true; r.faults.push(...f.faults); r.detail = f.detail; }
+  const attach = (reps, found) => {
+    for (const f of found) {
+      const r = reps.filter((x) => !x.got && x.at >= f.from - 0.35 * x.gap && x.at <= f.t + 0.35 * x.gap).at(-1);
+      if (r) { r.got = f.used = true; r.faults = f.faults; r.detail = f.detail; r.unclear = f.unclear; }
     }
-    G.found = G.found.filter((f) => !f.used && t - f.t < 4000);
   };
+  const sure = (r) => {  // 没判过的、中间骨架跳开过的，不说问题
+    r.unclear ||= !r.got || G.jumps.some((x) => Math.abs(x - r.at) <= r.gap / 2);
+    if (r.unclear) r.faults = [];
+    return r;
+  };
+  const begin = (out, view) => { if (!G.started) { G.started = true; out.push({ type: "start", view }); } };
   const flush = (out, t) => {
     for (const r of G.reps) {
       if (r.sent) continue;
-      if (!r.got && t < r.due) break;
-      r.sent = true;
-      if (!G.started) { G.started = true; out.push({ type: "start", view: r.view }); }
-      out.push({ type: "rep", n: r.n, faults: r.faults, detail: r.detail, late: r.late });
+      if (!quick && !r.got && t < r.due) break;
+      r.sent = true; begin(out, r.view);
+      const { faults, unclear } = sure({ ...r });
+      out.push({ type: "rep", n: r.n, faults, detail: r.detail, late: r.late, unclear });
     }
   };
+  // 一组结束：次数按最后重数的来，问题也重新对一遍，"第几个"才跟次数对得上
   const ended = (out, ev) => {
     flush(out, Infinity);
-    for (const e of ev) if (e.type === "set") { const f = G.reps.map((r) => r.faults); out.push({ type: "set", reps: e.reps, faults: f, text: summary(e.reps, f) }); }
-    G.reps = []; G.found = [];
+    for (const e of ev) {
+      if (e.type !== "set") continue;
+      begin(out, S.view ?? G.view);
+      const list = e.list.map((r) => ({ at: r.at, gap: r.gap, faults: [], detail: "" }));
+      attach(list, G.found); list.forEach(sure);
+      out.push(setOf(e.reps, list.map((r) => r.faults), list.map((r) => r.unclear),
+        { again: e.again, list: list.map((r) => ({ at: r.at / 1000, faults: r.faults, detail: r.detail, unclear: r.unclear })) }));
+    }
+    G.reps = [];
   };
-  const NEED = kind === "squat" ? "侧对或正对手机、" : kind === "raise" || K?.view === "front" ? "正对手机、" : "侧对手机、";
-  function counted(raw, t) {
-    const out = [];
-    for (const e of judge(raw, t)) {
+  const found = (events, t) => {
+    for (const e of events) if (e.type === "rep") G.found.push({ from: e.from ?? G.down, t: e.from == null ? t : e.at * 1000, faults: e.faults, detail: e.detail, unclear: e.unclear });
+  };
+  function count(raw, t, grab) {  // 一格只用一帧；一帧跨了几格，画面的移动量平分
+    if (G.t0 == null) { if (!raw && !grab) return []; G.t0 = G.seen = t; }
+    const at = Math.floor(((t - G.t0) / 1000) * FPS + 1e-3), n = at - G.k;
+    if (at && n < 1) return [];
+    G.k = at;
+    const gray = grab?.(); let v = gray ? G.look(gray) : null;
+    if (v && n > 1) v = v.map((x) => x / n);
+    return G.c.step(G.t0 + (at / FPS) * 1000, raw, v);
+  }
+  function counted(raw, t, grab) {
+    const out = [], was = S.phase, old = kind === "free" ? [] : kind === "curl" ? curl(raw, t) : judge(raw, t);
+    if (was !== "down" && S.phase === "down") G.down = t;
+    for (const e of old) {
       if (e.type === "cue") out.push(e);
-      else if (e.type === "rep") G.found.push({ t, faults: e.faults, detail: e.detail });
       else if (e.type === "status" && S.started) say(out, e.text);
     }
-    if (!S.started) say(out, !raw ? (UPPER ? "站到画面里，上半身都要拍到" : "站到画面里，全身都要拍到") : !G.started ? "开始做就行，做两三次后报数" : `只数次数；${NEED}停一下才看动作`);
+    found(old, t);
+    if (!S.started) say(out, !raw && !G.c.picture ? (UPPER ? "站到画面里，上半身都要拍到" : "站到画面里，全身都要拍到") : !G.started ? "开始做就行，做两三次后报数"
+      : kind === "free" ? "只数次数" : `只数次数；${ANGLE}、停一下才看动作`);
     if (raw) {
       G.seen = t;
+      if (S.jump) G.jumps.push(t);
       const sh = [(raw[11].x + raw[12].x) / 2, (raw[11].y + raw[12].y) / 2], hp = [(raw[23].x + raw[24].x) / 2, (raw[23].y + raw[24].y) / 2];
-      const view = S.view || viewOf(dist(raw[11], raw[12]) / (Math.hypot((sh[0] - hp[0]) * W, (sh[1] - hp[1]) * H) || 1));
-      for (const e of G.c.step(t, raw)) {
-        if (e.type === "set") ended(out, [e]);
-        else G.reps.push({ n: e.n, late: e.late, span: e.span, faults: [], detail: "", view, due: S.started ? t + WAIT_MS : t });
-      }
+      G.view = S.view || viewOf(dist(raw[11], raw[12]) / (Math.hypot((sh[0] - hp[0]) * W, (sh[1] - hp[1]) * H) || 1));
     }
-    attach(t); flush(out, t);
-    if (!raw && G.reps.length && t - G.seen > AWAY_MS) ended(out, G.c.end());
+    for (const e of count(raw, t, grab)) {
+      if (e.type === "set") ended(out, [e]);
+      else G.reps.push({ n: e.n, late: e.late, at: e.at, gap: e.gap, faults: [], detail: "", view: G.view, due: S.started ? t + WAIT_MS : t });
+    }
+    attach(G.reps, G.found.filter((f) => !f.used)); flush(out, t);
+    if (!raw && !G.c.picture && G.reps.length && t - G.seen > AWAY_MS) ended(out, G.c.pause());
+    return out;
+  }
+  function finish() {  // 点了完成：正在做的最后一下也判一下，下一组从头来
+    const out = [];
+    if (R) { const last = []; rhythm(last, R.end(S.lastSeen)); found(last); }
+    ended(out, G.c.end()); G.found = []; G.jumps = []; fresh(true);
     return out;
   }
 
@@ -1080,6 +1002,7 @@ export function createAnalyser({ width, height, move = "自重深蹲" }) {
       return out;
     }
     S.lastSeen = t;
+    if ((S.jump = jumped(raw)) && S.phase === "down" && S.rep) S.rep.unclear = true;
     const lm = smooth(raw);
     // 正面还是侧面：两肩的距离和躯干长度之比（躺着、趴着的也适用）
     const shW = dist(lm[P.ls], lm[P.rs]);
@@ -1276,22 +1199,27 @@ export function createAnalyser({ width, height, move = "自重深蹲" }) {
     if (drop < 0.08) finishRep(out, r.unclear ? [] : [r.valgus && "valgus"], `髋下降了腿长的 ${Math.round(r.maxDrop * 100)}%`, t);
   }
 
+  const FROM = kind === "sideplank" || kind === "free" ? "" : ["raise", "shrugs"].includes(kind) || K?.view === "front" ? "正对着它，" : "侧对着它，";
   return {
     step, kind,
+    judge: (raw, t) => (kind === "curl" ? curl(raw, t) : judge(raw, t)),  // 只跑判法、不数次数（自测用）
+    tip: `手机放稳，${FROM}${UPPER ? "上半身和手" : "头到脚"}都拍到`,  // 开始前说的拍法（§522）
     reset: () => { fresh(); if (CK) { G = null; freshG(); } },
-    endSet: () => { const out = []; if (R) { rhythm(out, R.end(S.lastSeen)); fresh(true); } else if (CK) { ended(out, G.c.end()); fresh(true); } else endSet(out); return out; },
-    get reps() { return CK ? G.reps.length : S.reps; },
+    endSet: () => { if (CK) return finish(); const out = []; endSet(out); return out; },
+    set quick(on) { quick = on; },
+    get reps() { return CK ? G.reps.at(-1)?.n ?? 0 : S.reps; },
     get seconds() { return Math.round(S.hold); },
   };
 }
 
 // ---- 语音：报数、口令、总结。三档：mute 静音 / count 只报数 / cue 报数加提醒 ---------------------------
 export function createVoice(speak) {
-  let mode = "cue", lastFault = null, saidThisRep = false;
+  let mode = "count", lastFault = null, saidThisRep = false;
   const say = (text, urgent = false) => { if (mode !== "mute" && text) speak(text, urgent); };  // urgent：口令、总结，不让报数打断
   return {
     get mode() { return mode; },
     set mode(m) { mode = m; },
+    guide(text, mid = false) { if (mode === "cue" || !mid) say(text, true); },  // mid：已经在数了，只报数时不打断
     // 一帧里的事件 → 说什么。同一个问题连续出现只说一次；做对了只报数；平板支撑每 10 秒报一次
     hear(events) {
       for (const e of events) {
@@ -1309,8 +1237,35 @@ export function createVoice(speak) {
   };
 }
 
+// 怎么拍（§522）：先说拍法，没拍好连着 2.5 秒还没好就念。一组做完到下一组开始之间不念，人可能走开休息了
+const TIP_MS = 4000, BLOCKED_MS = 2500, BLOCKED = /站到画面里|往后退|看不清|对手机，别/;
+export function createGuide({ tip, show, speak }) {
+  let t0 = null, tipping = true, held = "", bad = "", since = 0, said = "", rest = false, mid = false;
+  return (events, now) => {
+    if (t0 == null) { t0 = now; show(tip); speak(tip); }
+    for (const e of events) {
+      if (e.type === "status") {
+        const b = BLOCKED.test(e.text) ? e.text : "";
+        if (b !== bad) { bad = b; since = now; }
+        if (!b) said = "";
+        if (tipping) held = e.text; else show(e.text);
+      } else { rest = e.type === "set"; mid = e.type === "rep" || (mid && !rest); if (tipping) t0 = -Infinity; }
+    }
+    if (tipping && now - t0 >= TIP_MS) { tipping = false; since = now; if (held) show(held); }  // 说完拍法再给 2.5 秒走位，也免得盖掉没念完的拍法
+    if (!tipping && !rest && bad && bad !== said && now - since >= BLOCKED_MS) { said = bad; speak(bad, mid); }
+  };
+}
+
 // ---- 摄像头、识别、画火柴人 -----------------------------------------------------------------
 const BASE = "/iron/pose";
+const small = globalThis.document && Object.assign(document.createElement("canvas"), { width: PIC.w, height: PIC.h }).getContext("2d", { willReadFrequently: true });
+function shrink(video) {  // 这一帧缩成 64×48 的灰度，只在本机用；取不到就只看骨架
+  let p;
+  try { small.imageSmoothingQuality = "high"; small.drawImage(video, 0, 0, PIC.w, PIC.h); p = small.getImageData(0, 0, PIC.w, PIC.h).data; } catch { return null; }
+  const g = new Uint8Array(PIC.w * PIC.h);
+  for (let i = 0; i < g.length; i += 1) g[i] = Math.round(0.299 * p[4 * i] + 0.587 * p[4 * i + 1] + 0.114 * p[4 * i + 2]);
+  return g;
+}
 let loading = null, lastTs = 0;
 const stamp = (x) => (lastTs = Math.max(lastTs + 1, Math.round(x)));  // 识别要求时间戳一直往上走（摄像头和视频共用一个识别器）
 function painter(canvas) {
@@ -1352,13 +1307,13 @@ export function createSpeaker(synth, Utter) {
   };
 }
 
-// 打开摄像头开始看 move 这个动作。on 里的回调：status(text)、event(e)、fps(n)。返回 { stop, finishSet, voice, reps }
+// 打开摄像头开始看 move 这个动作。on 里的回调：status(text)、event(e)、fps(n)、speak(text, urgent)（网页自己不会朗读时用，安卓 App）。返回 { stop, finishSet, voice, reps }
 export async function startCoach({ video, canvas, move, on = {}, src = null }) {
   if ("speechSynthesis" in window) speechSynthesis.speak(new SpeechSynthesisUtterance(""));  // 这次点击顺手解锁朗读（iPhone 要先点一下才能出声）
   on.status?.("正在加载识别…");
   const model = await landmarker();
   let stream = null;
-  if (src) { video.src = src; video.loop = true; video.muted = true; }  // 自测用：拿一段视频代替摄像头
+  if (src) { video.crossOrigin = "anonymous"; video.src = src; video.loop = true; video.muted = true; }  // 自测用：拿一段视频代替摄像头
   else {
     if (!navigator.mediaDevices?.getUserMedia) throw new Error(window.isSecureContext ? "这个浏览器打不开摄像头" : "要用 https 打开才能用摄像头");
     try { stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user", width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false }); }
@@ -1371,22 +1326,24 @@ export async function startCoach({ video, canvas, move, on = {}, src = null }) {
   canvas.style.transform = video.style.transform = mirror ? "scaleX(-1)" : "";
   let wake = null;
   try { wake = await navigator.wakeLock?.request("screen"); } catch { /* 不支持就算了 */ }
-  const voice = createVoice("speechSynthesis" in window ? createSpeaker(window.speechSynthesis, window.SpeechSynthesisUtterance) : () => {});
-  let an = null, running = true, lastT = -1, frames = 0, fpsAt = performance.now();
+  const voice = createVoice("speechSynthesis" in window ? createSpeaker(window.speechSynthesis, window.SpeechSynthesisUtterance) : (text, urgent) => on.speak?.(text, urgent));
+  let an = null, guide = null, running = true, lastT = -1, frames = 0, fpsAt = performance.now();
   const draw = painter(canvas);
-  const emit = (events) => { voice.hear(events); for (const e of events) { if (e.type === "status") on.status?.(e.text); else on.event?.(e); } };
+  const emit = (events) => { voice.hear(events); guide?.(events, performance.now()); for (const e of events) if (e.type !== "status") on.event?.(e); };
   const loop = () => {
     if (!running) return;
     if (video.readyState >= 2 && video.currentTime !== lastT) {
       lastT = video.currentTime;
       if (canvas.width !== video.videoWidth) { canvas.width = video.videoWidth; canvas.height = video.videoHeight; an = null; }
       if (!an) an = createAnalyser({ width: canvas.width, height: canvas.height, move });
+      guide ??= createGuide({ tip: an.tip, show: (text) => on.status?.(text), speak: voice.guide });
       let res = null;
       try { res = model.lm.detectForVideo(video, stamp(performance.now())); }
       catch { if (!model.cpu) { model.cpu = true; model.make("CPU").then((x) => { model.lm = x; requestAnimationFrame(loop); }); return; } }
       const lm = res?.landmarks?.[0] || null;
       draw(lm);
-      emit(an.step(lm, performance.now()));
+      an.quick = voice.mode !== "cue";
+      emit(an.step(lm, performance.now(), () => shrink(video)));
       frames += 1;
       const now = performance.now();
       if (now - fpsAt >= 1000) { on.fps?.(Math.round((frames * 1000) / (now - fpsAt))); frames = 0; fpsAt = now; }
@@ -1417,15 +1374,19 @@ const VIEW_ZH = { side: "侧面", front: "正面", slant: "斜着" };
 // 把每一帧的事件攒成结果：次数按整段视频连着数，记下每一下、每个口令出在第几秒
 export function createRecorder(move) {
   const r = { move, view: null, started: false, reps: [], cues: [], sets: [], frames: 0, seen: 0, seconds: 0, status: "" };
+  let from = 0, was = 0;  // 这一组、上一组从第几下开始
   const add = (events, at) => {
     for (const e of events) {
       if (e.type === "status") r.status = e.text;
       else if (e.type === "start") { r.started = true; r.view = e.view; }
-      else if (e.type === "rep") r.reps.push({ n: r.reps.length + 1, at: e.at ?? at, faults: e.faults, detail: e.detail });
+      else if (e.type === "rep") r.reps.push({ n: r.reps.length + 1, at: e.at ?? at, faults: e.faults, detail: e.detail, unclear: e.unclear });
       else if (e.type === "cue") r.cues.push({ id: e.id, at });
       else if (e.type === "set") {
         if (e.again) r.sets.pop();  // 歇了一下接着做的，还是那一组（§426）
         r.sets.push({ ...e, at });
+        if (e.again) from = was;
+        if (e.list) r.reps.splice(from, Infinity, ...e.list.map((x, i) => ({ n: from + i + 1, ...x })));  // 以最后重数的为准（§559）
+        was = from; from = r.reps.length;
       }
     }
   };
@@ -1450,7 +1411,8 @@ export function videoReport(r) {
     for (const c of r.cues) lines.push(`${sec(c.at)}：${RULE[c.id].name}`);
     ids = [...new Set(r.cues.map((c) => c.id))];
   } else {
-    lines.push(`结果：${summary(r.reps.length, r.reps.map((x) => x.faults)) || "没数到完整的一下"}`);
+    lines.push(`结果：${summary(r.reps.length, r.reps.map((x) => x.faults), r.reps.map((x) => x.unclear)) || "没数到完整的一下"}`);
+    if (r.reps.length && !COUNT[MOVES[r.move]]) lines.push(`${ROUGH}，以他自己说的为准`);
     for (const x of r.reps) if (x.faults.length) lines.push(`第 ${x.n} 个（${sec(x.at)}）：${x.faults.map((id) => RULE[id].name).join("、")}${x.detail ? `（${x.detail}）` : ""}`);
     const good = r.reps.filter((x) => !x.faults.length).map((x) => x.n);
     if (good.length && good.length < r.reps.length) lines.push(`没查出问题的：第 ${good.join("、")} 个`);
@@ -1498,7 +1460,7 @@ export async function analyseVideo({ file, move, video, canvas, on = {} }) {
       try { res = model.lm.detectForVideo(video, stamp(t0 + at * 1000)); } catch { /* 这一帧认不出就跳过 */ }
       const lm = res?.landmarks?.[0] || null;
       draw(lm);
-      const ev = an.step(lm, at * 1000);
+      const ev = an.step(lm, at * 1000, () => shrink(video));
       rec.frame(lm, ev, at);
       for (const e of ev) { if (e.type === "status") on.status?.(e.text); else on.event?.(e, at); }
       on.progress?.(Math.min(1, at / end));

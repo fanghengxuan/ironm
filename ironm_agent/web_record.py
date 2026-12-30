@@ -5,13 +5,17 @@ from __future__ import annotations
 
 import logging
 import re
-from datetime import date, timedelta
+from dataclasses import replace
+from datetime import date, datetime, timedelta
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, ConfigDict, Field
 
-from ironm_agent import record
-from ironm_agent.training import TrainingStore, week_start
+from ironm_agent import record, record_edit
+from ironm_agent.memory_store import MemoryStore
+from ironm_agent.training import SetKind, TrainingStore, week_start
+from ironm_agent.web import STORE, after_edit
 from ironm_agent.web_more import MEALS, PHOTOS, TRAINING, _verify, _web
 
 _log = logging.getLogger(__name__)
@@ -85,6 +89,64 @@ async def get_record_workout(
     if hit is None or not hit.log.done:
         raise HTTPException(404, "没有这次训练")
     out = record.detail(hit, rows, record.part_map())
+    out["photo"] = log_id in await _with_photo(photos, user_id, [log_id])
+    return out
+
+
+class KindIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    item: int = Field(ge=0, lt=200)  # 第几个动作、第几组，从 0 数
+    set: int = Field(ge=0, lt=200)
+    kind: SetKind
+
+
+@router.put("/iron/api/record/workout/{log_id}/kind")
+async def put_set_kind(
+    log_id: str, body: KindIn, user_id: str = Depends(_verify()), store: TrainingStore = TRAINING
+) -> dict[str, Any]:
+    """练完以后改一组的类型（§519）：正式、热身、递减、力竭。只有逐组记的能改；返回重新算过的这次训练。"""
+    rows = await store.workouts(user_id, SINCE)
+    hit = next((x for x in rows if x.id == log_id), None)
+    if hit is None or not hit.log.done:
+        raise HTTPException(404, "没有这次训练")
+    log = hit.log.model_copy(deep=True)
+    if body.item >= len(log.items) or body.set >= len(log.items[body.item].done_sets):
+        raise HTTPException(422, "没有这一组")
+    log.items[body.item].done_sets[body.set].kind = body.kind
+    log.edited = datetime.now()  # 晚到的补传不盖掉（§535）
+    await store.replace_log(user_id, log_id, log)
+    _log.info("set kind changed: kind=%s", body.kind or "normal")
+    rows = [replace(x, log=log) if x.id == log_id else x for x in rows]
+    return record.detail(replace(hit, log=log), rows, record.part_map())
+
+
+@router.put("/iron/api/record/workout/{log_id}")
+async def put_workout(
+    log_id: str,
+    body: record_edit.EditIn,
+    user_id: str = Depends(_verify()),
+    store: TrainingStore = TRAINING,
+    memory: MemoryStore = STORE,
+    photos: Any = PHOTOS,
+) -> dict[str, Any]:
+    """改练过的一次（§535）：交上来的是改完的整次，没交上来的动作就是删了；返回重新算过的这次训练。"""
+    rows = await store.workouts(user_id, SINCE)
+    hit = next((x for x in rows if x.id == log_id), None)
+    if hit is None or not hit.log.done:
+        raise HTTPException(404, "没有这次训练")
+    if body.rev != record_edit.rev_of(hit.log):
+        raise HTTPException(409, "这次刚在别处改过，重新打开再改")
+    try:
+        log = record_edit.edited(hit.log, body, datetime.now())
+    except record_edit.EditError as err:
+        raise HTTPException(422, str(err)) from None
+    if log is not hit.log:
+        await store.replace_log(user_id, log_id, log)
+        after_edit(user_id, hit.log, log, store, memory)
+        _log.info("workout edited: exercises=%d sets=%d", len(log.items), sum(len(x.done_sets) for x in log.items))
+    rows = [replace(x, log=log) if x.id == log_id else x for x in rows]
+    out = record.detail(replace(hit, log=log), rows, record.part_map())
     out["photo"] = log_id in await _with_photo(photos, user_id, [log_id])
     return out
 

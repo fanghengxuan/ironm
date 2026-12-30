@@ -6,11 +6,14 @@
 
 from __future__ import annotations
 
+import math
 import re
 from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 from typing import Any, Literal
 
 from ironm_agent.exercises import Equipment
+from ironm_agent.gear_words import MAX_STEPS, STEPPED, steps_text
 from ironm_agent.memory_store import Change, Item, new_id, now
 from ironm_agent.protools.movement import equipment_of, equipment_ok, find
 from ironm_agent.training import Plan
@@ -54,10 +57,11 @@ def clean_custom(names: Sequence[str]) -> list[str]:
 
 
 def sentence(place: Place, gear: Sequence[Equipment], custom: Sequence[str] = (),
-             kg: Mapping[str, float] | None = None) -> str:  # fmt: skip
-    """存进记忆的那句话。没有的器械不写出来：写"没有器械"会被认成有器械。填了最重几公斤的带上（§327）。"""
-    kg = kg or {}
-    have = [f"{g}（最重 {kg[g]:g} 公斤）" if g in kg else GEAR_NAMES.get(g, g) for g in GEAR if g in gear]
+             kg: Mapping[str, float] | None = None, tiers: Mapping[str, Sequence[float]] | None = None) -> str:  # fmt: skip
+    """存进记忆的那句话。没有的器械不写出来：写"没有器械"会被认成有器械。填了有哪几档（§521）、最重几公斤的带上（§327）。"""
+    kg, tiers = kg or {}, tiers or {}
+    have = [f"{g}（{steps_text(tiers[g])}）" if g in tiers else f"{g}（最重 {kg[g]:g} 公斤）" if g in kg
+            else GEAR_NAMES.get(g, g) for g in GEAR if g in gear]  # fmt: skip
     have += clean_custom(custom)
     home = f"家里有{_SPLIT.join(have)}" if have else "家里只有自重，不用工具"
     if place == "gym":
@@ -68,29 +72,37 @@ def sentence(place: Place, gear: Sequence[Equipment], custom: Sequence[str] = ()
 
 
 def record(old: Sequence[Item], place: Place, gear: Sequence[str], custom: Sequence[str],
-           kg: Mapping[str, float], *, evidence: str = FORM, origin: str = "edited") -> tuple[Item, list[Change]]:  # fmt: skip
+           kg: Mapping[str, float], tiers: Mapping[str, Sequence[float]] | None = None, *, evidence: str = FORM, origin: str = "edited") -> tuple[Item, list[Change]]:  # fmt: skip
     """存成一条"器械与场地"记忆，之前还生效的都标成被取代（器材页 §150、对话里确认后 §344 共用）。
     data 里 was 记着取代了哪几条：对话里存的回执上点撤销时恢复它们（§344）。"""
     gym = place == "gym"
     custom = [] if gym else clean_custom(custom)
-    kg = {} if gym else {k: v for k, v in kg.items() if k in gear}  # 勾了的才记（§327）
+    steps = {} if gym else {k: sorted(set(v))[:MAX_STEPS] for k, v in (tiers or {}).items() if k in gear and k in STEPPED and v}
+    kg = {} if gym else {**{k: v for k, v in kg.items() if k in gear}, **{k: v[-1] for k, v in steps.items()}}  # 勾了的才记（§327）；填了档位的，最重就是最后一档
     data: dict[str, Any] = {"place": place, "gear": [g for g in gear if g != "自重"], "custom": custom,
                             "was": [x.id for x in old]}  # fmt: skip
     if kg:
         data["max_kg"] = kg
+    if steps:
+        data["tiers"] = steps
     t = now()
-    item = Item(id=new_id(), category="equipment", content=sentence(place, gear, custom, kg),  # type: ignore[arg-type]
+    item = Item(id=new_id(), category="equipment", content=sentence(place, gear, custom, kg, steps),  # type: ignore[arg-type]
                 evidence=evidence, origin=origin, status="active", created=t, updated=t,  # type: ignore[arg-type]
                 supersedes=old[-1].id if old else None, data=data, key="equipment")  # fmt: skip
     return item, [*(Change(kind="status", id=x.id, status="superseded") for x in old), Change(kind="insert", item=item)]
 
 
 def changed(gear: Sequence[str], custom: Sequence[str], kg: Mapping[str, float],
-            add: Sequence[str], remove: Sequence[str]) -> tuple[list[Equipment], list[str], dict[str, float]]:  # fmt: skip
+            add: Sequence[str], remove: Sequence[str], tiers: Mapping[str, Sequence[float]] | None = None,
+            ) -> tuple[list[Equipment], list[str], dict[str, float], dict[str, list[float]]]:  # fmt: skip
     """对话里他确认了加上、去掉的几样（§344）：原来的都留着，只动这几样。
     带重量的（"12 公斤壶铃"）、就是勾选项名字的进勾选并记重量；别的照他的说法进自己加的（"弹力绳""瑜伽垫"）。
-    去掉一样时，同一样器材的勾选、重量、自己加的写法（去掉哑铃连"1kg哑铃"一起）都去掉。"""
-    from ironm_agent.gear_words import kinds_in, weights_in
+    去掉一样时，同一样器材的勾选、重量、自己加的写法（去掉哑铃连"1kg哑铃"一起）都去掉。
+    记着有哪几档的（§521），加的、去的是那一档；没记过的，一次说了几个重量才当成几档（只说一个还是"最重"）。"""
+    from ironm_agent.gear_words import kinds_in, steps_in, weights_in
+
+    steps = {k: set(v) for k, v in (tiers or {}).items()}
+    said: dict[str, set[float]] = {}
 
     gear, custom, kg = list(gear), list(custom), dict(kg)
     names = {GEAR_NAMES.get(g, g): g for g in GEAR} | {g: g for g in GEAR}
@@ -101,12 +113,24 @@ def changed(gear: Sequence[str], custom: Sequence[str], kg: Mapping[str, float],
             custom.append(name)
         gear += [g for g in got if g not in gear]
         kg.update({str(k): v for k, v in heavy.items()})
+        for k, v in steps_in(name).items():
+            said.setdefault(k, set()).add(v)
+    for kind, got_kg in said.items():
+        if kind in steps or len(got_kg) > 1:
+            steps[kind] = steps.get(kind, set()) | got_kg
     for name in (re.sub(r"\s+", "", n) for n in remove if n.strip()):
+        one = {k: v for k, v in steps_in(name).items() if v in steps.get(k, ()) and len(steps[k]) > 1}
+        if one:
+            for k, v in one.items():
+                steps[k].discard(v)
+            continue
         kinds = kinds_in(name) | ({names[name]} if name in names else set())
+        steps = {k: v for k, v in steps.items() if k not in kinds}
         gear = [g for g in gear if g not in kinds]
         kg = {k: v for k, v in kg.items() if k not in kinds}
         custom = [c for c in custom if c != name and not (kinds & kinds_in(c))]
-    return [g for g in GEAR if g in gear], clean_custom(custom), kg
+    kg.update({k: max(v) for k, v in steps.items()})
+    return [g for g in GEAR if g in gear], clean_custom(custom), kg, {k: sorted(v) for k, v in steps.items()}
 
 
 def undo_changes(items: Sequence[Item], item_id: str) -> list[Change] | None:
@@ -128,7 +152,7 @@ def read(items: Sequence[Item]) -> dict[str, Any]:
     """现在记的场所与器材：known（记过没有）、place、gear（家里有的）、text（记的原话，给他看）。"""
     mine = current(items)
     if not mine:
-        return {"known": False, "place": None, "gear": [], "custom": [], "max_kg": {}, "text": "", "form": False}
+        return {"known": False, "place": None, "gear": [], "custom": [], "max_kg": {}, "tiers": {}, "text": "", "form": False}
     texts = [x.content for x in mine]
     joined = "；".join(texts)
     form = len(mine) == 1 and mine[0].evidence == FORM  # 就是档案里填的那一条：页面不再重复原话
@@ -142,8 +166,9 @@ def read(items: Sequence[Item]) -> dict[str, Any]:
             gym, home = bool(_GYM.search(joined)), bool(_HOME.search(joined))
             placed = ["both" if gym and home else "gym" if gym else "home"] if gym or home else []
         kg = {k: v for x in mine for k, v in (x.data.get("max_kg") or {}).items() if k in have}
+        steps = {k: v for x in mine for k, v in (x.data.get("tiers") or {}).items() if k in have}
         return {"known": True, "place": placed[-1] if placed else None,
-                "gear": [g for g in GEAR if g in have], "custom": added, "max_kg": kg, "text": joined, "form": form}  # fmt: skip
+                "gear": [g for g in GEAR if g in have], "custom": added, "max_kg": kg, "tiers": steps, "text": joined, "form": form}  # fmt: skip
     gym, home = bool(_GYM.search(joined)), bool(_HOME.search(joined))
     place: Place | None = "both" if gym and home else "gym" if gym else "home" if home else None
     # 家里有什么：只看说家里的那几句（健身房那句会被认成"器械都有"）
@@ -157,8 +182,67 @@ def read(items: Sequence[Item]) -> dict[str, Any]:
         names = [re.sub(r"（.*?）", "", n) for n in joined.split("家里有", 1)[1].split(_SPLIT)] if "家里有" in joined else []
         gear = [g for g in GEAR if GEAR_NAMES.get(g, g) in names]
         custom = clean_custom(names)
-    return {"known": True, "place": place, "gear": gear, "custom": custom, "max_kg": {},
+    return {"known": True, "place": place, "gear": gear, "custom": custom, "max_kg": {}, "tiers": {},
             "text": joined, "form": form}  # fmt: skip
+
+
+@dataclass(frozen=True)
+class Tiers:
+    """他家里有哪几档哑铃、壶铃（§521）。没填档位、去健身房练的 kg 是空的，哪个动作都不限。"""
+
+    kg: Mapping[str, tuple[float, ...]]
+    gear: frozenset[str]
+
+    def of(self, exercise: str) -> tuple[float, ...]:
+        """这个动作能用的档位；空表示不限（没填、不用哑铃壶铃、还能用别的加重）。"""
+        m = find(exercise) if self.kg else None
+        if m is None:
+            return ()
+        have = [e for e in m.exercise.equipment if e in self.gear and e in ("哑铃", "杠铃", "壶铃", "器械")]
+        if not have or any(e not in self.kg for e in have):
+            return ()
+        return tuple(sorted({x for e in have for x in self.kg[e]}))
+
+    def down(self, exercise: str, kg: float) -> float | None:
+        return step_down(self.of(exercise), kg)
+
+
+def step_down(steps: Sequence[float], kg: float) -> float | None:
+    """落到有的那档，两档之间取轻的；最轻的也比它重是 None；不限的原样返回。"""
+    return kg if not steps else max((x for x in steps if x <= kg + 1e-9), default=None)
+
+
+BAR_STEP = 2.5  # 杠铃两边各加最小的片，一档差这么多
+
+
+def step_kg(exercise: str) -> float:
+    """这个动作的重量差多少才配得出来（§546）：只能用杠铃做的 2.5 公斤，别的 0.5 公斤。"""
+    m = find(exercise)
+    return BAR_STEP if m is not None and set(m.exercise.equipment) & {"杠铃", "哑铃", "壶铃", "器械"} == {"杠铃"} else 0.5
+
+
+def fits(exercise: str, kg: float, last: float | None = None) -> bool:
+    """配不配得出来：档位的整数倍，或者从上次真用过的重量加减几档（他的杆可能不是 20 公斤）。"""
+    step = step_kg(exercise)
+    return any(abs(x / step - round(x / step)) < 1e-6 for x in (kg, kg - (last or 0)))
+
+
+def fit_down(exercise: str, kg: float) -> float:
+    step = step_kg(exercise)
+    return math.floor(kg / step + 1e-9) * step
+
+
+def too_heavy(steps: Sequence[float], than: str = "建议") -> str:
+    return f"你最轻的是 {steps[0]:g} 公斤，比{than}的重"
+
+
+def tiers_of(items: Sequence[Any]) -> Tiers:
+    from ironm_agent.exercises import EQUIPMENT as ALL
+    from ironm_agent.facts import equipment
+
+    have = equipment(items) or frozenset()
+    got = {} if have == frozenset(ALL) else read(items)["tiers"]
+    return Tiers({k: tuple(v) for k, v in got.items()}, frozenset(have))
 
 
 def missing(plan: Plan | None, equipment: frozenset[Equipment] | None) -> list[str]:

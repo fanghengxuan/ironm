@@ -3,18 +3,22 @@
 只由管家定：练完后叫醒管家定（next_targets），代码只核对上下限（加重一次不超过一成〔K03〕、减重不超过三成、
 有重量的不去掉、没重量的不新加）。管家没定、或定的已经不适用（之后又记了、改了计划），下次照上次实际做的
 重量和次数，不按规则算进阶。不调用模型；只看填了每组次数（或"3 组 × 8 次"这样能展开）的记录。
+停练回来（§525）：停之前定的不算数，管家没重新定时按 comeback 打折；这段时间能减到一半、回来时一次能多加一点。
 """
 
 from __future__ import annotations
 
 import re
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, timedelta
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
+from ironm_agent.comeback import Back, Off, eased_why, fewer, lighter, up_to
+from ironm_agent.gear import BAR_STEP, fits, step_down, step_kg, too_heavy
+from ironm_agent.gear_words import steps_text
 from ironm_agent.protools.movement import same
 from ironm_agent.training import Plan, PlanItem, SetDone, WorkoutLog
 
@@ -24,6 +28,7 @@ UP_MAX = 0.10  # 管家定的一次最多加多少〔K03〕
 DOWN_MAX = 0.30  # 管家定的一次最多减多少（§132）
 REPS_CAP = 30  # 管家定的每组次数上限（§132）
 _REPS_ONLY = re.compile(r"\d+(?:\s*[-–~～到至]\s*\d+)?")
+_NUM = re.compile(r"\d+")
 _RANGE = re.compile(r"(\d+)\s*(?:[-–~～到至]\s*(\d+))?")
 
 
@@ -35,7 +40,7 @@ class Target:
     weight_kg: float | None
     action: Action
     why: str
-    by: str = "last"  # coach：管家练完后定的（§132）；last：管家没定，照上次（§163 需求 6）
+    by: str = "last"  # coach：管家定的（§132）；last：管家没定，照上次（§163 需求 6）；back：停练回来先打折（§525）；temp：他确认过这几天减重量（§547）
 
     def text(self) -> str:
         w = f"{self.weight_kg:g} 公斤 × " if self.weight_kg else ""
@@ -62,13 +67,15 @@ def _same(a: str, b: str) -> bool:
     return a == b or same(a, b)  # §328 需求 5
 
 
-def history(exercise: str, logs: Sequence[WorkoutLog]) -> list[tuple[date, list[SetDone]]]:
-    """这个动作最近几次（新的在前）每组做了多少。"""
+def history(exercise: str, logs: Sequence[WorkoutLog], *, every: bool = False,
+            cut: bool = False) -> list[tuple[date, list[SetDone]]]:  # fmt: skip
+    """这个动作最近几次（新的在前）每个正式组做了多少；every：热身、递减也带上（预填用，§519）。
+    cut：做到一半换掉的也算上；平常不算，下次重量不因为那次换掉而变（§536）。"""
     out = []
     for log in sorted((x for x in logs if x.done), key=lambda x: x.day, reverse=True):
         for it in log.items:
-            if _same(it.exercise, exercise) and (sets := it.performed()):
-                out.append((log.day, sets))
+            if (cut or not it.cut) and _same(it.exercise, exercise) and (sets := it.performed()):
+                out.append((log.day, list(it.done_sets) if every and it.done_sets else sets))
                 break
     return out
 
@@ -104,13 +111,30 @@ def last_target(item: PlanItem, logs: Sequence[WorkoutLog]) -> Target | None:
     )
 
 
+def back_target(item: PlanItem, back: Back, off: Off, steps: Sequence[float] = ()) -> Target | None:
+    """停练回来、管家还没定：上次的重量打折，没重量的减次数，组数照计划（§525 需求 4）。
+    他确认过的临时调整已经减了重量的，按那个减，不减第二次。"""
+    t = last_target(item, back.steady(item.exercise, back.trained))
+    if t is None:
+        return None
+    cut = back.cut(item.exercise, t.weight_kg)
+    ratio, why = cut or off.ratio, off.say(cut)
+    if not t.weight_kg:
+        return replace(t, reps=_NUM.sub(lambda m: str(fewer(int(m.group()), ratio)), t.reps), action="down", why=why, by="back")
+    kg = lighter(t.weight_kg, ratio, steps)
+    if kg is None:
+        why = f"{off.head()}；{too_heavy(steps, '打完折')}"
+    return replace(t, weight_kg=kg, action="down", why=why, by="back")
+
+
 def coach_target(
-    item: PlanItem, logs: Sequence[WorkoutLog], decided: Mapping[str, Decided] | None
+    item: PlanItem, logs: Sequence[WorkoutLog], decided: Mapping[str, Decided] | None, off: Off | None = None
 ) -> Target | None:
-    """管家按最新一次记录定的下次目标（§132）；没定过、之后又有新记录、改了计划的为 None。"""
+    """管家按最新一次记录定的下次目标（§132）；没定过、之后又有新记录、改了计划的为 None。
+    off：停练回来时，只有回来以后按现在这个停法定的才算数（§525 需求 2）。"""
     d = (decided or {}).get(item.exercise)
     seen = latest(item.exercise, logs)
-    if d is None or seen is None or not d.holds(item, logs):
+    if d is None or seen is None or d.off != (off.ratio if off else None) or not d.holds(item, logs):
         return None
     last = seen[1]
     move: Action = ("up" if d.weight_kg and last and d.weight_kg > last
@@ -138,6 +162,7 @@ class Decided(BaseModel):
     after: date
     mark: str = ""
     plan: str = ""
+    off: float | None = None  # 停练回来时定的：当时该按几成（§525）；停得更久、换了一档就要重新定
 
     def holds(self, item: PlanItem, logs: Sequence[WorkoutLog]) -> bool:
         """还算数：依据的就是这个动作最近一次的记录，计划的组次也没改。"""
@@ -176,9 +201,12 @@ SETS_STEP = 1  # 一次最多加几组（§334 需求 7，经验）
 
 
 def check_decided(item: PlanItem, d: Decided, last: float | None, *, full: bool | None = None,
-                  despite: bool = False) -> str:  # fmt: skip
+                  despite: bool = False, steps: Sequence[float] = (), off: Off | None = None,
+                  was: float | None = None, held: str = "") -> str:  # fmt: skip
     """管家定的下次目标过不过得了代码这一关（§132）；过了返回空字符串，否则返回退回的原因。
-    full：最近两次每组是否都做满（None 是看不出）；没都做满却加重，要写明为什么（despite，§334 需求 7）。"""
+    full：最近两次每组是否都做满（None 是看不出）；没都做满却加重，要写明为什么（despite，§334 需求 7）。
+    steps：他家里有的哑铃、壶铃档位，空的不限（§521）。
+    §525：off 停练回来、还没练；was 回来了、还没到停之前的重量，held 是这次为什么不能加（没做满、说了疼）。"""
     if not _same(item.exercise, d.exercise):
         return f"{d.exercise} 不在当前计划里"
     if not d.why.strip():
@@ -192,32 +220,92 @@ def check_decided(item: PlanItem, d: Decided, last: float | None, *, full: bool 
         return f"次数要写成 8–12 或 10 这样（不超过 {REPS_CAP} 次）"
     if last and not d.weight_kg:
         return f"上次用了 {_fmt(last)} 公斤，重量不能去掉；要减重写具体公斤"
-    if d.weight_kg and last and d.weight_kg > last * (1 + UP_MAX) + 1e-9:
+    if d.weight_kg and last and off and d.weight_kg > last + 1e-9:
+        return f"停练回来只减不加，不超过上次的 {_fmt(last)} 公斤"
+    if d.weight_kg and last and held and d.weight_kg > last + 1e-9:
+        return f"{held}，先别加重"
+    if d.weight_kg and last and was and d.weight_kg > up_to(last, was) + 1e-9:
+        return f"还没回到停之前的 {_fmt(was)} 公斤，这次最多到 {_fmt(up_to(last, was))} 公斤"
+    step = step_kg(item.exercise)
+    # 杠铃轻的时候一档就超过一成（20 加一档是 22.5）：最近两次都做满才放行这一档（§546）
+    one_up = bool(last and full and not steps and step == BAR_STEP and d.weight_kg and d.weight_kg <= last + BAR_STEP + 1e-9)
+    if d.weight_kg and last and not was and not one_up and d.weight_kg > last * (1 + UP_MAX) + 1e-9:
         return f"一次加重不超过上次重量（{_fmt(last)} 公斤）的一成〔K03〕"
-    if d.weight_kg and last and d.weight_kg < last * (1 - DOWN_MAX) - 1e-9:
+    if d.weight_kg and not steps and not fits(item.exercise, d.weight_kg, last):
+        return f"{_fmt(d.weight_kg)} 公斤配不出来，这个动作按 {_fmt(step)} 公斤一档写"
+    if steps and d.weight_kg and d.weight_kg not in steps:
+        return f"他只有 {steps_text(steps)}的，重量只能用这几档；下一档超过一成就先加次数"
+    floor = last * (0.5 if off else 1 - DOWN_MAX) if last else 0
+    if off and last:  # 落到 2.5 的整数倍会比一半略低，也算到一半
+        floor = min(floor, lighter(last, 0.5) or floor)
+    near = step_down(steps, floor if off else last) if steps and last else None  # 上次的重量他没有：退到有的那档不算减太多
+    if d.weight_kg and last and off and d.weight_kg < floor - 1e-9 and d.weight_kg != near:
+        return f"停练回来最多减到停之前（{_fmt(last)} 公斤）的一半"
+    if d.weight_kg and last and not off and d.weight_kg < floor - 1e-9 and d.weight_kg != near:
         return f"一次减重不超过上次重量（{_fmt(last)} 公斤）的三成；不舒服到要减更多就先停这个动作、问他"
     if d.weight_kg and not last:
         return "上次没用重量，这里不新加重量（要加先改计划）"
+    if off and d.sets > item.sets:
+        return f"停练回来组数照计划的 {item.sets} 组"
     if d.sets > item.sets + SETS_STEP:
         return f"计划 {item.sets} 组，一次最多加 {SETS_STEP} 组"
-    if d.weight_kg and last and d.weight_kg > last + 1e-9 and full is False and not despite:
+    if d.weight_kg and last and not was and d.weight_kg > last + 1e-9 and full is False and not despite:
         return "最近两次没都做满计划的次数，先别加重；确实要加，在 despite 里写为什么"
     return ""
 
 
 def targets(
-    plan: Plan | None, logs: Sequence[WorkoutLog], decided: Mapping[str, Decided] | None = None
+    plan: Plan | None, logs: Sequence[WorkoutLog], decided: Mapping[str, Decided] | None = None, tiers: Any = None,
+    back: Back | None = None,
 ) -> dict[str, Target]:
     """计划里每个动作的下次目标（同名动作只算一次）。管家按最新一次记录定过的用它的（§132），
-    没定过、之后又有新记录的照上次（§163 需求 6）。"""
+    没定过、之后又有新记录的照上次（§163 需求 6）。tiers（gear.Tiers）：重量落到他家里有的那档（§521）。
+    back（comeback.back_of）：停练回来的先打折（§525）；不给就不看停没停。"""
     out: dict[str, Target] = {}
     for s in plan.sessions if plan else ():
         for item in s.items:
             if item.exercise in out:
                 continue
-            if (t := coach_target(item, logs, decided) or last_target(item, logs)) is not None:
-                out[item.exercise] = t
+            steps = tiers.of(item.exercise) if tiers else ()
+            if back is not None and (off := back.off(item.exercise)) is not None:
+                t = resting_target(item, back, off, decided, steps)
+                if t is not None:
+                    out[item.exercise] = t if t.by == "back" else _on_step(t, steps)
+                continue
+            seen = back.steady(item.exercise, logs) if back is not None else logs
+            if (t := coach_target(item, seen, decided) or last_target(item, seen)) is not None:
+                eased = back.eased(item.exercise) if back is not None else None
+                out[item.exercise] = eased_target(t, eased, steps) if eased and t.weight_kg else _on_step(t, steps)
     return out
+
+
+def eased_target(t: Target, eased: tuple[float, PlanItem, PlanItem], steps: Sequence[float] = ()) -> Target:
+    """他确认过这几天减重量（§547）：平时的重量乘几成，组数照临时调整后的。"""
+    ratio, _, now = eased
+    kg, why = lighter(t.weight_kg or 0, ratio, steps), eased_why(ratio, t.weight_kg or 0)
+    if kg is None:
+        why = f"{why}；{too_heavy(steps, '减完')}"
+    return replace(t, weight_kg=kg, sets=now.sets, action="down", why=why, by="temp")
+
+
+def resting_target(item: PlanItem, back: Back, off: Off, decided: Mapping[str, Decided] | None,
+                   steps: Sequence[float] = ()) -> Target | None:  # fmt: skip
+    """停练回来的下次目标：他确认过的临时调整已经减了重量的照它，再是管家重新定的，都没有就打折（§525）。
+    训练页、首页、对话都从这里取，才是同一个重量。"""
+    trained = back.steady(item.exercise, back.trained)
+    seen = latest(item.exercise, trained)
+    cut = back.cut(item.exercise, seen[1] if seen else None)
+    if cut is None and (t := coach_target(item, trained, decided, off)) is not None:
+        return t
+    return back_target(item, back, off, steps)
+
+
+def _on_step(t: Target, steps: Sequence[float]) -> Target:
+    if not steps or not t.weight_kg or t.weight_kg in steps:
+        return t
+    kg = step_down(steps, t.weight_kg)
+    why = f"{t.why}；你没有 {_fmt(t.weight_kg)} 公斤的" if kg else f"{t.why}；{too_heavy(steps, '上次')}"
+    return replace(t, weight_kg=kg, why=why, action="down" if kg else "hold")
 
 
 def target_lines(
@@ -225,10 +313,12 @@ def target_lines(
     logs: Sequence[WorkoutLog],
     today: date,
     decided: Mapping[str, Decided] | None = None,
+    tiers: Any = None,
+    back: Back | None = None,
 ) -> list[str]:
     """共享档案里的下次目标：今天有训练只列今天的动作；今天不练列下一次要练的那天的（§383：以前按计划顺序
     列全部、最多 8 个，四练的上肢 B 被截掉，模型拿上肢 A 的重量顶）；一周里都排不到才列全部。"""
-    found = targets(plan, logs, decided)
+    found = targets(plan, logs, decided, tiers, back)
     s = plan.session_on(today) if plan else None
     which = ""
     if s is None and plan is not None:
@@ -238,8 +328,13 @@ def target_lines(
             which = f"今天不练，下一次是周{'一二三四五六日'[nxt[0].weekday()]}的「{s.name}」；"
     names = [x.exercise for x in s.items] if s else list(found)
     shown = [found[n].line() for n in dict.fromkeys(names) if n in found][:8]
+    off = back is not None and any(back.off(n) for n in found)
+    eased = any(t.by == "temp" for t in found.values())
+    if off:  # 停之前多重在很久以前的记录里，档案别处看不到：他问别的动作时也要答得出同一个数（§525 需求 7）
+        shown += [f"{n} 下次 {found[n].text()}" for n in found if n not in names]
     return (
-        [f"下次目标（{which}管家练完后定的标了出来，其余照上次的重量和次数）：" + "；".join(shown)]
+        [f"下次目标（{which}管家练完后定的标了出来，其余照上次的重量和次数"
+         f"{'；他停练了刚回来，这些重量都已经减过，照这个说，不再减第二次' if off else '；他确认过这几天减重量，标了「这几天按几成」的已经减过，照这个说' if eased else ''}）：" + "；".join(shown)]
         if shown
         else []
     )

@@ -353,11 +353,14 @@ def diet_card(draft: Draft, content: dict[str, Any]) -> list[dict[str, Any]]:
 RECEIPT_HOURS = 24  # 对话里直接记下的，回执上的"撤销"这么久内有效（§333 需求 8）
 
 
+def receipt_data(title: str, undo: str, at: datetime) -> dict[str, str]:
+    return {"title": title, "undo": undo, "until": (at + timedelta(hours=RECEIPT_HOURS)).isoformat()}
+
+
 def receipt_card(rid: str, title: str, undo: str, at: datetime) -> list[dict[str, Any]]:
     """直接记下的一餐、一个读数（§333 需求 8）：回执带"撤销"，24 小时内点了就删掉这一条。
     undo 是删这一条的接口地址；记错了不用再去饮食页、数据页找。"""
-    cid = f"receipt-{rid}"
-    content = {"title": title, "undo": undo, "until": (at + timedelta(hours=RECEIPT_HOURS)).isoformat()}
+    cid, content = f"receipt-{rid}", receipt_data(title, undo, at)
     return [
         {"type": "tool_call", "id": cid, "name": "已记下", "args": {"kind": "receipt"}},
         {"type": "tool_result", "tool_call_id": cid, "content": json.dumps(content, ensure_ascii=False), "status": "ok"},

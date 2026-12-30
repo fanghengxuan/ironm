@@ -83,7 +83,7 @@ class FoodLine(BaseModel):
     # 按份记（§360）：一份叫什么、多少克，按份估的还是称过的；以前的记录没有
     unit: str = Field(default="", max_length=6)
     unit_g: float = Field(default=0, ge=0, le=3000)
-    how: Literal["", "按份", "称重"] = ""
+    how: Literal["", "按份", "称重", "自填"] = ""  # 自填（§555）：他自己写的一份多少千卡，没有克数
     box: list[int] | None = None  # 在照片里的位置 [左, 上, 右, 下]，按宽高的千分比（§466）；认的时候给，以前的记录没有
 
 
@@ -113,6 +113,14 @@ def food_line(
     return est_line(name, grams, est100, how, unit, unit_g)
 
 
+def ingredient_only(name: str) -> bool:
+    """库里没有这道菜，只是名字里带着库里一样原料（牛肉番茄汤面→瘦牛肉（生））：不能拿那样原料顶替（§360、§531）。"""
+    from ironm_agent.foods import find
+
+    food = find(name)
+    return food is not None and not food.dish and find(name, near=False) is None
+
+
 def est_line(name: str, grams: float, est100: Macros, how: str = "", unit: str = "份", unit_g: float = 0) -> FoodLine:
     """库里没有的一样：按估的每 100 克算，不再到库里找。"""
     grams = round(float(grams))
@@ -133,6 +141,8 @@ def sum_lines(lines: Sequence[FoodLine]) -> Macros:
 
 
 def line_text(x: FoodLine) -> str:
+    if x.how == "自填" and x.unit_g:
+        return f"{x.name} {round(x.grams / x.unit_g, 1):g} 份（自己填的热量）"
     return f"{x.name} {x.grams:g} 克" + (f"（{x.oil}）" if x.oil != "正常" else "")
 
 
@@ -171,8 +181,7 @@ def meal_image(meal: Meal) -> dict[str, Any] | None:
 def meal_from(kind: MealKind, name: str, lines: Sequence[FoodLine], **extra: Any) -> Meal:
     """按逐样食物拼一条记录：整餐营养是各样加起来。"""
     note = extra.pop("note", "")
-    if any(x.est100 is not None for x in lines):
-        guess = "、".join(x.name for x in lines if x.est100 is not None)
+    if guess := "、".join(x.name for x in lines if x.est100 is not None and x.how != "自填"):
         note = "；".join(s for s in (note, f"库里没有，按估算：{guess}") if s)
     return Meal(kind=kind, name=name[:40] or "这一餐", items=[line_text(x) for x in lines],
                 macros=sum_lines(lines), foods=list(lines), note=note[:120], **extra)  # fmt: skip
@@ -185,10 +194,10 @@ _ESTIMATE = """你是健身管家 IronM，根据用户拍的照片和描述，�
 做法：
 1. 一道菜记一行，按整道菜认（扬州炒饭、宫保鸡丁、牛肉面），不要拆成米饭、鸡蛋、肉、油这些原料；分开盛的才各记一行（一碗米饭、一杯饮料、一个水果）。
 2. 名字尽量用下面库里的叫法；认不出具体是哪道时写最接近的常见菜名。菜名带"饭"的（扬州炒饭、卤肉饭、黄焖鸡米饭）已经含米饭，不另记米饭。
-3. 分量：库里按个、块、杯这类记的，在 count 写几个（可以写 0.5）；按份、碗、盘记的，在 portion 写小份、一份、大份（一份是一个人一顿的常见量），吃了一半写半份。描述里说的量（"吃了一半"）优先于照片。
+3. 分量：库里按个、块、杯这类记的，在 count 写几个（可以写 0.5）；按份、碗、盘记的，在 portion 写小份、一份、大份（一份是一个人一顿的常见量），吃了一半写半份。描述里说的量（"吃了一半"）优先于照片。便当、分格餐盒、食堂餐盘里的一小格不是一份：不写 portion，只在 grams 写这一小格看到的克数（论个的照旧写 count）。
 4. 每行再写 grams（你看到的这一样大约多少克）和 per100（每 100 克营养，炒菜连油算），库里没有这道菜时用。
 5. 炒菜、外卖菜写油量：少油、正常、多油；看不出就写正常。不用你算热量，系统按食物库算。
-6. 拿不准的地方写进 note；照片里不是食物或看不清时，confidence 写"低"并在 note 里说明。
+6. 拿不准的地方写进 note，一句话，是给用户看的：别写 portion、grams 这类字段名，也别讲怎么填的；照片里不是食物或看不清时，confidence 写"低"并在 note 里说明。
 7. 有照片时每行写 box：这一样在照片里的位置 [左, 上, 右, 下]，按照片宽、高的千分比（0–1000）；描述里说的、照片里看不到的不写。
 
 库里的叫法（按什么记）：
@@ -270,7 +279,7 @@ def _servings(x: Mapping[str, Any], unit: str) -> float | None:
     return round(count * 2) / 2 if 0 < count <= 3 else None
 
 
-def _box(v: Any) -> list[int] | None:
+def photo_box(v: Any) -> list[int] | None:
     """模型给的位置 → [左, 上, 右, 下] 千分比；不像样的不要（§466）。"""
     try:
         b = [round(float(x)) for x in v] if isinstance(v, list) and len(v) == 4 else None
@@ -281,7 +290,7 @@ def _box(v: Any) -> list[int] | None:
 
 def _lines(raw: Any) -> list[FoodLine]:
     """模型给的逐样食物 → 按库算好的：库里有的按份算克数，没有的按它估的克数和每 100 克；不合理的跳过。"""
-    from ironm_agent.foods import _BRACKET, find
+    from ironm_agent.foods import find
 
     out: list[FoodLine] = []
     for x in raw if isinstance(raw, list) else []:
@@ -291,20 +300,19 @@ def _lines(raw: Any) -> list[FoodLine]:
         try:
             est = Macros.model_validate(x["per100"]).reconciled()[0] if isinstance(x.get("per100"), dict) else None
             food = find(name)
-            bare = _BRACKET.sub("", name).strip()
-            if food is not None and not food.dish and est is not None and all(_BRACKET.sub("", w).strip() != bare for w in (food.name, *food.aka)):
+            if est is not None and ingredient_only(name):
                 food = None  # 库里没有的菜只是名字里带着一样原料（外婆菜炒肉末→猪肉末）：整道按估值算，不落到单样原料（§360）
             if food is not None:
                 n = _servings(x, food.unit)
                 grams = min(3000.0, n * food.unit_g) if n else grams
                 if 0 < grams <= 3000:
-                    out.append(food_line(name, grams, oil, food_id=food.id, how="按份" if n else "").model_copy(update={"box": _box(x.get("box"))}))
+                    out.append(food_line(name, grams, oil, food_id=food.id, how="按份" if n else "").model_copy(update={"box": photo_box(x.get("box"))}))
                 continue
             counted = _num(x.get("count")) > 0
             n = _servings(x, "个" if counted else "份")
             if est is not None and 0 < grams <= 3000:
                 line = est_line(name, grams, est, "按份" if n else "", "个" if counted else "份", min(3000.0, grams / n if n else grams))
-                out.append(line.model_copy(update={"box": _box(x.get("box"))}))
+                out.append(line.model_copy(update={"box": photo_box(x.get("box"))}))
         except (KeyError, ValueError, ValidationError):
             continue
     return out[:12]
@@ -541,7 +549,8 @@ class MealStore(Protocol):
 
 
 def totals(meals: Sequence[StoredMeal]) -> Macros:
-    return Macros(
+    # 几顿加起来不套单顿的上限（§532）：超了就报错的话，饮食页打不开，记错的那顿也删不掉
+    return Macros.model_construct(
         kcal=round(sum(m.meal.macros.kcal for m in meals)),
         protein_g=round(sum(m.meal.macros.protein_g for m in meals)),
         carbs_g=round(sum(m.meal.macros.carbs_g for m in meals)),
@@ -810,6 +819,10 @@ MEAL_HISTORY_SCHEMA: dict[str, Any] = {
         },
     },
 }
+
+
+BACK_DAYS = 6  # 往前最多补记几天（§527），和饮食页能翻到的一样
+USUAL_AT = {"早餐": "08:00", "加餐": "15:30", "午餐": "12:00", "晚餐": "18:30", "夜宵": "22:00", "练前": "17:00", "练后": "19:30"}
 
 
 async def record(store: Any, user_id: str, day: date, meal: Meal) -> tuple[StoredMeal, float]:

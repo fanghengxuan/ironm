@@ -29,6 +29,8 @@ type Mode = Literal["rest", "light", "ease"]  # 休息 / 轻松版 / 病后第�
 SILENT_DAYS = 3  # 连续这么多天没回答就不再问，这次生病不再当成现在的情况
 UNWELL_TIMES = 3  # 连续这么多次"还不舒服"建议就医
 FEVER_DAYS = 3  # 发烧这么多天还没好建议就医
+FEVER_WAIT = 7  # 发过烧的：症状没了满这么多天才开始练（K107，规程同一个标准，§544）
+FEVER_LIGHT = 14  # 开始以后头两周只做很轻的活动（K107）
 AFTER_DAYS = 2  # 好了之后这么多天内没做到的组次不触发减重量
 RECUR_DAYS, RECUR_TIMES = 28, 2  # 4 周内病了 2 次以上：提示减量
 _RANK: dict[Level, int] = {"above": 0, "vague": 0, "below": 1, "fever": 2}
@@ -210,7 +212,8 @@ def answer(
         ep = ep.model_copy(update={"checks": checks, "status": "resolved", "ended": today,
                                    "light_until": today if hr_poor else None})  # fmt: skip
         if ep.level == "fever":
-            return ep, "好的。发烧刚好，今天再休息一天，明天开始练，第一次按平时的七成。"
+            return ep, (f"好的，退烧了就好。发过烧的，症状没了满 {FEVER_WAIT} 天（{_md(fever_clear(ep, today))}）再开始练，"
+                        "先从散步、轻松骑车这类很轻的活动开始；这几天先休息。")  # fmt: skip
         if hr_poor:
             return (
                 ep,
@@ -227,6 +230,15 @@ def answer(
     else:
         say = "那今天先休息，多喝水、早点睡，明天再问你。"
     return ep, "\n".join(x for x in (say, hint) if x)
+
+
+def _md(day: date) -> str:
+    return f"{day.month}月{day.day}日"
+
+
+def fever_clear(ep: Episode, today: date) -> date:
+    """发过烧的，症状没了满 FEVER_WAIT 天是哪天。"""
+    return end_of(ep, today) + timedelta(days=FEVER_WAIT)
 
 
 def today_mode(
@@ -247,10 +259,19 @@ def today_mode(
         return "rest", f"{when}说{ep.what()}，今天先休息"
     # 好了的、没确认的（不回答不等于好了，同样按病后第一次七成过渡）
     done = [e for e in (refresh(x, today) for x in eps) if e.status in ("resolved", "unconfirmed")]
-    for ep in sorted(done, key=lambda e: end_of(e, today), reverse=True):
+    done.sort(key=lambda e: end_of(e, today), reverse=True)
+    for ep in done:  # 发过烧的先看，练过也不提前结束（§544）
+        if ep.level != "fever":
+            continue
+        clear = fever_clear(ep, today)
+        if today < clear:
+            return "rest", f"发过烧，症状没了还不满 {FEVER_WAIT} 天，{_md(clear)}才满"
+        if today < clear + timedelta(days=FEVER_LIGHT):
+            return "rest", "发过烧，病后头两周只做散步、轻松骑车这类很轻的活动，先不排力量"
+    for ep in done:
+        if ep.level == "fever":
+            continue
         end = end_of(ep, today)
-        if ep.status == "resolved" and ep.level == "fever" and end == today:
-            return "rest", "发烧刚好，再休息一天"
         if ep.light_until is not None and ep.light_until >= today:
             return "light", "你说好了，但心率还没回到平时的水平"
         if (today - end).days <= 14 and not any(d >= end for d in trained_since):
@@ -295,6 +316,9 @@ async def trained(store: IllnessStore, user_id: str, day: date) -> bool:
         return False
 
 
+_FEVER_AFTER = "，这之前计划里的训练也停，之后头两周只做很轻的活动、不排力量"
+
+
 def summary_line(eps: Sequence[Episode], today: date, within: int = 2) -> str:
     """今日状态里的生病一行（spec [2026-10-23] §54）：交给模型，用相对的说法（"昨天说肚子疼"），
     不写日期、不写"现在还没好"这类判断，免得回答照着念（§82）；within 天内好了的写哪天好的。
@@ -304,12 +328,14 @@ def summary_line(eps: Sequence[Episode], today: date, within: int = 2) -> str:
         e = now[0]
         return f"生病：{ago(e.started, today)}说{e.what()}" + ("（没说哪里）" if e.level == "vague" else "") + (
             "，后来说好一些了" if e.status == "better" else ""
-        )
+        ) + (f"（发过烧：症状全没了以后满 {FEVER_WAIT} 天才开始练，今天才全没的话是{_md(fever_clear(e, today))}{_FEVER_AFTER}）" if e.level == "fever" else "")  # 他说"都好了"的当轮还没记成好了（§544）
     done = [e for e in eps if e.status == "resolved" and e.ended and (today - e.ended).days <= within]
     if not done:
         return ""
     e = max(done, key=lambda x: x.ended or x.started)
-    return f"生病：{e.what()}{ago(e.ended or e.started, today)}都好了，现在没有症状"  # §395：说成"还在咳嗽"过
+    return f"生病：{e.what()}{ago(e.ended or e.started, today)}都好了，现在没有症状" + (  # §395：说成"还在咳嗽"过
+        f"（发过烧，症状没了满 {FEVER_WAIT} 天是{_md(fever_clear(e, today))}{_FEVER_AFTER}）"
+        if e.level == "fever" and today < fever_clear(e, today) else "")  # fmt: skip
 
 
 def merge(eps: Sequence[Episode], symptoms: list[str], level: Level, today: date) -> Episode:

@@ -4,12 +4,12 @@
 # 写空的（挑过、没有合适的图）和找不到的，页面用"分类颜色色块 + 名字首字"。
 queries:
   # 主食
-  food:rice: steamed white rice bowl
-  food:brown-rice: brown rice cooked bowl
+  food:rice: 'File:A bowl of rice.jpg'
+  food:brown-rice: 'File:Par cooked brown rice - stonesoup cropped.jpg'
   food:congee: "File:Cantonese rice porridge.JPG"
   food:millet-congee: millet porridge bowl
   food:oats: rolled oats
-  food:noodles: ""  # 没找到合适的图：用色块
+  food:noodles: 'File:"Nagata in Ko-no-Ko", Zentsuji (8409092278).jpg'
   food:rice-noodles: "File:Boiled rice noodles, vermicelli.jpg"
   food:pasta: spaghetti plate
   food:mantou: mantou steamed bun
@@ -19,8 +19,8 @@ queries:
   food:white-bread: "File:White bread 800.jpg"
   food:wholewheat-bread: whole wheat bread slices
   food:flour: wheat flour bowl
-  food:corn: boiled corn on the cob
-  food:sweet-potato: "File:Sweet Potato.jpg"
+  food:corn: 'File:Boiled corn cob in Araku Valley, Andhra Pradesh 01.jpg'
+  food:sweet-potato: 'File:Gungoguma (roasted sweet potatoes) 2.jpg'
   food:potato: "File:Boiled potatoes with salt - Massachusetts.jpg"
   food:yam: chinese yam dioscorea
   food:rice-cake: nian gao rice cake slices
@@ -30,7 +30,7 @@ queries:
   # 肉蛋
   food:egg: "File:Hard boiled egg 2.jpg"
   food:egg-white: egg whites
-  food:chicken-breast: grilled chicken breast sliced
+  food:chicken-breast: 'File:Grilled Chicken Breasts (28905381261).jpg'
   food:chicken-breast-raw: raw chicken breast
   food:chicken-thigh: "File:Roast Chicken Legs and Thighs (31196736704).jpg"
   food:chicken-thigh-raw: "File:Raw chicken thighs.jpg"
@@ -38,7 +38,7 @@ queries:
   food:pork-belly-raw: "File:Freshly prepared raw pork belly with red onions and chili peppers.jpg"
   food:pork-mince-raw: ""  # 没找到合适的图：用色块
   food:beef-lean-raw: "File:Raw beef.jpg"
-  food:beef-lean: "File:Beef slices 1 2017-01-22.jpg"
+  food:beef-lean: 'File:Liat Portal for Foodie Disorder - Steak with Rice, Garlic and Broccoli.jpg'
   food:beef-brisket-raw: "File:Bowl of Beef Brisket in Clear Broth.jpg"
   food:beef-mince-raw: "File:Ground beef USDA.jpg"
   food:lamb-lean-raw: raw lamb meat
@@ -213,15 +213,15 @@ queries:
   food:claypot-rice: "File:Beef and pork ribs claypot rice.JPG"
   food:yangzhou-fried-rice: "File:1 1 riz cantoneses janv 2024.jpg"
   food:trotter-rice: "File:Longjiang pork knuckle rice at A Sein Teochew Restaurant, Beijing (20220116132546).jpg"
-  food:charsiu-rice: "File:20261103 171909 Taichung four treasures roasted pork rice.jpg"
-  food:roast-duck-rice: "File:9 pieces of roast duck at Plum Blossom Room 20230125.jpg"
+  food:charsiu-rice: 'File:Rice with Char Siu and Meigan Cai Minced Pork.jpg'
+  food:roast-duck-rice: 'File:Roasted Duck with White Rice (Hong Kong Restaurant) (147974779).jpg'
   food:hainan-chicken-rice: "File:(So-called?) Hainan-style Chicken Rice in Bangkok (48881306971).jpg"
-  food:zongzi: "File:20260810 Zongzi in Seng Kei Congee, Rua dos Cules.jpg"
+  food:zongzi: 'File:Mum''s Rice Dumplings (2548145612).jpg'
   food:babao-rice: "File:Ba Bao Fan by kawanet at Din Tai Fung, Taipei.jpg"
   food:braised-beef-noodles: "File:Taiwanese Beef Noodle Soup.jpg"
   food:zhajiang-noodles: "File:Billyzhajiang1.jpg"
   food:dandan-noodles: "File:Chilli Cool, Bloomsbury, London (4318451172).jpg"
-  food:hot-dry-noodles: "File:3 wuhan local food.JPG"
+  food:hot-dry-noodles: 'File:Hot Dry Noodles.jpg'
   food:knife-cut-noodles: "File:DaoXiaoMian at Laoling 2025.jpg"
   food:youpo-noodles: "File:Spicy Cumin Lamb Hand-Ripped Noodles in Soup- biangbiang wide, hand-ripped noodles, topped with sauteed spicy cumin lamb, in lamb broth.jpg"
   food:chongqing-noodles: "File:Chongqing Xiaomian with fried eggs.jpg"
@@ -234,7 +234,7 @@ queries:
   food:suanlafen: "File:Shengjianbao and Suanlafen at Yang's Dumpling Suzhou Center-20220709.jpg"
   food:beef-chow-fun: "File:Beefchowfoon.jpg"
   food:cheung-fun: "File:2015 0410 Rice noodle rolls.jpg"
-  food:liangpi: "File:2014.08.23.124131 Noodles Weijei Huguosi Street Bejing.jpg"
+  food:liangpi: 'File:Liangpi noodles in spicy sauce, La Taverne de Zhao, Paris 17 September 2016 001.jpg'
   food:duck-blood-soup: "File:Duck blood and green bean noodle Soup 2010.JPG"
   food:mala-xiangguo: "File:Ma La Xiang Guo.jpg"
   food:hotpot: "File:6931543972128 .pic hd.jpg"
@@ -561,13 +561,13 @@ queries:
   recipe:salmon-sweet-potato: salmon with sweet potato
   recipe:shrimp-zucchini: ""  # 没找到合适的图：用色块
   recipe:tomato-egg-noodles: "File:Tomato and egg noodles.jpg"
-  recipe:tofu-mushroom: tofu mushroom stew
+  recipe:tofu-mushroom: ""  # 没有只有豆腐和香菇的图：用豆腐那张
   recipe:chicken-salad-bowl: chicken quinoa salad
   recipe:tuna-rice-bowl: tuna rice bowl
   recipe:steamed-fish-meal: ""  # 没找到合适的图：用色块
   recipe:lean-pork-pepper: "File:Pork stir-fried with black pepper (37000148695).jpg"
-  recipe:chicken-thigh-potato: chicken potato carrot stew
-  recipe:egg-veg-congee: "File:Korean rice porridge Vegetable juk.jpg"
+  recipe:chicken-thigh-potato: 'File:Details of Turkish chicken stew (tavuk haşlama).jpg'
+  recipe:egg-veg-congee: 'File:Korean rice porridge Vegetable juk.jpg'
   recipe:beef-noodle-soup: beef noodle soup
   recipe:edamame-snack: boiled edamame bowl
   recipe:yogurt-banana-snack: "File:BananaYogurt.jpg"
@@ -644,7 +644,7 @@ queries:
   preset:canteen-tomato-egg: tomato egg stir fry with rice
   preset:store-oden: oden
   preset:store-sandwich: chicken sandwich
-  preset:store-sweet-potato: roasted sweet potato
+  preset:store-sweet-potato: 'File:Roasted sweet potato.jpg'
   preset:home-oats: "File:Cooked oatmeal in bowl.jpg"
   preset:home-salmon: "File:Grilled salmon and asparagus on rice - Boston, Massachusetts.jpg"
-  preset:home-tofu: mapo tofu with rice
+  preset:home-tofu: 'File:Mapo Tofu, Rice & Noodle, 5 Rue Littré, Paris 001.jpg'

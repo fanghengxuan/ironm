@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 from collections.abc import Mapping, Sequence
@@ -32,6 +33,12 @@ class Food:
     grams: float = 0
     kcal: float | None = None
     protein: float | None = None
+    carbs: float | None = None  # 食物库没有、按模型估的一份才有（§516）
+    fat: float | None = None
+
+    @property
+    def guessed(self) -> bool:
+        return not self.food_id and self.grams > 0 and None not in (self.kcal, self.protein, self.carbs, self.fat)
 
 
 @dataclass(frozen=True)
@@ -44,7 +51,9 @@ class Option:
     session: str = ""
     foods: tuple[Food, ...] = ()
     exercise: str = ""  # 换动作：换成的
-    instead_of: str = ""  # 换动作：被换掉的
+    instead_of: str = ""  # 换动作：被换掉的；空的是推荐加的（§516）
+    sets: int = 0  # 推荐的动作几组几次，没写是 0、空
+    reps: str = ""
     chosen: datetime | None = None
 
     @property
@@ -73,7 +82,7 @@ class Option:
         return {"id": self.id, "kind": self.kind, "label": self.label, "session": self.session,
                 "created": self.created.isoformat(), "expires": self.expires.isoformat(),
                 "foods": [f.__dict__ for f in self.foods], "exercise": self.exercise,
-                "instead_of": self.instead_of, "chosen": self.chosen.isoformat() if self.chosen else None}  # fmt: skip
+                "instead_of": self.instead_of, "sets": self.sets, "reps": self.reps, "chosen": self.chosen.isoformat() if self.chosen else None}  # fmt: skip
 
     @staticmethod
     def of(d: Mapping[str, Any]) -> Option:
@@ -81,7 +90,49 @@ class Option:
                       datetime.fromisoformat(str(d["created"])), date.fromisoformat(str(d["expires"])),
                       str(d.get("session") or ""), tuple(Food(**f) for f in d.get("foods") or []),
                       str(d.get("exercise") or ""), str(d.get("instead_of") or ""),
+                      int(d.get("sets") or 0), str(d.get("reps") or ""),
                       datetime.fromisoformat(str(d["chosen"])) if d.get("chosen") else None)  # fmt: skip
+
+
+def _sets(v: Any) -> int:
+    return int(v) if isinstance(v, int | float) and not isinstance(v, bool) and 1 <= v <= 10 else 0
+
+
+MAX_CHOICES, CHOICE_LEN = 4, 24
+
+
+def choices(raw: Any) -> list[str]:
+    """他能直接点的答案（§516）：点了等于说了这句。只有一个、太长的不出按钮。"""
+    said = [str(x["say"]).strip() for x in raw or () if isinstance(x, Mapping) and str(x.get("say") or "").strip()]
+    out = list(dict.fromkeys(x for x in said if len(x) <= CHOICE_LEN))[:MAX_CHOICES]
+    return out if len(out) >= 2 else []
+
+
+def says_today(answer: str, today: Mapping[str, Sequence[str]]) -> list[str]:
+    """回答里点到了他今天计划的一半以上（至少两样），说的就是今天练什么、吃什么（§516）：页面列出来能改。
+    today：今天的动作名（train）、今天排的几顿（eat）。按他自己计划里的名字对，不看他怎么问。"""
+    return [k for k, names in today.items() if sum(n in answer for n in names) >= max(2, (len(names) + 1) // 2)]
+
+
+_ASK = """下面是健身管家刚写好的回答。把他能直接点的列出来，只输出 JSON：{"options": [...]}。没有就给空数组，只列回答里写了的，不添新的：
+推荐的每个动作 {"exercise": "动作", "sets": 3, "reps": "8–12", "instead_of": "换掉哪个，没有就空着"}；
+每套吃法一条 {"name": "短名", "foods": [{"name": "全名（连锁店带品牌）", "portions": 1, "est": [一份克数, 千卡, 蛋白, 碳水, 脂肪]}]}；
+末尾问他选哪个时，每个现成答案 {"say": "他会说的话"}。"""
+ASK_S = 8.0
+
+
+async def ask_options(llm: Any, answer: str) -> tuple[dict[str, Any], ...]:
+    """作答时没交 options（多半是没按格式写）：拿写好的回答补问一次（§516）。问不到就没有按钮，不影响回答。"""
+    from ironm_agent.experts import parse_json
+
+    try:
+        reply = await asyncio.wait_for(
+            llm.chat("expert", [{"role": "system", "content": _ASK}, {"role": "user", "content": answer}], json_mode=True), ASK_S)
+        raw = (parse_json(str(reply.content or "")) or {}).get("options")
+    except Exception as e:
+        _log.warning("ask options failed: error_type=%s", type(e).__name__)
+        return ()
+    return tuple(x for x in raw if isinstance(x, dict)) if isinstance(raw, list) else ()
 
 
 def resolve(raw: Any, said: str, now: datetime, session: str = "") -> list[Option]:
@@ -94,24 +145,27 @@ def resolve(raw: Any, said: str, now: datetime, session: str = "") -> list[Optio
     out: list[Option] = []
     if not isinstance(raw, list):
         return out
-    for x in raw[:MAX_OPTIONS]:
-        if not isinstance(x, Mapping):
-            continue
+    for x in [x for x in raw if isinstance(x, Mapping) and (x.get("exercise") or x.get("foods"))][:MAX_OPTIONS]:
         if x.get("exercise"):
             out.append(Option("", "swap", str(x["exercise"])[:30], now, now.date() + timedelta(days=SWAP_DAYS),
                               session, exercise=str(x["exercise"])[:30],
-                              instead_of=str(x.get("instead_of") or "")[:30]))  # fmt: skip
+                              instead_of=str(x.get("instead_of") or "")[:30],
+                              sets=_sets(x.get("sets")), reps=str(x.get("reps") or "")[:20]))  # fmt: skip
             continue
         foods = []
         for f in x.get("foods") or []:
             if not isinstance(f, Mapping) or not str(f.get("name") or "").strip():
                 continue
-            name = str(f["name"]).strip()[:30]
+            name = "".join(str(f["name"]).split())[:30]  # "麦当劳 麦乐鸡（5 块）"带空格会对成别的
             n = f.get("portions")
             portions = float(n) if isinstance(n, int | float) and 0 < float(n) <= 10 else 1.0
-            known = branded(name, said) or find(name)
+            if dish := _dish(name, portions):
+                foods += dish
+                continue
+            guess = _guess(name, portions, f)
+            known = branded(name, said) or find(name, near=guess is None)  # 估了的不再按"名字里带着"凑：三明治不是鸡胸肉
             if known is None:
-                foods.append(Food(name, portions))
+                foods.append(guess or Food(name, portions))
                 continue
             line = food_line(known.name, portions * known.unit_g, food_id=known.id)
             foods.append(Food(known.name, portions, known.id, line.grams, line.macros.kcal, line.macros.protein_g))
@@ -120,6 +174,42 @@ def resolve(raw: Any, said: str, now: datetime, session: str = "") -> list[Optio
             out.append(Option("", "meal", label, now, now.date() + timedelta(days=MEAL_DAYS), session,
                               tuple(foods)))  # fmt: skip
     return out
+
+
+def _dish(name: str, portions: float) -> list[Food]:
+    """说的是减脂餐里的一道（§516）：按菜谱的原料一样样记，热量和饮食计划里的一致。"""
+    from ironm_agent.foods import by_id
+    from ironm_agent.recipes import OIL_ID, recommended
+
+    r = next((r for r in recommended() if r.name == name), None)
+    if r is None:
+        return []
+    from ironm_agent.meals import food_line
+
+    k, lib = portions / r.servings, by_id()
+    parts = [(p.food_id, p.grams) for p in r.parts] + ([(OIL_ID, r.oil)] if r.oil else [])
+    lines = [food_line(lib[i].name, g * k, food_id=i) for i, g in parts if round(g * k) > 0]
+    return [Food(x.name, round(x.grams / (x.unit_g or 100), 1), x.food_id or "", x.grams, x.macros.kcal, x.macros.protein_g) for x in lines]
+
+
+def _guess(name: str, portions: float, f: Mapping[str, Any]) -> Food | None:
+    """食物库没有的一样：模型估的一份多少克、热量和三样营养，缺一个都不算；热量和三样对不上的也不要。"""
+    nums = f.get("est")
+    if not isinstance(nums, list) or len(nums) != 5 or not all(isinstance(n, int | float) and not isinstance(n, bool) and 0 <= n <= 3000 for n in nums) or not nums[0]:
+        return None
+    g, kcal, p, c, fat = (float(n) * portions for n in nums)
+    if g > 3000 or kcal > 9 * g or abs(4 * p + 4 * c + 9 * fat - kcal) > max(60 * portions, 0.3 * kcal):
+        return None
+    return Food(name, portions, "", round(g), round(kcal), round(p), round(c), round(fat))
+
+
+def guess_line(f: Food, grams: float | None = None) -> Any:
+    """估的一样 → 食物行，改了克数按比例。"""
+    from ironm_agent.meals import Macros, est_line
+
+    k = 100 / f.grams
+    per100 = Macros(kcal=(f.kcal or 0) * k, protein_g=(f.protein or 0) * k, carbs_g=(f.carbs or 0) * k, fat_g=(f.fat or 0) * k)
+    return est_line(f.name, grams or f.grams, per100, unit_g=f.grams / f.portions)
 
 
 def numbered(new: Sequence[Option], existing: Sequence[Option]) -> list[Option]:
@@ -238,6 +328,8 @@ def option_lines(options: Sequence[Option]) -> tuple[list[Any], list[str]]:
         for f in o.foods:
             if f.food_id and f.grams:
                 lines.append(food_line(f.name, f.grams, food_id=f.food_id))
+            elif f.guessed:
+                lines.append(guess_line(f))
             else:
                 missed.append(f.name)
     return lines, missed
@@ -245,5 +337,8 @@ def option_lines(options: Sequence[Option]) -> tuple[list[Any], list[str]]:
 
 def brief(o: Option) -> dict[str, Any]:
     """给页面的一项（推荐下面的按钮用，§261）。"""
+    lines, missed = option_lines([o])
     return {"id": o.id, "kind": o.kind, "label": o.label, "kcal": round(o.kcal) if o.kcal is not None else None,
-            "exercise": o.exercise, "instead_of": o.instead_of, "chosen": bool(o.chosen)}  # fmt: skip
+            "exercise": o.exercise, "instead_of": o.instead_of, "sets": o.sets, "reps": o.reps, "chosen": bool(o.chosen),
+            # 记之前能改份量（§516）：和记下的一餐同样的食物行；missed 是对不上菜单和食物库的
+            "foods": [x.model_dump(mode="json") for x in lines], "missed": missed}  # fmt: skip

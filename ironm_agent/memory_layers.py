@@ -22,7 +22,7 @@ from datetime import date, datetime, timedelta
 from typing import Any
 
 from ironm_agent import durations
-from ironm_agent.memory_extract import norm
+from ironm_agent.memory_extract import _ENDED, norm, query_words
 from ironm_agent.memory_recheck import doubt_line, doubt_of
 from ironm_agent.memory_store import CATEGORIES, Item, absolute, happened
 from ironm_agent.memory_view import (
@@ -198,6 +198,20 @@ class Layers:
         return "\n\n".join(parts)
 
 
+def _before_healed(x: Item, items: Sequence[Item]) -> str:
+    """伤好了，原来是怎么回事（§540）：好之前最后那句和最早说的日期。记错了的不带。"""
+    if x.status != "resolved" or x.data.get("corrected") is True:
+        return ""
+    by_id = {i.id: i for i in items}
+    older: list[Item] = []
+    cur = by_id.get(x.supersedes or "")
+    while cur is not None and cur not in older:
+        older.append(cur)
+        cur = by_id.get(cur.supersedes or "")
+    old = next((i for i in older if not _ENDED.search(i.content)), None)  # 说过两遍"好了"的，往前找
+    return f"；原来是 {_md(_day(older[-1]))}起说的：{said(old)}" if old is not None else ""
+
+
 def layers(items: Sequence[Item], today: date) -> Layers:
     from ironm_agent.gear import FORM
 
@@ -255,7 +269,7 @@ def layers(items: Sequence[Item], today: date) -> Layers:
         elif x.category in ("injury", "special") and x.status == "active" and x.data.get("recovers") is not False:
             stale += _injury_note(x, today)  # §451：药、伤病拿不准就问；会好转的伤病按持续时间（§462）
         out.profile.append(f"{h}｜{CATEGORIES[x.category]}{state}：{said(x)}{mark}"
-                           f"（{since_text(x)}{_md(x.updated.astimezone().date())}，{src}{stale}）")  # fmt: skip
+                           f"（{since_text(x)}{_md(x.updated.astimezone().date())}，{src}{stale}）{_before_healed(x, items)}")  # fmt: skip
         if x.status == "pending":
             guesses.append(f"{h}｜推测他「{said(x)}」，还没确认：合适时问一句对不对（对就 confirm {h}，不对就 resolve {h}）")
 
@@ -355,12 +369,12 @@ def search(
 ) -> str:
     """按关键词（空就是全部）、最近几天查记忆，含已结束、被取代的，新的在前；
     关键词没对上的，同一处身体、同一类事、说法相近的补在后面（§159）。"""
-    q = norm(query)
+    words = query_words(query)
     start = today - timedelta(days=max(1, min(days, 365)))
-    hits = [x for x in items if _day(x) >= start and (not q or q in norm(x.content)
-                                                       or q in norm(CATEGORIES[x.category]))]  # fmt: skip
+    hits = [x for x in items if _day(x) >= start and (not words or any(w in norm(x.content) or w in norm(CATEGORIES[x.category])
+                                                                     for w in words))]  # fmt: skip
     hits.sort(key=lambda x: x.created, reverse=True)  # 关键词命中的排前面，补的跟在后面（复核 11-04）
-    if q:  # 关键词没对上的：同一处身体、同一类事、说法相近的也算（§159）
+    if words:  # 关键词没对上的：同一处身体、同一类事、说法相近的也算（§159）
         hits += _related(query, [x for x in items if _day(x) >= start and x not in hits])
     if not hits:
         return "没有查到。"

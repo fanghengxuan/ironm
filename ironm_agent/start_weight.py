@@ -67,6 +67,7 @@ class Basis:
     injured: frozenset[str] = frozenset()  # 记着有伤的关节编码
     careful: bool = False  # 孕期、心脏病、高血压、最近血压偏高
     max_kg: Mapping[str, float] = field(default_factory=dict)  # 他有的哑铃、壶铃、杠铃最重几公斤（§327）
+    tiers: Any = None  # gear.Tiers：家里有哪几档哑铃、壶铃（§521）
 
     def usable(self) -> bool:
         return self.sex in ("male", "female") and bool(self.weight_kg) and not (self.age is not None and self.age < 18)
@@ -116,6 +117,7 @@ def suggest(exercise: str, basis: Basis | None) -> Start | None:
     """没记录的动作的建议起步重量（§249）；None 表示信息不够，照旧"试重量"。"""
     if basis is None or not basis.usable():
         return None
+    from ironm_agent.gear import step_down, too_heavy
     from ironm_agent.protools.movement import find, stressed
 
     m = find(exercise)  # 常见说法也认（§328）
@@ -132,7 +134,10 @@ def suggest(exercise: str, basis: Basis | None) -> Start | None:
     t = table()
     kg = (one_rep(lift, str(basis.sex), float(basis.weight_kg or 0), basis.level) * age_factor(basis.age)
           * t["working"] * ratio * (t["careful"] if basis.careful else 1.0))  # fmt: skip
-    got = _floor(kg, implement)
+    steps = basis.tiers.of(exercise) if basis.tiers else ()
+    got = step_down(steps, kg) if steps else _floor(kg, implement)
+    if steps and got is None:
+        return Start("light", None, "从最轻的", too_heavy(steps))
     if got is None:
         return Start("light", None, "从空杆试", BAR_HINT) if implement == "杠铃" else Start("light", None, "从最轻的", LIGHT_HINT)
     each = "每只 " if implement in ("哑铃", "壶铃") and exercise not in t.get("one", ()) else ""
@@ -145,6 +150,7 @@ def suggest(exercise: str, basis: Basis | None) -> Start | None:
 def basis_of(profile: Any, weight_kg: float | None, items: Sequence[Any], risks: Collection[str], today: date) -> Basis:
     """从档案、最近的体重、记忆、健康提醒拼出基本信息。"""
     from ironm_agent.facts import equipment, gear_kg, injured
+    from ironm_agent.gear import tiers_of
     from ironm_agent.latest import current
 
     live = [x for x in current(items) if x.status == "active"]
@@ -153,7 +159,7 @@ def basis_of(profile: Any, weight_kg: float | None, items: Sequence[Any], risks:
     have: frozenset[str] | None = equipment(live)  # 和排计划读同一份：勾选的 + 自己加的 + 对话里说的（§327）
     return Basis(sex=getattr(profile, "sex", None), weight_kg=weight_kg, age=profile.age(today) if profile else None,
                  level=level, gear=have, injured=frozenset(injured(live)), careful=bool(CAREFUL & set(risks)),
-                 max_kg=gear_kg(live))  # fmt: skip
+                 max_kg=gear_kg(live), tiers=tiers_of(live))  # fmt: skip
 
 
 def basis_from(snapshot: Any, items: Sequence[Any]) -> Basis:
@@ -201,7 +207,17 @@ def start_of(
     if target is not None and target.weight_kg:
         return Start("known", target.weight_kg, f"{target.weight_kg:g} 公斤")
     seen = last_weight(exercise, logs, today)
+    if target is not None and target.by == "back" and seen is not None:  # 停练回来，最轻那档也比打完折的重（§525）
+        return Start("light", None, "从最轻的", target.why)
     if seen is not None:
+        steps = basis.tiers.of(exercise) if basis and basis.tiers else ()
+        if steps and seen[1] not in steps:  # 上次的重量他手边没有（§521）
+            from ironm_agent.gear import step_down, too_heavy
+
+            kg = step_down(steps, seen[1])
+            if kg is None:
+                return Start("light", None, f"上次 {seen[1]:g} 公斤", too_heavy(steps, "上次"))
+            return Start("again", kg, f"上次 {seen[1]:g} 公斤，用 {kg:g} 公斤", AGAIN_HINT)
         return Start("again", seen[1], f"上次 {seen[1]:g} 公斤", AGAIN_HINT)
     return suggest(exercise, basis) or Start("trial", None, "试重量", TRIAL_HINT)
 

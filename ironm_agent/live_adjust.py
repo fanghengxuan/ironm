@@ -13,11 +13,13 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
-from ironm_agent.live import Live, LiveError, LiveItem, LiveSet, known, new_item
+from ironm_agent.gear import BAR_STEP, fit_down, fits, step_down, step_kg
+from ironm_agent.gear_words import steps_text
+from ironm_agent.live import MAX_SECONDS, Live, LiveError, LiveItem, LiveSet, known, new_item, tidy
 from ironm_agent.llm import LLM, parse_json
 from ironm_agent.progression import history
 from ironm_agent.tone import BUDDY, LIVE_NOTE
-from ironm_agent.training import Plan, WorkoutLog
+from ironm_agent.training import KIND_WORDS, Plan, WorkoutLog
 
 _log = logging.getLogger("ironm_agent.live")
 
@@ -60,6 +62,8 @@ class Adjusted:
 
 
 def _set_text(it: LiveItem, s: LiveSet) -> str:
+    if s.kind:  # 热身、递减、力竭写明，免得把热身当成正式组来调（§519）
+        return f"（{KIND_WORDS[s.kind]}）" + _set_text(it, s.model_copy(update={"kind": ""}))
     if it.timed:
         return f"{s.seconds or '?'} 秒"
     w = f"{s.weight_kg:g} 公斤" if s.weight_kg is not None else "不记重量"
@@ -73,8 +77,9 @@ def session_lines(live: Live) -> list[str]:
         done = [f"第{j}组 {_set_text(it, s)}" + (f"（用时 {s.seconds} 秒）" if s.seconds and not it.timed else "")
                 for j, s in enumerate(it.sets, start=1) if s.done]  # fmt: skip
         todo = [f"第{j}组 {_set_text(it, s)}" for j, s in enumerate(it.sets, start=1) if not s.done]
+        only = f"（他只有 {steps_text(it.tiers)}的，重量只能用这几档）" if it.tiers else "（杠铃，重量按 2.5 公斤一档）" if step_kg(it.exercise) == BAR_STEP else ""
         aim = f"（目标：{it.target}）" if it.target else "（没有目标次数）"
-        out.append(f"动作{i} {it.exercise}{'（计时）' if it.timed else ''}{aim}：做完 "
+        out.append(f"动作{i} {it.exercise}{'（计时）' if it.timed else ''}{only}{aim}：做完 "
                    + ("；".join(done) or "还没有") + "。没做 " + ("；".join(todo) or "没有了"))  # fmt: skip
     return out
 
@@ -111,20 +116,28 @@ def _base(it: LiveItem, s: LiveSet) -> float | None:
     """比较加重用的原重量：这组填的；没填就用这个动作刚做完的最后一组。"""
     if s.weight_kg is not None:
         return s.weight_kg
-    done = [x.weight_kg for x in it.sets if x.done and x.weight_kg is not None]
+    done = [x.weight_kg for x in it.sets if x.done and x.weight_kg is not None and x.kind != "warmup"]
     return done[-1] if done else None
 
 
 def _edit(it: LiveItem, s: LiveSet, c: dict[str, Any], hurt: bool) -> bool:
     changed = False
     if it.timed:
-        sec = _num(c.get("seconds"), 1, 3600)
+        sec = _num(c.get("seconds"), 1, MAX_SECONDS)
         if sec is not None:
             s.seconds, changed = round(sec), True
         return changed
     w = _num(c.get("weight_kg"), 0, 500)
     if w is not None:
-        s.weight_kg, changed = _capped(_base(it, s), w, hurt, step_of(it.exercise)), True
+        old = _base(it, s)
+        kg = _capped(old, w, hurt, step_of(it.exercise))
+        if it.tiers:  # 只落在他有的档位上；没有更轻的、下一档又太重就不动（§521）
+            kg = step_down(it.tiers, kg) or old or 0
+        elif kg != old and not fits(it.exercise, kg, old):  # 落到配得出来的重量（§546）
+            kg = fit_down(it.exercise, kg)
+            if old and kg <= old < w:  # 杠铃轻的时候一档就超过一成：不疼就加这一档
+                kg = up if not hurt and w >= (up := old + step_kg(it.exercise)) else old
+        s.weight_kg, changed = kg or None, True
     r = _num(c.get("reps"), 1, 100)
     if r is not None:
         s.reps, changed = round(r), True
@@ -139,6 +152,8 @@ def apply(
     plan: Plan | None = None,
     logs: Sequence[WorkoutLog] = (),
     rests: dict[str, int] | None = None,
+    basis: Any = None,
+    back: Any = None,
 ) -> tuple[Live, list[str], int]:
     """把模型给的改动套到这次训练上（只动没完成的组）。返回（新的训练，执行了的类型，没执行的条数）。"""
     items = [it.model_copy(deep=True) for it in live.items]
@@ -154,13 +169,14 @@ def apply(
             continue
         it = items[order[n - 1]]
         todo = [s for s in it.sets if not s.done]
+        work = [s for s in todo if not s.kind] or todo  # 整个动作一起改的只改正式组（§519）
         ok = False
         if kind == "set":
             j = c.get("set")
             if isinstance(j, int) and 1 <= j <= len(it.sets) and not it.sets[j - 1].done:
                 ok = _edit(it, it.sets[j - 1], c, hurt)
         elif kind == "all" and todo:
-            ok = any([_edit(it, s, c, hurt) for s in todo])
+            ok = any([_edit(it, s, c, hurt) for s in work])
         elif kind == "drop_sets":
             k = c.get("count")
             if isinstance(k, int) and k >= 1 and todo:
@@ -176,8 +192,9 @@ def apply(
                 and it.sets
                 and len(it.sets) + k <= MAX_SETS
             ):
-                last = it.sets[-1]
-                it.sets += [LiveSet(weight_kg=last.weight_kg, reps=last.reps,
+                n = max((i for i, s in enumerate(it.sets) if not s.kind), default=len(it.sets) - 1)
+                last = it.sets[n]  # 加的是正式组：接在最后一个正式组后面，不跑到递减组后面去（§519）
+                it.sets[n + 1:n + 1] = [LiveSet(weight_kg=last.weight_kg, reps=last.reps,
                                     seconds=None if not it.timed else last.seconds) for _ in range(k)]  # fmt: skip
                 ok = True
         elif kind == "skip" and todo:
@@ -190,9 +207,10 @@ def apply(
             except LiveError:
                 name = ""
             if name and name != it.exercise:
-                new = new_item(name, plan, logs, rests or {})
+                new = new_item(name, plan, logs, rests or {}, basis=basis, back=back)
                 if new.sets:
-                    new.sets = [new.sets[0].model_copy() for _ in todo]
+                    one = next((s for s in new.sets if not s.kind), new.sets[0])
+                    new.sets = [one.model_copy() for _ in work]
                 it.sets = [s for s in it.sets if s.done]
                 emptied.append(it)
                 pos = order[n - 1] + 1
@@ -206,7 +224,7 @@ def apply(
     kept = [
         it for it in items if it.sets or not any(it is x for x in emptied)
     ]  # 一组都没做又不练了的，拿掉
-    return live.model_copy(update={"items": kept}), kinds, dropped
+    return live.model_copy(update={"items": tidy(kept)}), kinds, dropped
 
 
 def context_lines(
@@ -251,6 +269,8 @@ async def adjust(
     logs: Sequence[WorkoutLog] = (),
     rests: dict[str, int] | None = None,
     special: frozenset[str] = frozenset(),
+    basis: Any = None,
+    back: Any = None,
 ) -> Adjusted:
     """他说了一句：急症按急症回答；否则让模型决定怎么改，代码按安全底线套上。
     special：未成年、孕期、心脏病、高血压时不加重，和说疼一样（§95）。"""
@@ -287,7 +307,7 @@ async def adjust(
         return Adjusted(live, FAILED)
     changes = raw.get("changes")
     new, kinds, dropped = apply(live, changes if isinstance(changes, list) else [], hurt=hurt,
-                                plan=plan, logs=logs, rests=rests)  # fmt: skip
+                                plan=plan, logs=logs, rests=rests, basis=basis, back=back)  # fmt: skip
     from ironm_agent.checks import plain
 
     text = plain(str(raw.get("say") or "")).strip()[:200] or (

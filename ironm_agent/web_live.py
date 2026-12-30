@@ -4,11 +4,12 @@
 from __future__ import annotations
 
 import logging
+from dataclasses import replace
 from datetime import date, datetime, timedelta
-from typing import Any
+from typing import Any, Self
 
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from ironm_agent.live import (
     Live,
@@ -16,11 +17,15 @@ from ironm_agent.live import (
     LiveItem,
     LiveStore,
     default_live,
+    fill,
     fresh,
     known,
+    merge,
     new_item,
     stale,
     summary,
+    swapped,
+    tidy,
     to_log,
 )
 from ironm_agent.memory_store import MemoryStore
@@ -71,12 +76,30 @@ class SaveIn(BaseModel):
 
     id: str = Field(max_length=32)
     items: list[LiveItem] = Field(default_factory=list, max_length=15)
+    # 手机和网页都开着时合起来用（§517）；12-28 以前的 App 不带这两个，照旧整份覆盖
+    by: str = Field(default="", max_length=32)  # 哪个页面存的
+    seen: datetime | None = None  # 这个页面上次看到的 updated
+
+    @model_validator(mode="after")
+    def _both(self) -> Self:
+        if self.by and self.seen is None:
+            raise ValueError("缺 seen")
+        return self
 
 
 class AddIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     exercise: str = Field(max_length=30)
+
+
+class SwapIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    id: str = Field(max_length=32)
+    item: int = Field(ge=0, lt=15)  # 第几个动作，从 0 数
+    exercise: str = Field(max_length=30)  # 他看到的那个动作：对不上说明别处改过了
+    to: str = Field(max_length=30)
 
 
 class FinishIn(BaseModel):
@@ -87,6 +110,34 @@ class FinishIn(BaseModel):
     energy: Feeling | None = None  # 打卡多记的状态（§105）
     slept: Feeling | None = None
     sore: list[str] = Field(default_factory=list, max_length=len(SORE_PARTS))
+    # 整次训练一起交（§517）：断网时结束的，连上再交也是完整的。12-28 以前的 App 只交感受，用服务器上的那份
+    id: str = Field(default="", pattern=r"^$|^[0-9a-f]{16}$")
+    items: list[LiveItem] | None = Field(default=None, max_length=15)
+    by: str = Field(default="", max_length=32)
+    seen: datetime | None = None
+    started: datetime | None = None
+    ended: datetime | None = None  # 他点结束的时间，不是传上来的时间
+    session: str = Field(default="", max_length=16)
+    minutes: int | None = Field(default=None, ge=1, le=300)  # 结束页上写的时长（§538），他改过的也在这里；旧版 App 不带
+
+    @model_validator(mode="after")
+    def _whole(self) -> Self:
+        whole = (self.id, self.items is not None, self.by, self.seen, self.started, self.ended)
+        if any(whole) and not all(whole):
+            raise ValueError("整次训练要带齐 id、items、by、seen、started、ended")
+        return self
+
+
+def _naive(t: datetime) -> datetime:
+    """存的都是服务器本地时间；带时区的换过来。"""
+    return t.astimezone().replace(tzinfo=None) if t.tzinfo else t
+
+
+def _merged(live: Live, items: list[LiveItem], by: str, seen: datetime | None) -> list[LiveItem] | None:
+    """别的页面在它上次看过之后存过：合成一份；没有就是 None，整份照它的。"""
+    if not by or by == live.by or seen is None or _naive(seen) == live.updated:
+        return None
+    return merge(items, live.items, seen)
 
 
 def ui_step(exercise: str) -> float:
@@ -129,35 +180,66 @@ async def _decided(user_id: str) -> dict[str, Any]:
     return await web_more.decided_targets(user_id)
 
 
-async def _context(user_id: str, store: TrainingStore) -> tuple[Any, list[Any]]:
-    plan = await store.plan(user_id)
-    logs = [x.log for x in await store.workouts(user_id, date.today() - timedelta(days=60))]
-    return (plan.plan if plan else None), logs
+async def _context(user_id: str, store: TrainingStore) -> tuple[Any, list[Any], Any]:
+    """计划、最近 60 天的记录、判断停练用的（往回看 180 天，§525）。"""
+    from ironm_agent.comeback import back_of
+    from ironm_agent.plan_layers import load as load_temps
+    from ironm_agent.start_weight import LOOKBACK_DAYS
+
+    today = date.today()
+    stored = await store.plan(user_id)
+    plan = stored.plan if stored else None
+    every = [x.log for x in await store.workouts(user_id, today - timedelta(days=LOOKBACK_DAYS))]
+    logs = [x for x in every if (today - x.day).days <= 60]
+    return plan, logs, back_of(today, every, plan, await load_temps(store, user_id) if plan is not None else ())
 
 
 async def _finish(
     user_id: str, live: Live, now: datetime, rpe: int | None, note: str,
     store: TrainingStore, memory: MemoryStore, pain: Any, illness: Any, lives: LiveStore,
-    state: dict[str, Any] | None = None, feel: Any = None,
+    state: dict[str, Any] | None = None, feel: Any = None, minutes: int | None = None,
 ) -> dict[str, Any] | None:  # fmt: skip
-    log = to_log(live, live.started.date(), now, rpe, note)
-    await lives.clear(user_id)
-    if log is None:
+    """now 是训练结束的时间。live 可能是手机晚交的一份，服务器上已经没有它、或者在练另一次了（§517）。"""
+    log = to_log(live, live.started.date(), now, rpe, note, minutes)
+    going = await lives.get(user_id)
+    mine = going is not None and going.id == live.id
+    if log is None:  # 一组没做：不留编号，手机上要是做了，晚交的照样能存
+        if mine:
+            await lives.clear(user_id)
         return None
     if state:  # 精力、睡眠、哪里酸（§105）
         try:
             log = WorkoutLog.model_validate({**log.model_dump(), **state})
         except ValueError:
             _log.info("live finish state dropped")
-    plan, before = await _context(user_id, store)
-    row = await store.log(user_id, log)
-    await after_workout(user_id, row.log, store, memory, pain, illness)
-    if feel is not None:
-        await record_sore(feel, user_id, row.log)
+    known_id = live.id in await lives.ended(user_id)
+    row = None if known_id else await store.log_once(user_id, live.id, log)
+    fresh_row = row is not None
+    since = min(date.today() - timedelta(days=60), log.day)
+    rows = await store.workouts(user_id, since)
+    if not known_id:
+        await lives.mark_ended(user_id, live.id)
+    if mine:  # 先存好记录再清：中间断了不会两头都没有
+        await lives.clear(user_id)
+    if row is None:
+        row = next((x for x in rows if x.id == live.id), None)
+        if row is None:  # 放弃了，或者记录他已经删了：不再存回来
+            _log.info("live finish ignored: already gone")
+            return None
+        full = fill(row.log, log, minutes)
+        if full != row.log:
+            await store.replace_log(user_id, row.id, full)
+            row, fresh_row = replace(row, log=full), True
+    stored = await store.plan(user_id)
+    plan, before = (stored.plan if stored else None), [x.log for x in rows if x.id != live.id]
+    if fresh_row:  # 同一次又交一遍、内容没变：不再叫管家重新评估
+        await after_workout(user_id, row.log, store, memory, pain, illness)
+        if feel is not None:
+            await record_sore(feel, user_id, row.log)
     _log.info(
         "live finished: exercises=%d sets=%d",
-        len(log.items),
-        sum(len(x.done_sets) for x in log.items),
+        len(row.log.items),
+        sum(len(x.done_sets) for x in row.log.items),
     )
     return {"id": row.id, **row.log.model_dump(mode="json"), "line": row.log.line(),
             "celebrate": await _celebrate(user_id, row.log, before, plan, store, illness)}  # fmt: skip
@@ -222,7 +304,7 @@ async def start_live(
 
     now = datetime.now()
     modes = await _my_modes(user_id, kitchen)
-    plan, logs = await _context(user_id, store)
+    plan, logs, back = await _context(user_id, store)
     if plan is not None:  # 临时调整（§163）、计划页"只改今天"的按改过的（§106）
         from ironm_agent.plan_layers import load as load_temps
         from ironm_agent.plan_layers import plan_on
@@ -251,10 +333,14 @@ async def start_live(
         rests = await lives.rests(user_id)
         decided = await _decided(user_id)
         basis = await start_basis(user_id, memory)  # 没记过重量的动作先填好建议重量（§249）
-        more = [new_item(n, plan, logs, rests, decided, modes.get(n), basis) for n in names]
-        update: dict[str, Any] = {"items": [*live.items, *more][:15], "updated": now}
+        more = [new_item(n, plan, logs, rests, decided, modes.get(n), basis, back) for n in names]
+        update: dict[str, Any] = {"items": tidy([*live.items, *more][:15]), "updated": now}
         if joins and today is not None:
             update["session"] = today.name
+        for it in more:
+            for x in it.sets:
+                x.edited = now  # 别的页面还没看到它们（§517）
+        update["by"] = ""
         live = live.model_copy(update=update)
         await lives.save(user_id, live)
         _log.info("live extended: added=%d joined_plan=%s", len(more), joins)
@@ -267,7 +353,7 @@ async def start_live(
         names = [*picked, *(x.exercise for x in today.items)]  # 库里没有的也照加（§123）
     decided = await _decided(user_id)
     basis = await start_basis(user_id, memory)
-    items = [new_item(n, plan, logs, rests, decided, modes.get(n), basis) for n in dict.fromkeys(names)][:15]
+    items = [new_item(n, plan, logs, rests, decided, modes.get(n), basis, back) for n in dict.fromkeys(names)][:15]
     live = fresh(session, items, now).model_copy(
         update={"no_heavier": no_heavier(await _special(user_id, memory))}
     )
@@ -327,9 +413,12 @@ async def save_live(
                 raise HTTPException(422, str(err)) from None
         if it.exercise in before and it.rest != before[it.exercise]:
             await lives.set_rest(user_id, it.exercise, it.rest)
-    live = live.model_copy(update={"items": body.items, "updated": now})
+    both = _merged(live, body.items, body.by, body.seen)
+    # 合过的不记是谁存的：它没收到这次回信的话，下次还得再合
+    live = live.model_copy(update={"items": tidy(body.items if both is None else both), "updated": now,
+                                   "by": body.by if both is None else ""})  # fmt: skip
     await lives.save(user_id, live)
-    return _out(live, now)
+    return {**_out(live, now), "merged": both is not None}
 
 
 @router.post("/iron/api/live/items")
@@ -353,11 +442,72 @@ async def add_live_item(
         raise HTTPException(422, str(err)) from None
     if len(live.items) >= 15:
         raise HTTPException(422, "一次最多 15 个动作")
-    plan, logs = await _context(user_id, store)
+    plan, logs, back = await _context(user_id, store)
     item = new_item(name, plan, logs, await lives.rests(user_id), await _decided(user_id), modes.get(name),
-                    await start_basis(user_id, memory))
-    live = live.model_copy(update={"items": [*live.items, item], "updated": now})
+                    await start_basis(user_id, memory), back)
+    for x in item.sets:
+        x.edited = now  # 别的页面还没看到它：合的时候当新加的（§517）
+    live = live.model_copy(update={"items": tidy([*live.items, item]), "updated": now, "by": ""})
     await lives.save(user_id, live)
+    return _out(live, now)
+
+
+async def _swaps(
+    user_id: str, live: Live, exercise: str, store: TrainingStore, memory: MemoryStore, pain: Any
+) -> list[dict[str, Any]]:
+    from ironm_agent.plan_edit import live_alternatives
+    from ironm_agent.web_plan import _limits
+
+    equipment, injured, special, sore = await _limits(user_id, memory, pain)
+    logs = [x.log for x in await store.workouts(user_id, date.today() - timedelta(days=90))]
+    return live_alternatives(exercise, [x.exercise for x in live.items],
+                             equipment=equipment, injured=injured, sore=sore, special=special, logs=logs)  # fmt: skip
+
+
+@router.get("/iron/api/live/alternatives")
+async def live_swaps(
+    exercise: str,
+    user_id: str = Depends(_verify()),
+    lives: LiveStore = LIVE,
+    store: TrainingStore = TRAINING,
+    memory: MemoryStore = STORE,
+    pain: Any = PAIN,
+) -> dict[str, Any]:
+    """训练中能替这个动作的（§536）：按器材、伤处、特殊情况挑过，这次已经有的不列。"""
+    live = await lives.get(user_id)
+    if live is None:
+        raise HTTPException(409, "还没有开始训练")
+    return {"alternatives": await _swaps(user_id, live, exercise[:30], store, memory, pain)}
+
+
+@router.post("/iron/api/live/swap")
+async def swap_live_item(
+    body: SwapIn,
+    user_id: str = Depends(_verify()),
+    lives: LiveStore = LIVE,
+    store: TrainingStore = TRAINING,
+    memory: MemoryStore = STORE,
+    pain: Any = PAIN,
+) -> dict[str, Any]:
+    """训练中换一个动作（§536）：做完的组留着，只算这一次，计划不变。"""
+    now = datetime.now()
+    live = await lives.get(user_id)
+    if live is None or live.id != body.id:
+        raise HTTPException(409, "这次训练已经结束或换了一次，请刷新")
+    if body.item >= len(live.items) or live.items[body.item].exercise != body.exercise:
+        raise HTTPException(409, "这次训练在别处改过，请刷新")
+    if all(x["name"] != body.to for x in await _swaps(user_id, live, body.exercise, store, memory, pain)):
+        raise HTTPException(422, "这个动作现在换不了，挑别的")
+    plan, logs, back = await _context(user_id, store)
+    new = new_item(body.to, plan, logs, await lives.rests(user_id), await _decided(user_id),
+                   basis=await start_basis(user_id, memory), back=back)
+    try:
+        items = swapped(live.items, body.item, new, now)
+    except LiveError as err:
+        raise HTTPException(422, str(err)) from None
+    live = live.model_copy(update={"items": tidy(items), "updated": now, "by": ""})
+    await lives.save(user_id, live)
+    _log.info("live swapped: exercises=%d", len(live.items))
     return _out(live, now)
 
 
@@ -374,12 +524,20 @@ async def finish_live(
 ) -> dict[str, Any]:
     now = datetime.now()
     live = await lives.get(user_id)
+    if body.items is not None and body.started and body.ended:
+        started = min(_naive(body.started), now)
+        now = min(max(_naive(body.ended), started), now)
+        if live is not None and live.id == body.id:
+            both = _merged(live, body.items, body.by, body.seen)
+            live = live.model_copy(update={"items": body.items if both is None else both})
+        else:  # 6 小时自动结束了，或者在别处结束、放弃、换了一次
+            live = Live(id=body.id, started=started, updated=now, session=body.session, items=body.items)
     if live is None:
         raise HTTPException(409, "没有进行中的训练")
-    done = summary(live, now)
+    done = summary(live, now, body.minutes)
     state = body.model_dump(include={"energy", "slept", "sore"}, exclude_defaults=True)
     saved = await _finish(
-        user_id, live, now, body.rpe, body.note, store, memory, pain, illness, lives, state, feel
+        user_id, live, now, body.rpe, body.note, store, memory, pain, illness, lives, state, feel, body.minutes
     )
     return {"summary": done, "workout": saved}
 
@@ -388,6 +546,9 @@ async def finish_live(
 async def discard_live(
     user_id: str = Depends(_verify()), lives: LiveStore = LIVE
 ) -> dict[str, Any]:
+    live = await lives.get(user_id)
+    if live is not None:
+        await lives.mark_ended(user_id, live.id)
     await lives.clear(user_id)
     return {"live": None}
 
@@ -479,7 +640,7 @@ async def adjust_live(
     target = current(live) if body.item is None else (None if body.item == -1 else body.item)
     if target is not None and target >= len(live.items):
         raise HTTPException(422, "没有这个动作")
-    plan, logs = await _context(user_id, store)
+    plan, logs, back = await _context(user_id, store)
     state, injuries, sick, coach, special = await _situation(user_id, memory, illness)
     from ironm_agent.special import rules_text
 
@@ -490,15 +651,16 @@ async def adjust_live(
     llm = await pick_quiet(user_id)  # 用他自己的模型（§167）
     if llm is None:
         if pain_parts(body.said):  # 没有模型也照样守安全底线：说过疼，后面不加重（§104）
-            await lives.save(user_id, live.model_copy(update={"no_heavier": True, "updated": now}))
+            await lives.save(user_id, live.model_copy(update={"no_heavier": True, "updated": now, "by": ""}))
         raise HTTPException(428, NO_MODEL)
     got = await adjust(llm, live, body.said, target, facts, plan=plan, logs=logs,
-                       rests=await lives.rests(user_id), special=special)  # fmt: skip
+                       rests=await lives.rests(user_id), special=special,
+                       basis=await start_basis(user_id, memory), back=back)  # fmt: skip
     if got.kinds:
-        live = got.live.model_copy(update={"updated": now})
+        live = got.live.model_copy(update={"updated": now, "by": ""})
         await lives.save(user_id, live)
     if pain_parts(body.said):  # 安全护栏：这次说过疼，后面不加重（§104）
-        live = live.model_copy(update={"no_heavier": True, "updated": now})
+        live = live.model_copy(update={"no_heavier": True, "updated": now, "by": ""})
         await lives.save(user_id, live)
     body_later(user_id, body.said, date.today(), "训练中")  # 疼在哪、哪个动作由管家读出来再记（§163）
     _log.info("live adjusted: kinds=%s dropped=%d urgent=%s",

@@ -127,13 +127,6 @@ images:
     license: Pexels License
     license_url: https://www.pexels.com/license/
     author: Gaven Wang
-  recipe:tofu-mushroom:
-    file: recipe-tofu-mushroom.jpg
-    source: https://images.unsplash.com/photo-1756139692898-420adf341c71?w=1080&q=78&fm=jpg&fit=crop
-    page: https://unsplash.com/photos/lhsVVqc9ndU
-    license: Unsplash License
-    license_url: https://unsplash.com/license
-    author: tom tang
   recipe:chicken-salad-bowl:
     file: recipe-chicken-salad-bowl.jpg
     source: https://images.unsplash.com/photo-1787087090329-63d501db683c?w=1080&q=78&fm=jpg&fit=crop
@@ -162,20 +155,6 @@ images:
     license: Pexels License
     license_url: https://www.pexels.com/license/
     author: Cats Coming
-  recipe:chicken-thigh-potato:
-    file: recipe-chicken-thigh-potato.jpg
-    source: https://images.unsplash.com/photo-1765118437934-ef3a79885243?w=1080&q=78&fm=jpg&fit=crop
-    page: https://unsplash.com/photos/BBVwaLo7cl0
-    license: Unsplash License
-    license_url: https://unsplash.com/license
-    author: tommao wang
-  recipe:egg-veg-congee:
-    file: recipe-egg-veg-congee.jpg
-    source: https://images.pexels.com/photos/32835478/pexels-photo-32835478.jpeg?auto=compress&cs=tinysrgb&w=1080
-    page: https://www.pexels.com/photo/delicious-homemade-rice-porridge-in-ceramic-bowl-32835478/
-    license: Pexels License
-    license_url: https://www.pexels.com/license/
-    author: FOX (@fox-58267)
   recipe:beef-noodle-soup:
     file: recipe-beef-noodle-soup.jpg
     source: https://images.pexels.com/photos/31623304/pexels-photo-31623304.jpeg?auto=compress&cs=tinysrgb&w=1080
@@ -260,20 +239,13 @@ images:
     license: Unsplash License
     license_url: https://unsplash.com/license
     author: Dillon Lobo
-  preset:store-sweet-potato:
-    file: preset-store-sweet-potato.jpg
-    source: https://images.unsplash.com/photo-1639922414789-74610d7385ea?w=1080&q=78&fm=jpg&fit=crop
-    page: https://unsplash.com/photos/a-close-up-of-some-food-on-a-piece-of-tin-foil-43U-vt3dwYg
-    license: Unsplash License
-    license_url: https://unsplash.com/license
-    author: Dong Cheng
   preset:home-oats:
-    file: preset-home-oats.jpg
-    source: https://images.unsplash.com/photo-1685600049052-0e0c079e9cf9?w=1080&q=78&fm=jpg&fit=crop
-    page: https://unsplash.com/photos/dSTuGblp7-0
-    license: Unsplash License
-    license_url: https://unsplash.com/license
-    author: Ekin Deniz Çoban
+    file: preset-home-oats-f24c18.jpg
+    source: https://images.pexels.com/photos/7780023/pexels-photo-7780023.jpeg?auto=compress&cs=tinysrgb&w=1080
+    page: https://www.pexels.com/photo/cooked-food-on-the-table-7780023/
+    license: Pexels License
+    license_url: https://www.pexels.com/license/
+    author: Denys Gromov
   preset:home-salmon:
     file: preset-home-salmon.jpg
     source: https://images.unsplash.com/photo-1570645314284-8b28f8fac62e?w=1080&q=78&fm=jpg&fit=crop
@@ -281,27 +253,6 @@ images:
     license: Unsplash License
     license_url: https://unsplash.com/license
     author: Solstice Hannan
-  preset:home-tofu:
-    file: preset-home-tofu.jpg
-    source: https://images.unsplash.com/photo-1788537330018-5bdc6ae1ff4c?w=1080&q=78&fm=jpg&fit=crop
-    page: https://unsplash.com/photos/mapo-tofu-and-cucumber-salad-lunch-U3-UXOUds9s
-    license: Unsplash License
-    license_url: https://unsplash.com/license
-    author: Zoshua Colah
-  food:rice:
-    file: food-rice.jpg
-    source: https://images.unsplash.com/photo-1704916029292-ec7b5976204c?w=1080&q=78&fm=jpg&fit=crop
-    page: https://unsplash.com/photos/a-bowl-of-rice-on-a-white-background-3zplOwmV6v0
-    license: Unsplash License
-    license_url: https://unsplash.com/license
-    author: Mehmet Keskin
-  food:brown-rice:
-    file: food-brown-rice.jpg
-    source: https://images.unsplash.com/photo-1561767782-d8e3aa77ef77?w=1080&q=78&fm=jpg&fit=crop
-    page: https://unsplash.com/photos/a-close-up-of-a-pile-of-brown-rice-tyVcPQfncrg
-    license: Unsplash License
-    license_url: https://unsplash.com/license
-    author: Utsman Media
   food:oats:
     file: food-oats.jpg
     source: https://images.unsplash.com/photo-1722882270575-f437c338a4de?w=1080&q=78&fm=jpg&fit=crop
@@ -316,27 +267,6 @@ images:
     license: Unsplash License
     license_url: https://unsplash.com/license
     author: Louise Lyshøj
-  food:sweet-potato:
-    file: food-sweet-potato.jpg
-    source: https://images.unsplash.com/photo-1744659749700-c4213f840355?w=1080&q=78&fm=jpg&fit=crop
-    page: https://unsplash.com/photos/a-pile-of-sweet-potatoes-in-a-basket-eB2X4DnIk4c
-    license: Unsplash License
-    license_url: https://unsplash.com/license
-    author: Yen Vu
-  food:corn:
-    file: food-corn.jpg
-    source: https://images.unsplash.com/photo-1760361571822-1984e9a5887d?w=1080&q=78&fm=jpg&fit=crop
-    page: https://unsplash.com/photos/three-ears-of-fresh-corn-on-a-wooden-surface-PIhPkdnYpf0
-    license: Unsplash License
-    license_url: https://unsplash.com/license
-    author: Mustafa akın
-  food:noodles:
-    file: food-noodles.jpg
-    source: https://images.unsplash.com/photo-1633352615955-f0c99e8b7e5a?w=1080&q=78&fm=jpg&fit=crop
-    page: https://unsplash.com/photos/a-close-up-of-a-bunch-of-noodles-L7POzOAoaQY
-    license: Unsplash License
-    license_url: https://unsplash.com/license
-    author: Jakub Dziubak
   food:egg:
     file: food-egg.jpg
     source: https://images.unsplash.com/photo-1586802990181-a5771596eaea?w=1080&q=78&fm=jpg&fit=crop
@@ -344,20 +274,6 @@ images:
     license: Unsplash License
     license_url: https://unsplash.com/license
     author: Morgane Perraud
-  food:chicken-breast:
-    file: food-chicken-breast.jpg
-    source: https://images.unsplash.com/photo-1633096013004-e2cb4023b560?w=1080&q=78&fm=jpg&fit=crop
-    page: https://unsplash.com/photos/two-raw-chicken-breasts-in-a-black-bowl-9ZrWR8R961U
-    license: Unsplash License
-    license_url: https://unsplash.com/license
-    author: Philippe Zuber
-  food:beef-lean:
-    file: food-beef-lean.jpg
-    source: https://images.unsplash.com/photo-1613454320437-0c228c8b1723?w=1080&q=78&fm=jpg&fit=crop
-    page: https://unsplash.com/photos/AQ_BdsvLgqA
-    license: Unsplash License
-    license_url: https://unsplash.com/license
-    author: Eiliv Aceron
   food:salmon-raw:
     file: food-salmon-raw.jpg
     source: https://images.unsplash.com/photo-1599084993091-1cb5c0721cc6?w=1080&q=78&fm=jpg&fit=crop
@@ -480,22 +396,6 @@ images:
     license: CC BY-SA 4.0
     license_url: https://creativecommons.org/licenses/by-sa/4.0
     author: N509FZ
-  food:charsiu-rice:
-    file: food-charsiu-rice.jpg
-    query: File:20261103 171909 Taichung four treasures roasted pork rice.jpg
-    source: https://thumb.wikimedia.org/wikipedia/commons/thumb/c/ce/20261103_171909_Taichung_four_treasures_roasted_pork_rice.jpg/330px-20261103_171909_Taichung_four_treasures_roasted_pork_rice.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail
-    page: https://commons.wikimedia.org/wiki/File:20261103_171909_Taichung_four_treasures_roasted_pork_rice.jpg
-    license: CC0
-    license_url: http://creativecommons.org/publicdomain/zero/1.0/deed.en
-    author: Saimmx
-  food:roast-duck-rice:
-    file: food-roast-duck-rice.jpg
-    query: File:9 pieces of roast duck at Plum Blossom Room 20230125.jpg
-    source: https://thumb.wikimedia.org/wikipedia/commons/thumb/3/31/9_pieces_of_roast_duck_at_Plum_Blossom_Room_20230125.jpg/330px-9_pieces_of_roast_duck_at_Plum_Blossom_Room_20230125.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail
-    page: https://commons.wikimedia.org/wiki/File:9_pieces_of_roast_duck_at_Plum_Blossom_Room_20230125.jpg
-    license: CC BY-SA 4.0
-    license_url: https://creativecommons.org/licenses/by-sa/4.0
-    author: Solomon203
   food:hainan-chicken-rice:
     file: food-hainan-chicken-rice.jpg
     query: File:(So-called?) Hainan-style Chicken Rice in Bangkok (48881306971).jpg
@@ -504,14 +404,6 @@ images:
     license: CC BY 2.0
     license_url: https://creativecommons.org/licenses/by/2.0
     author: Vee Satayamas from Bangkok, Thailand
-  food:zongzi:
-    file: food-zongzi.jpg
-    query: File:20260810 Zongzi in Seng Kei Congee, Rua dos Cules.jpg
-    source: https://thumb.wikimedia.org/wikipedia/commons/thumb/f/fc/20260810_Zongzi_in_Seng_Kei_Congee%2C_Rua_dos_Cules.jpg/330px-20260810_Zongzi_in_Seng_Kei_Congee%2C_Rua_dos_Cules.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail
-    page: https://commons.wikimedia.org/wiki/File:20260810_Zongzi_in_Seng_Kei_Congee,_Rua_dos_Cules.jpg
-    license: CC BY-SA 4.0
-    license_url: https://creativecommons.org/licenses/by-sa/4.0
-    author: Yumeto
   food:babao-rice:
     file: food-babao-rice.jpg
     query: File:Ba Bao Fan by kawanet at Din Tai Fung, Taipei.jpg
@@ -544,14 +436,6 @@ images:
     license: CC BY-SA 2.0
     license_url: https://creativecommons.org/licenses/by-sa/2.0
     author: Ewan Munro from London, UK
-  food:hot-dry-noodles:
-    file: food-hot-dry-noodles.jpg
-    query: File:3 wuhan local food.JPG
-    source: https://thumb.wikimedia.org/wikipedia/commons/thumb/a/ab/3_wuhan_local_food.JPG/330px-3_wuhan_local_food.JPG?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail
-    page: https://commons.wikimedia.org/wiki/File:3_wuhan_local_food.JPG
-    license: CC BY-SA 3.0
-    license_url: https://creativecommons.org/licenses/by-sa/3.0
-    author: Azload
   food:knife-cut-noodles:
     file: food-knife-cut-noodles.jpg
     query: File:DaoXiaoMian at Laoling 2025.jpg
@@ -648,14 +532,6 @@ images:
     license: CC BY-SA 4.0
     license_url: https://creativecommons.org/licenses/by-sa/4.0
     author: Takeaway
-  food:liangpi:
-    file: food-liangpi.jpg
-    query: File:2014.08.23.124131 Noodles Weijei Huguosi Street Bejing.jpg
-    source: https://thumb.wikimedia.org/wikipedia/commons/thumb/b/b3/2014.08.23.124131_Noodles_Weijei_Huguosi_Street_Bejing.jpg/330px-2014.08.23.124131_Noodles_Weijei_Huguosi_Street_Bejing.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail
-    page: https://commons.wikimedia.org/wiki/File:2014.08.23.124131_Noodles_Weijei_Huguosi_Street_Bejing.jpg
-    license: CC0
-    license_url: http://creativecommons.org/publicdomain/zero/1.0/deed.en
-    author: Hermann Luyken
   food:duck-blood-soup:
     file: food-duck-blood-soup.jpg
     query: File:Duck blood and green bean noodle Soup 2010.JPG
@@ -728,3 +604,131 @@ images:
     license: Public domain
     license_url: ''
     author: Brücke-Osteuropa
+  food:rice:
+    file: food-rice-05b4aa.jpg
+    query: File:A bowl of rice.jpg
+    source: https://thumb.wikimedia.org/wikipedia/commons/thumb/d/d6/A_bowl_of_rice.jpg/960px-A_bowl_of_rice.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail
+    page: https://commons.wikimedia.org/wiki/File:A_bowl_of_rice.jpg
+    license: CC0
+    license_url: http://creativecommons.org/publicdomain/zero/1.0/deed.en
+    author: Douglas Perkins
+  food:brown-rice:
+    file: food-brown-rice-607c29.jpg
+    query: File:Par cooked brown rice - stonesoup cropped.jpg
+    source: https://upload.wikimedia.org/wikipedia/commons/9/9c/Par_cooked_brown_rice_-_stonesoup_cropped.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail_unscaled
+    page: https://commons.wikimedia.org/wiki/File:Par_cooked_brown_rice_-_stonesoup_cropped.jpg
+    license: CC BY 2.0
+    license_url: https://creativecommons.org/licenses/by/2.0
+    author: jules / stonesoup
+  food:noodles:
+    file: food-noodles-c2bbfc.jpg
+    query: File:"Nagata in Ko-no-Ko", Zentsuji (8409092278).jpg
+    source: https://thumb.wikimedia.org/wikipedia/commons/thumb/f/f4/%22Nagata_in_Ko-no-Ko%22%2C_Zentsuji_%288409092278%29.jpg/960px-%22Nagata_in_Ko-no-Ko%22%2C_Zentsuji_%288409092278%29.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail
+    page: https://commons.wikimedia.org/wiki/File:%22Nagata_in_Ko-no-Ko%22,_Zentsuji_(8409092278).jpg
+    license: CC BY 2.0
+    license_url: https://creativecommons.org/licenses/by/2.0
+    author: Kzaral
+  food:corn:
+    file: food-corn-654a95.jpg
+    query: File:Boiled corn cob in Araku Valley, Andhra Pradesh 01.jpg
+    source: https://thumb.wikimedia.org/wikipedia/commons/thumb/f/f9/Boiled_corn_cob_in_Araku_Valley%2C_Andhra_Pradesh_01.jpg/960px-Boiled_corn_cob_in_Araku_Valley%2C_Andhra_Pradesh_01.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail
+    page: https://commons.wikimedia.org/wiki/File:Boiled_corn_cob_in_Araku_Valley,_Andhra_Pradesh_01.jpg
+    license: CC BY-SA 4.0
+    license_url: https://creativecommons.org/licenses/by-sa/4.0
+    author: Satdeep Gill
+  food:sweet-potato:
+    file: food-sweet-potato-02b5e9.jpg
+    query: File:Gungoguma (roasted sweet potatoes) 2.jpg
+    source: https://thumb.wikimedia.org/wikipedia/commons/thumb/5/5d/Gungoguma_%28roasted_sweet_potatoes%29_2.jpg/960px-Gungoguma_%28roasted_sweet_potatoes%29_2.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail
+    page: https://commons.wikimedia.org/wiki/File:Gungoguma_(roasted_sweet_potatoes)_2.jpg
+    license: CC BY-SA 2.0 kr
+    license_url: https://creativecommons.org/licenses/by-sa/2.0/kr/deed.en
+    author: 국립국어원
+  food:chicken-breast:
+    file: food-chicken-breast-a63519.jpg
+    query: File:Grilled Chicken Breasts (28905381261).jpg
+    source: https://thumb.wikimedia.org/wikipedia/commons/thumb/9/9d/Grilled_Chicken_Breasts_%2828905381261%29.jpg/960px-Grilled_Chicken_Breasts_%2828905381261%29.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail
+    page: https://commons.wikimedia.org/wiki/File:Grilled_Chicken_Breasts_(28905381261).jpg
+    license: CC BY 2.0
+    license_url: https://creativecommons.org/licenses/by/2.0
+    author: Sharon Chen from Austin, United States
+  food:beef-lean:
+    file: food-beef-lean-ec7769.jpg
+    query: File:Liat Portal for Foodie Disorder - Steak with Rice, Garlic and Broccoli.jpg
+    source: https://thumb.wikimedia.org/wikipedia/commons/thumb/f/fb/Liat_Portal_for_Foodie_Disorder_-_Steak_with_Rice%2C_Garlic_and_Broccoli.jpg/960px-Liat_Portal_for_Foodie_Disorder_-_Steak_with_Rice%2C_Garlic_and_Broccoli.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail
+    page: https://commons.wikimedia.org/wiki/File:Liat_Portal_for_Foodie_Disorder_-_Steak_with_Rice,_Garlic_and_Broccoli.jpg
+    license: CC BY-SA 4.0
+    license_url: https://creativecommons.org/licenses/by-sa/4.0
+    author: HaJunkiyada
+  food:charsiu-rice:
+    file: food-charsiu-rice-bb417d.jpg
+    query: File:Rice with Char Siu and Meigan Cai Minced Pork.jpg
+    source: https://thumb.wikimedia.org/wikipedia/commons/thumb/9/93/Rice_with_Char_Siu_and_Meigan_Cai_Minced_Pork.jpg/960px-Rice_with_Char_Siu_and_Meigan_Cai_Minced_Pork.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail
+    page: https://commons.wikimedia.org/wiki/File:Rice_with_Char_Siu_and_Meigan_Cai_Minced_Pork.jpg
+    license: CC BY-SA 4.0
+    license_url: https://creativecommons.org/licenses/by-sa/4.0
+    author: Neodymium+Nd
+  food:roast-duck-rice:
+    file: food-roast-duck-rice-9f9318.jpg
+    query: File:Roasted Duck with White Rice (Hong Kong Restaurant) (147974779).jpg
+    source: https://thumb.wikimedia.org/wikipedia/commons/thumb/a/a8/Roasted_Duck_with_White_Rice_%28Hong_Kong_Restaurant%29_%28147974779%29.jpg/960px-Roasted_Duck_with_White_Rice_%28Hong_Kong_Restaurant%29_%28147974779%29.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail
+    page: https://commons.wikimedia.org/wiki/File:Roasted_Duck_with_White_Rice_(Hong_Kong_Restaurant)_(147974779).jpg
+    license: CC BY-SA 2.0
+    license_url: https://creativecommons.org/licenses/by-sa/2.0
+    author: Kim Scarborough from Chicago, IL
+  food:zongzi:
+    file: food-zongzi-0d786d.jpg
+    query: File:Mum's Rice Dumplings (2548145612).jpg
+    source: https://thumb.wikimedia.org/wikipedia/commons/thumb/4/4e/Mum%27s_Rice_Dumplings_%282548145612%29.jpg/960px-Mum%27s_Rice_Dumplings_%282548145612%29.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail
+    page: https://commons.wikimedia.org/wiki/File:Mum%27s_Rice_Dumplings_(2548145612).jpg
+    license: CC BY-SA 2.0
+    license_url: https://creativecommons.org/licenses/by-sa/2.0
+    author: Alpha from Melbourne, Australia
+  food:hot-dry-noodles:
+    file: food-hot-dry-noodles-6f57ab.jpg
+    query: File:Hot Dry Noodles.jpg
+    source: https://thumb.wikimedia.org/wikipedia/commons/thumb/7/7e/Hot_Dry_Noodles.jpg/960px-Hot_Dry_Noodles.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail
+    page: https://commons.wikimedia.org/wiki/File:Hot_Dry_Noodles.jpg
+    license: CC BY-SA 4.0
+    license_url: https://creativecommons.org/licenses/by-sa/4.0
+    author: ZhengZhou
+  food:liangpi:
+    file: food-liangpi-05fd62.jpg
+    query: File:Liangpi noodles in spicy sauce, La Taverne de Zhao, Paris 17 September 2016 001.jpg
+    source: https://thumb.wikimedia.org/wikipedia/commons/thumb/f/f9/Liangpi_noodles_in_spicy_sauce%2C_La_Taverne_de_Zhao%2C_Paris_17_September_2016_001.jpg/960px-Liangpi_noodles_in_spicy_sauce%2C_La_Taverne_de_Zhao%2C_Paris_17_September_2016_001.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail
+    page: https://commons.wikimedia.org/wiki/File:Liangpi_noodles_in_spicy_sauce,_La_Taverne_de_Zhao,_Paris_17_September_2016_001.jpg
+    license: CC BY 2.0
+    license_url: https://creativecommons.org/licenses/by/2.0
+    author: Guilhem Vellut from Paris, France
+  recipe:chicken-thigh-potato:
+    file: recipe-chicken-thigh-potato-db26d4.jpg
+    query: File:Details of Turkish chicken stew (tavuk haşlama).jpg
+    source: https://thumb.wikimedia.org/wikipedia/commons/thumb/f/f6/Details_of_Turkish_chicken_stew_%28tavuk_ha%C5%9Flama%29.jpg/960px-Details_of_Turkish_chicken_stew_%28tavuk_ha%C5%9Flama%29.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail
+    page: https://commons.wikimedia.org/wiki/File:Details_of_Turkish_chicken_stew_(tavuk_ha%C5%9Flama).jpg
+    license: CC BY-SA 4.0
+    license_url: https://creativecommons.org/licenses/by-sa/4.0
+    author: E4024
+  recipe:egg-veg-congee:
+    file: recipe-egg-veg-congee-77729e.jpg
+    query: File:Korean rice porridge Vegetable juk.jpg
+    source: https://thumb.wikimedia.org/wikipedia/commons/thumb/5/5c/Korean_rice_porridge_Vegetable_juk.jpg/960px-Korean_rice_porridge_Vegetable_juk.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail
+    page: https://commons.wikimedia.org/wiki/File:Korean_rice_porridge_Vegetable_juk.jpg
+    license: CC BY-SA 4.0
+    license_url: https://creativecommons.org/licenses/by-sa/4.0
+    author: Mar del Este
+  preset:store-sweet-potato:
+    file: preset-store-sweet-potato-7b3eda.jpg
+    query: File:Roasted sweet potato.jpg
+    source: https://thumb.wikimedia.org/wikipedia/commons/thumb/7/78/Roasted_sweet_potato.jpg/960px-Roasted_sweet_potato.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail
+    page: https://commons.wikimedia.org/wiki/File:Roasted_sweet_potato.jpg
+    license: CC0
+    license_url: http://creativecommons.org/publicdomain/zero/1.0/deed.en
+    author: Silentpilot
+  preset:home-tofu:
+    file: preset-home-tofu-bd76c2.jpg
+    query: File:Mapo Tofu, Rice & Noodle, 5 Rue Littré, Paris 001.jpg
+    source: https://thumb.wikimedia.org/wikipedia/commons/thumb/7/74/Mapo_Tofu%2C_Rice_%26_Noodle%2C_5_Rue_Littr%C3%A9%2C_Paris_001.jpg/960px-Mapo_Tofu%2C_Rice_%26_Noodle%2C_5_Rue_Littr%C3%A9%2C_Paris_001.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail
+    page: https://commons.wikimedia.org/wiki/File:Mapo_Tofu,_Rice_%26_Noodle,_5_Rue_Littr%C3%A9,_Paris_001.jpg
+    license: CC BY 2.0
+    license_url: https://creativecommons.org/licenses/by/2.0
+    author: Guilhem Vellut from Paris, France

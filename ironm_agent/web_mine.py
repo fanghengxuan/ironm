@@ -268,7 +268,7 @@ async def use_plan(
     from ironm_agent.constraints import Context, annotate_plan
     from ironm_agent.web_plan import _limits
 
-    _, injured, _ = await _limits(user_id, memory, pain)
+    _, injured, _, _ = await _limits(user_id, memory, pain)
     plan = annotate_plan(found.plan, Context(injuries=tuple(injured)))
     draft = await training.add_draft(
         user_id, "plan", plan_content(plan, f"换成我的方案「{plan.title}」"), source=found.source or "page"

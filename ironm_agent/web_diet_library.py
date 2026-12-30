@@ -11,6 +11,7 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException
 
+from ironm_agent.diet_compose import cannot_eat, plan_clash
 from ironm_agent.diet_library import (
     SET_NAMES,
     SETS,
@@ -29,7 +30,7 @@ from ironm_agent.meals import Macros, MealStore
 from ironm_agent.recipes import SLOTS, DietStore, SlotRef
 from ironm_agent.web import _verify
 from ironm_agent.web_diet import KITCHEN, _slot_json, get_diet_plan
-from ironm_agent.web_more import MEALS
+from ironm_agent.web_more import MEALS, MEMORY
 
 _log = logging.getLogger("ironm_agent.diet_library")
 router: APIRouter = APIRouter()
@@ -50,6 +51,15 @@ async def _target(user_id: str) -> Macros | None:
     except Exception as e:
         _log.warning("diet library target unavailable: error_type=%s", type(e).__name__)
         return None
+
+
+async def _cannot(memory: Any, user_id: str) -> list[str]:
+    """他不能吃的（§526）；读不到当作没说过，方案照常给。"""
+    try:
+        return cannot_eat(await memory.items(user_id))
+    except Exception as e:
+        _log.warning("diet library limits unavailable: error_type=%s", type(e).__name__)
+        return []
 
 
 def _days(p: DietPlan, kcal: float | None) -> dict[str, Any]:
@@ -95,20 +105,22 @@ def _found(plan_id: str) -> DietPlan:
 
 
 @router.get("/iron/api/diet/library")
-async def list_library(user_id: str = Depends(_verify())) -> dict[str, Any]:
+async def list_library(user_id: str = Depends(_verify()), memory: Any = MEMORY) -> dict[str, Any]:
+    words = await _cannot(memory, user_id)
     return {
         # 列表每份带上工作日四顿的名字、热量和图（§282 饮食方案卡画四顿用，只读；按推荐份数）
-        "plans": [{**_brief(p), "weekday": _meals_brief(p)} for p in library()],
+        "plans": [{**_brief(p), "weekday": _meals_brief(p), "clash": plan_clash(p, words)} for p in library()],
         "note": "每天的热量和蛋白质按推荐份数算；套用时按你的热量目标缩放。营养按食物库算（内容待审定）。",
     }
 
 
 @router.get("/iron/api/diet/library/{plan_id}")
-async def get_library_plan(plan_id: str, user_id: str = Depends(_verify())) -> dict[str, Any]:
+async def get_library_plan(plan_id: str, user_id: str = Depends(_verify()), memory: Any = MEMORY) -> dict[str, Any]:
     p = _found(plan_id)
     target = await _target(user_id)
     return {
         **_brief(p),
+        "clash": plan_clash(p, await _cannot(memory, user_id)),
         "not_for": [plain(x) for x in p.not_for],
         "energy": plain(p.energy),
         "macros": {k: plain(getattr(p.macros, k)) for k in ("protein", "carbs", "fat")},

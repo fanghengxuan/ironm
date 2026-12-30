@@ -25,6 +25,7 @@ import yaml
 from ironm_agent.ddl import run_ddl
 from ironm_agent.exercise_images import images_for, ironm_for
 from ironm_agent.exercises import library
+from ironm_agent.food_images import plan_image
 from ironm_agent.rank_images import image_for
 from ironm_agent.tier import (
     DAILY_ADDS,
@@ -728,9 +729,10 @@ def with_images(rows: list[dict[str, Any]], board: str = "move") -> None:
         if board == "move" and not r["custom"]:
             r["image"] = _move_image(r["key"])
         elif board == "plan":
-            r["image"] = _move_image(plan_cover(r["key"]))
+            own = plan_image(r["key"])  # 方案的人物图（§549），没有才用第一个动作的
+            r["image"] = own["url"] if own else _move_image(plan_cover(r["key"]))
         elif im := image_for(r["key"]):
-            r["image"], r["credit"] = im["url"], im
+            r["image"], r["credit"] = im["url"], None if im.get("own") else im  # 自己画的不写来源（§403）
 
 
 # ---- 训练计划榜（§80）--------------------------------------------------------------------------

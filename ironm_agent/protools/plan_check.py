@@ -63,7 +63,14 @@ def _minutes(item: PlanItem, move: Move | None) -> float:
 
 
 def estimate_minutes(session: Session) -> float:
-    return WARMUP_MIN + sum(_minutes(x, find(x.exercise)) for x in session.items)
+    """超级组（§519）：两个动作共用一次休息，每一轮少歇短的那一次（每组估时里 1 分钟是做的，其余是歇的）。"""
+    each = [_minutes(x, find(x.exercise)) for x in session.items]
+    saved = 0.0
+    for i, (a, b) in enumerate(zip(session.items, session.items[1:], strict=False)):
+        if a.pair and a.pair == b.pair:
+            rest = min(each[i] / a.sets, each[i + 1] / b.sets) - 1
+            saved += max(0.0, rest) * min(a.sets, b.sets)
+    return WARMUP_MIN + sum(each) - saved
 
 
 def _volume(plan: Plan) -> tuple[dict[str, int], dict[str, list[int]], list[str]]:

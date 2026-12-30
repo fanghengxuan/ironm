@@ -10,6 +10,7 @@ import logging
 import os
 import re
 from collections import Counter
+from collections.abc import Iterable
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any, Literal
@@ -43,7 +44,7 @@ from ironm_agent.memory_store import MemoryStore
 from ironm_agent.metrics import GOALS
 from ironm_agent.plan_edit import apply_today, with_today
 from ironm_agent.protools.muscle_map import muscle_map
-from ironm_agent.training import TrainingStore, week_start
+from ironm_agent.training import TrainingStore, WorkoutLog, week_start
 from ironm_agent.user_models import OWN_FAILED
 
 _log = logging.getLogger("ironm_agent.web_more")
@@ -73,6 +74,17 @@ async def need_llm(user_id: str) -> Any:
     if llm is None:
         raise HTTPException(428, user_models.NO_MODEL)
     return llm
+
+
+async def without_model(user_id: str) -> bool:
+    """没填自己的模型（§545）：管家不会来看今天，页面不能一直写"正在看"。读不到设置不算没填。"""
+    from ironm_agent import user_models
+
+    try:
+        return await user_models.pick(user_id, user_model_store()) is None
+    except Exception as e:
+        _log.warning("user model unavailable: error_type=%s", type(e).__name__)
+        return False
 
 
 def user_model_store() -> Any:
@@ -265,6 +277,11 @@ def illness_store() -> Any:
 ILLNESS = Depends(illness_store)  # 生病记录（spec [2026-10-23] §46）；测试时换成内存版
 
 
+def checkin_days(logs: Iterable[WorkoutLog]) -> set[date]:
+    """哪几天打了卡：练了或记了没练都算，从别家导入的不算（§518）。"""
+    return {x.day for x in logs if (x.done or x.rest) and not x.source}
+
+
 def checkin_streak(days: set[date], today: date) -> int:
     """连续打卡天数（§105）：从今天往前数；今天还没打卡从昨天数。"""
     d = today if today in days else today - timedelta(days=1)
@@ -318,7 +335,7 @@ async def get_calendar(
     count: Counter[date] = Counter()
     for x in rows:
         if x.log.done and first <= x.log.day < nxt:
-            count[x.log.day] += sum(len(it.done_sets) or it.sets or 0 for it in x.log.items)
+            count[x.log.day] += sum(it.counted() for it in x.log.items)
     sets = {d.isoformat(): n for d, n in count.items() if n}
     # 练的那天练得最多的部位（月历格子里写一个字，§272 需求 5）
     from ironm_agent.record import part_map, top_part
@@ -342,7 +359,7 @@ async def get_calendar(
         "sets": sets,
         "top_parts": top_parts,
         "month_minutes": month_minutes,
-        "streak_days": checkin_streak({x.log.day for x in rows if x.log.done or x.log.rest}, today),
+        "streak_days": checkin_streak(checkin_days(x.log for x in rows), today),
         **stats,
     }
 
@@ -509,25 +526,43 @@ def _kind(kind: str) -> MealKind:
     return kind
 
 
+def back_day(raw: str) -> date:
+    """补记哪天（§527）：不写是今天；最多往前 6 天，将来的不行——不对就拒绝，不悄悄记到今天。"""
+    from ironm_agent.meals import BACK_DAYS
+
+    day = _day(raw)
+    if not 0 <= (date.today() - day).days <= BACK_DAYS:
+        raise HTTPException(422, f"只能记今天和前 {BACK_DAYS} 天的")
+    return day
+
+
 async def _save_meal(
-    store: MealStore, user_id: str, meal: Meal, photo: bytes | None = None, mime: str = ""
+    store: MealStore, user_id: str, meal: Meal, photo: bytes | None = None, mime: str = "", day: str = ""
 ) -> dict[str, Any]:
-    """存下这一餐。同一种餐可以记多条，不再替换原来的（§247，取代 §43 需求 4）；没说几点的按现在。"""
+    """存下这一餐。同一种餐可以记多条，不再替换原来的（§247，取代 §43 需求 4）；没说几点的，今天按现在、
+    补记前几天的按这一餐平常的钟点（§527）。"""
+    from ironm_agent.meals import USUAL_AT
+
+    when = back_day(day)
     if not meal.at:
-        meal = meal.model_copy(update={"at": datetime.now().strftime("%H:%M")})
-    row = await store.add(user_id, date.today(), meal, photo, mime)
+        at = datetime.now().strftime("%H:%M") if when == date.today() else USUAL_AT[meal.kind]
+        meal = meal.model_copy(update={"at": at})
+    row = await store.add(user_id, when, meal, photo, mime)
     coach_later(user_id, "记饮食")
     return {"meal": row.json(), **(await _day_json(user_id, row.day, store))}
 
 
-def meal_at(raw: str) -> str:
-    """记一餐、打卡选的几点（§247）：今天的 时:分，不晚于现在（差几分钟算钟不准）；没选的空着按现在算。"""
+def meal_at(raw: str, day: date | None = None) -> str:
+    """记一餐、打卡选的几点（§247）：今天的 时:分，不晚于现在（差几分钟算钟不准）；没选的空着按现在算。
+    day：补记前几天的（§527），几点都行。"""
     raw = (raw or "").strip()
     if not raw:
         return ""
     if not re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", raw):
         raise HTTPException(422, "几点要写成 时:分，比如 12:30")
     now = datetime.now()
+    if day is not None and day < date.today():
+        return raw
     if int(raw[:2]) * 60 + int(raw[3:]) > now.hour * 60 + now.minute + 5:
         raise HTTPException(422, "只能选今天、不晚于现在的时间")
     return raw
@@ -588,11 +623,13 @@ async def _read_photo(photo: UploadFile | None) -> tuple[bytes | None, str]:
     return data, mime
 
 
-async def _estimate_meal(user_id: str, said: str, kind: str, photo: UploadFile | None) -> tuple[Meal, bytes | None, str]:
+async def _estimate_meal(
+    user_id: str, said: str, kind: str, photo: UploadFile | None, kept: tuple[bytes, str] | None = None
+) -> tuple[Meal, bytes | None, str]:
     """照片加一句 → 估出来的一餐（不存）。"""
     meal_kind = _kind(kind)
     said = said.strip()[:120]
-    data, mime = await _read_photo(photo)
+    data, mime = kept or await _read_photo(photo)
     if not said and data is None:
         raise HTTPException(422, "拍张照片或写一句描述")
     import base64
@@ -617,10 +654,16 @@ async def estimate_meal(
     said: str = Form(""),
     kind: str = Form("午餐"),
     photo: UploadFile | None = PHOTO,
+    photo_of: str = Form(""),
     user_id: str = Depends(_verify()),
+    store: MealStore = MEALS,
 ) -> dict[str, Any]:
-    """先出克数（§202）：认出这一餐有哪几样、各多少克，不存；他调好了再用 /meals/confirm 记下。"""
-    meal, data, _ = await _estimate_meal(user_id, said, kind, photo)
+    """先出克数（§202）：认出这一餐有哪几样、各多少克，不存；他调好了再用 /meals/confirm 记下。
+    photo_of：没传照片时，用记过的那顿存着的照片（§534，手机 App 补一句时不用再传一遍）。"""
+    kept = await store.photo(user_id, photo_of) if photo_of and (photo is None or not photo.filename) else None
+    if photo_of and kept is None and (photo is None or not photo.filename):
+        raise HTTPException(404, "那顿的照片没找到，重拍一张")
+    meal, data, _ = await _estimate_meal(user_id, said, kind, photo, kept)
     _log.info("meal estimated: photo=%s lines=%d", data is not None, len(meal.foods))
     return {"meal": meal.model_dump(mode="json")}
 
@@ -633,9 +676,10 @@ class ConfirmLine(BaseModel):
     oil: str = "正常"
     food_id: str | None = Field(default=None, max_length=40)
     est100: Macros | None = None
-    how: Literal["", "按份", "称重"] = ""  # 按份估的还是称过的（§360）
+    how: Literal["", "按份", "称重", "自填"] = ""  # 按份估的还是称过的（§360）
     unit: str = Field(default="", max_length=6)  # 库里没有的：一份叫什么、多少克（库里的按库）
     unit_g: float = Field(default=0, ge=0, le=3000)
+    box: list[int] | None = None  # 在照片里的位置（§533）：留着，替换时菜名还贴在菜上
 
 
 class ConfirmIn(BaseModel):
@@ -655,6 +699,7 @@ async def confirm_meal(
     said: str = Form(""),
     at: str = Form(""),
     replaces: str = Form(""),
+    day: str = Form(""),
     photo: UploadFile | None = PHOTO,
     user_id: str = Depends(_verify()),
     store: MealStore = MEALS,
@@ -662,16 +707,17 @@ async def confirm_meal(
 ) -> dict[str, Any]:
     """记下调好克数的这一餐（§202）：营养按克数由这里重算——食物库的按库，我的食物按自己填的，库里没有的按估值。
     replaces：替换今天记过的那一条（§248）——新的存好后原来那条留底（算删掉的），没传新照片时沿用原来的照片。"""
+    from ironm_agent.meals import photo_box
     from ironm_agent.web_diet import own_line
 
     try:
         body = ConfirmIn.model_validate_json(meal)
     except ValueError:
         raise HTTPException(422, "这一餐的内容不对，重新估一次") from None
-    meal_kind = _kind(kind)
+    meal_kind, on = _kind(kind), back_day(day)
     data, mime = await _read_photo(photo)
-    if replaces and not any(m.id == replaces for m in await store.day(user_id, date.today())):
-        raise HTTPException(404, "要替换的那条不在今天的记录里，刷新一下")
+    if replaces and not any(m.id == replaces for m in await store.day(user_id, on)):
+        raise HTTPException(404, "要替换的那条不在这天的记录里，刷新一下")
     if replaces and data is None and (old := await store.photo(user_id, replaces)):
         data, mime = old
     mine: dict[str, Any] = {}
@@ -691,7 +737,9 @@ async def confirm_meal(
             lines.append(own_line(x.name, x.grams, x.est100, x.unit or "份", x.unit_g, x.how))
         else:
             raise HTTPException(422, f"「{x.name}」算不出营养，删掉或从库里加")
-    extra = {"confidence": body.confidence, "said": said.strip()[:120], "at": meal_at(at),
+        if data is not None:
+            lines[-1] = lines[-1].model_copy(update={"box": photo_box(x.box)})
+    extra = {"confidence": body.confidence, "said": said.strip()[:120], "at": meal_at(at, on),
              "via": "照片" if data is not None else "页面"}  # 怎么记的（§336 需求 9）
     if lines:
         built = meal_from(meal_kind, body.name or "、".join(x.name for x in lines), lines, note=body.note, **extra)
@@ -701,9 +749,9 @@ async def confirm_meal(
     else:
         raise HTTPException(422, "至少留一样")
     _log.info("meal confirmed: photo=%s lines=%d replaces=%s", data is not None, len(lines), bool(replaces))
-    out = await _save_meal(store, user_id, built, data, mime)
+    out = await _save_meal(store, user_id, built, data, mime, day)
     if replaces and await store.delete(user_id, replaces):  # 先存后删：存不上时原来那条还在
-        out = {**out, **(await _day_json(user_id, date.today(), store))}
+        out = {**out, **(await _day_json(user_id, on, store))}
     return out
 
 
@@ -712,6 +760,7 @@ class PresetIn(BaseModel):
 
     preset: str = Field(min_length=1, max_length=40)
     kind: str = "午餐"
+    day: str = ""  # 补记哪天（§527），不写是今天
 
 
 @router.get("/iron/api/meals/presets")
@@ -731,7 +780,7 @@ async def add_preset(
     found = next((p for p in presets() if p.id == body.preset), None)
     if found is None:
         raise HTTPException(404, "没有这个减脂餐")
-    return await _save_meal(store, user_id, preset_meal(found, _kind(body.kind)))
+    return await _save_meal(store, user_id, preset_meal(found, _kind(body.kind)), day=body.day)
 
 
 @router.delete("/iron/api/meals/{meal_id}")
@@ -1106,6 +1155,10 @@ async def get_today(
         today
     ) is None:
         return {"status": "rest"}  # 临时调整把今天也算上（§163）
+    if (tired or minutes is not None) and await without_model(user_id):  # 要管家来调，没填模型的如实说（§545）
+        from ironm_agent.user_models import NO_MODEL
+
+        raise HTTPException(428, NO_MODEL)
     said, _ = await _day_said(day, user_id, today, tired=tired, minutes=minutes)
     if tired or minutes is not None:  # 首页点了：管家重看今天（§163），不按规则当场减半、删减
         rerun_later(user_id, coach_deps(), "首页点了今天的状态")
@@ -1121,6 +1174,9 @@ async def get_today(
     if v.status == "review_rest":  # 管家复盘定了今天休息
         return {"status": "rest_today", "original": v.original, "message": v.title}
     if v.status in ("reviewing", "coach_error"):  # 管家还在看、出错了：如实说，可以重试（§163）
+        if await without_model(user_id):  # 没人来看：就按原计划（只改今天的已经套上），不写"正在看"（§545）
+            return {"status": "ok", "original": v.original, "today": v.original, "changed": False,
+                    "changes": [], "reasons": []}  # fmt: skip
         if v.status == "reviewing":  # 今天还没人叫醒管家（只开了首页、没开对话）：后台跑当天的复盘（两周模拟 11-05）
             from ironm_agent.review import daily_later
 
@@ -1810,8 +1866,6 @@ async def get_week(
     now = weather.assess(wx) if wx is not None else None
     edits = await today_edits(day, user_id, today)
     plan = with_today(stored.plan, edits, today) if stored else None  # 今天改过的按改过的（§106）
-    first = stored.plan.session_on(today) if stored else None
-    edits = apply_today(first, edits)[1] if first is not None else []  # 只列还套得上的
     days = week_plan(
         plan, wx.days if wx else (), today, now, adjust=False
     )  # 只要天气，不按天气改版本（§163）
@@ -1821,9 +1875,12 @@ async def get_week(
     from ironm_agent.plan_layers import plan_on
 
     temps = await load_temps(training, user_id)
+    first = (plan_on(stored.plan, temps, today) or stored.plan).session_on(today) if stored else None
+    edits = apply_today(first, edits)[1] if first is not None else []  # 只列还套得上的
     if temps and plan is not None:  # 临时调整那几天按调整后的（§163）
         days = [
-            replaced(p, session=(plan_on(plan, temps, p.day) or plan).session_on(p.day))
+            replaced(p, session=with_today(plan_on(stored.plan, temps, p.day) or plan, edits if p.day == today else [], p.day)
+                     .session_on(p.day))
             for p in days
         ]
     weight = await _weight_now(user_id) if plan is not None else None

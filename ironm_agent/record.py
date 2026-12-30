@@ -37,7 +37,7 @@ def _part(name: str, part_of: Mapping[str, str]) -> str | None:
 
 
 def _n(it: LogItem) -> int:
-    return len(it.done_sets) or it.sets or 0
+    return it.counted()
 
 
 def top_part(items: Sequence[Any], part_of: Mapping[str, str]) -> str:
@@ -123,7 +123,7 @@ def coming(
 
 def streak_weeks(logs: Sequence[WorkoutLog], today: date) -> int:
     """现在连着几周每周都练了：从这周往回数；这周还没练就从上周数起（不因为这周才开始就断）。"""
-    weeks = {week_start(x.day) for x in logs if x.done}
+    weeks = {week_start(x.day) for x in logs if x.done and not x.source}  # 导入的不算连续（§518）
     at = week_start(today)
     if at not in weeks:
         at -= timedelta(days=7)
@@ -264,20 +264,24 @@ def detail(row: StoredLog, rows: Sequence[StoredLog], part_of: Mapping[str, str]
     broke = {
         r["exercise"]: (r["weight_kg"], r["reps"]) for r in records(log, [x.log for x in rows])
     }
+    from ironm_agent.record_edit import mode_of, rev_of
+
     items = []
     for it in log.items:
         hit, sets = broke.get(it.exercise), []
-        for s in it.performed():
-            pr = hit is not None and (s.weight_kg, s.reps) == hit
+        for s in it.done_sets or it.performed():
+            pr = hit is not None and (s.weight_kg, s.reps) == hit and s.kind not in ("warmup", "drop")
             if pr:
                 hit = None  # 一样的几组只标第一组
-            sets.append({"weight_kg": s.weight_kg, "reps": s.reps, "seconds": s.seconds, "pr": pr})
+            sets.append({"weight_kg": s.weight_kg, "reps": s.reps, "seconds": s.seconds, "pr": pr, "kind": s.kind, "look": s.look})
         items.append(
-            {"exercise": it.exercise, "line": it.line(), "pr": it.exercise in broke, "sets": sets}
+            {"exercise": it.exercise, "line": it.line(), "pr": it.exercise in broke, "sets": sets,
+             # 改记录用（§535）：怎么记的、没逐组记的写了几组多重、有氧的距离和时长
+             "mode": mode_of(it), "n": it.sets, "weight_kg": it.weight_kg, "distance_km": it.distance_km, "minutes": it.minutes}
         )
     return {
-        "id": row.id, "day": log.day.isoformat(), "session": log.session or "训练", "at": log.at,
-        "minutes": log.minutes, "sets": set_count(log), "volume_kg": volume(log), "rpe": log.rpe, "note": log.note,
+        "id": row.id, "rev": rev_of(log), "day": log.day.isoformat(), "session": log.session or "训练", "at": log.at,
+        "minutes": log.minutes, "sets": set_count(log), "volume_kg": volume(log), "rpe": log.rpe, "note": log.note, "source": log.source,
         "part": top_part(log.items, part_of), "records": len(broke), "items": items,
     }  # fmt: skip
 

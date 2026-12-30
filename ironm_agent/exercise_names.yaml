@@ -277,3 +277,36 @@ bare:
 #   仰卧起坐、户外跑步（现在"跑步""慢跑"认成跑步机慢跑，在家练的人会被当成要器械）、靠墙静蹲、哑铃俯身划船（双手）、杠铃相扑硬拉、法式推举、借力推（杠铃）、史密斯卧推、北欧挺、绳索后踢腿
 # 下面几个是把相近的说法归到了库里的动作上，审定时留意：
 #   直腿硬拉 → 罗马尼亚硬拉；面拉、绳索面拉 → 弹力带面拉（库里只有弹力带的）；相扑硬拉 → 壶铃相扑硬拉（库里没有杠铃的）
+
+# 别家 App（Hevy、Strong）的写法 → 编号（§518）：按英文名和器材的规则对不上、但确定是同一个动作的才写在这里。
+imports:
+  "Squat (Barbell)": back-squat
+  "Bicep Curl (Barbell)": barbell-curl
+  "Bicep Curl (Dumbbell)": dumbbell-curl
+  "Bicep Curl (Cable)": cable-curl
+  "Lat Pulldown (Cable)": lat-pulldown
+  "Straight Arm Lat Pulldown (Cable)": straight-arm-pulldown
+  "Seated Cable Row - V Grip (Cable)": seated-cable-row
+  "Seated Cable Row - Bar Wide Grip (Cable)": wide-grip-cable-row
+  "Dumbbell Row": one-arm-row
+  "Triceps Pushdown": rope-pushdown
+  "Triceps Rope Pushdown": rope-pushdown
+  "Triceps Pushdown (Cable)": rope-pushdown
+  "Chest Fly (Machine)": pec-deck
+  "Butterfly (Pec Deck)": pec-deck
+  "Chest Fly (Dumbbell)": dumbbell-fly
+  "Cable Fly Crossovers": cable-crossover
+  "Low Cable Fly Crossovers": low-cable-fly
+  "Chest Press (Machine)": machine-chest-press
+  "Bench Press - Close Grip (Barbell)": close-grip-bench-press
+  "Incline Bench Press (Smith Machine)": smith-incline-press
+  "Shoulder Press (Machine)": machine-shoulder-press
+  "Seated Shoulder Press (Machine)": machine-shoulder-press
+  "Rear Delt Reverse Fly (Machine)": reverse-pec-deck
+  "Rear Delt Reverse Fly (Dumbbell)": rear-delt-fly
+  "Hip Abduction (Machine)": hip-abduction
+  "Hip Adduction (Machine)": hip-adduction
+  "Calf Press (Machine)": leg-press-calf-raise
+  "Skullcrusher (Barbell)": skull-crusher
+  "Back Extension (Hyperextension)": back-extension
+  "Elliptical Trainer": elliptical

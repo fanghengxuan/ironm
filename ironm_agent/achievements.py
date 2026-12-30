@@ -174,7 +174,7 @@ def _target(inp: Inputs, lower: bool) -> Badge | None:
 
 
 def _done(inp: Inputs) -> list[WorkoutLog]:
-    return sorted((w for w in inp.workouts if w.done and w.rest is None and w.day <= inp.today), key=lambda w: w.day)
+    return sorted((w for w in inp.workouts if w.done and w.rest is None and not w.source and w.day <= inp.today), key=lambda w: w.day)
 
 
 def _met_weeks(inp: Inputs, done: Sequence[WorkoutLog]) -> list[date]:
@@ -274,7 +274,7 @@ def _sets(w: WorkoutLog) -> dict[str, tuple[str, list[_Set], Any]]:
         name = move.name if move else it.exercise
         rows: list[_Set] = []
         if it.done_sets:
-            rows = [_Set(w.day, s.weight_kg, s.reps, s.seconds) for s in it.done_sets]
+            rows = [_Set(w.day, s.weight_kg, s.reps, s.seconds) for s in it.performed()]  # 热身、递减不算最好（§519）
         else:
             reps = it.reps or ""
             n = _first_num(reps)

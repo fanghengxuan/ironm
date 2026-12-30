@@ -20,7 +20,9 @@ WORDS: dict[Equipment, re.Pattern[str]] = {
     "器械": re.compile(r"器械|动感单车|单车|跑步机|划船机|椭圆机|龙门架|史密斯"),
 }
 HEAVY: tuple[Equipment, ...] = ("哑铃", "壶铃", "杠铃")  # 记得下"最重几公斤"的几样
+STEPPED: tuple[Equipment, ...] = ("哑铃", "壶铃")  # 记得下有哪几档的（§521）
 MAX_KG = 300.0
+MAX_STEPS = 30  # 一样最多记几档
 
 _NUM = r"(\d{1,3}(?:\.\d{1,2})?)"
 _UNIT = r"\s*(kg|KG|Kg|公斤|千克|斤)"
@@ -60,19 +62,33 @@ def weights_in(text: str) -> dict[Equipment, float]:
     return out
 
 
+def steps_in(text: str) -> dict[Equipment, float]:
+    """"5 公斤哑铃"这样说的是哪一档（§521）；可调的、写范围的（"2–24 公斤"）不是一档。"""
+    if "可调" in text or any(m.group(2) for m in _BEFORE.finditer(text)) or any(m.group(3) for m in _AFTER.finditer(text)):
+        return {}
+    return {k: v for k, v in weights_in(text).items() if k in STEPPED}
+
+
+def steps_text(steps: Iterable[float]) -> str:
+    """"5、7.5、10 公斤"。"""
+    return "、".join(f"{x:g}" for x in steps) + " 公斤"
+
+
 def merge(*parts: Mapping[str, float]) -> dict[Equipment, float]:
     """后面的盖前面的（同一件事最近的说法为准）。"""
     out: dict[Equipment, float] = {}
     for p in parts:
         for k, v in p.items():
             if k in HEAVY and isinstance(v, (int, float)) and 0 < v <= MAX_KG:
-                out[k] = float(v)  # type: ignore[index]
+                out[k] = float(v)
     return out
 
 
-def kg_line(kg: Mapping[str, float]) -> str:
-    """"哑铃最重 1 公斤、壶铃最重 8 公斤"；没有就是空串。"""
-    return "、".join(f"{g}最重 {kg[g]:g} 公斤" for g in HEAVY if g in kg)
+def kg_line(kg: Mapping[str, float], tiers: Mapping[str, Iterable[float]] | None = None) -> str:
+    """"哑铃只有 5、10 公斤的、壶铃最重 8 公斤"；没有就是空串。"""
+    tiers = tiers or {}
+    return "、".join(f"{g}只有 {steps_text(tiers[g])}的" if g in tiers else f"{g}最重 {kg[g]:g} 公斤"
+                     for g in HEAVY if g in kg or g in tiers)  # fmt: skip
 
 
 def labelled(equipment: Iterable[str], kg: Mapping[str, float]) -> str:

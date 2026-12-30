@@ -36,6 +36,9 @@ type ChangeKind = Literal[
     "added", "changed", "removed", "accepted", "declined"
 ]  # 后两种是用户的选择
 
+NO_PLAN = "还没有训练计划"
+BY_LAST = "管家没定，照上次的重量和次数"  # 下次目标的依据：照上次的不算一次调整，消息里不列（§526）
+BY_BACK = "停练回来，按停了多久先打折"  # 管家没定时代码打的折，同样不列（§525）
 HISTORY_DAYS = 63  # 读多久的训练记录（平台期要看 9 周）
 SUGGEST_DAYS = 7  # 管家的建议没处理时挂几天（§182）；带预览的跟着预览的有效期
 REFUSE_DAYS = 14  # 他说"不用这样调"、撤销、取消预览后，同一件事几天内不再提（§182）
@@ -178,6 +181,7 @@ class Inputs:
     plan: Plan | None = None
     since: date | None = None  # 计划从哪天开始用
     logs: list[WorkoutLog] = field(default_factory=list)
+    older: list[WorkoutLog] = field(default_factory=list)  # 往回看 180 天的，只给停练判断用（§525）
     pains: list[tuple[str, date]] = field(default_factory=list)
     pain_details: list[dict[str, Any]] = field(default_factory=list)  # 说疼的细节：左右、动作、轻重（§163）
     temps: list[Any] = field(default_factory=list)  # 他确认过的临时调整（plan_layers.Temp，§163）
@@ -217,7 +221,7 @@ def today_version(inp: Inputs, today: date) -> TodayVersion:
 
     name = weekday_name(today.isoweekday())
     if inp.plan is None:
-        return TodayVersion("no_plan", "还没有训练计划", why="可以让管家按你的目标排一份")
+        return TodayVersion("no_plan", NO_PLAN, why="可以让管家按你的目标排一份")
     from ironm_agent.plan_layers import active, plan_on
 
     session = (plan_on(inp.plan, inp.temps, today) or inp.plan).session_on(today)  # 套上有效的临时调整（§163）
@@ -286,7 +290,9 @@ def _weather_items(inp: Inputs, today: date) -> list[Item]:
                  why="；".join(adv.reasons), basis="高温预警分级、空气质量 HJ 633", value={"level": adv.level})]  # fmt: skip
 
 
-def _target_items(inp: Inputs) -> list[Item]:
+def _target_items(inp: Inputs, today: date) -> list[Item]:
+    from ironm_agent.comeback import back_of
+    from ironm_agent.gear import tiers_of
     from ironm_agent.progression import targets
 
     out = []
@@ -294,8 +300,9 @@ def _target_items(inp: Inputs) -> list[Item]:
 
     recovering = recovering_days(inp.illness, date.today())
     steady = [x for x in inp.logs if x.day not in recovering]
-    for name, t in targets(inp.plan, steady, inp.decided).items():
-        basis = "管家按这次的记录定的" if t.by == "coach" else "管家没定，照上次的重量和次数"
+    for name, t in targets(inp.plan, steady, inp.decided, tiers_of(inp.memory),
+                           back_of(today, inp.older, inp.plan, inp.temps)).items():  # fmt: skip
+        basis = "管家按这次的记录定的" if t.by == "coach" else BY_BACK if t.by == "back" else BY_LAST
         out.append(Item(key=f"target:{name}", kind="target", title=f"{name} 下次 {t.text()}",
                         why=t.why, basis=basis, action="auto",
                         value={"exercise": name, "weight_kg": t.weight_kg, "reps": t.reps,
@@ -375,7 +382,7 @@ def compute(inp: Inputs, today: date) -> list[Item]:
     ]  # 规则的提醒（反复疼、连续没练、中断、平台期）和每周复盘建议去掉了：都交给管家复盘（§163）
     items += _food_items(inp)
     items += _goal_items(inp)
-    items += _target_items(inp)
+    items += _target_items(inp, today)
     order = {
         "today": 0,
         "weather": 1,
@@ -562,6 +569,8 @@ class Deps:
 
 
 async def _gather(user_id: str, deps: Deps, today: date) -> Inputs:
+    from ironm_agent.start_weight import LOOKBACK_DAYS
+
     snap = await deps.snapshot(user_id)
     inp = Inputs(snapshot=snap)
 
@@ -578,9 +587,10 @@ async def _gather(user_id: str, deps: Deps, today: date) -> Inputs:
     if stored is not None:
         inp.plan, inp.since = stored.plan, stored.since
     rows = await safely(
-        "logs", deps.training.workouts(user_id, today - timedelta(days=HISTORY_DAYS))
+        "logs", deps.training.workouts(user_id, today - timedelta(days=LOOKBACK_DAYS))
     )
-    inp.logs = [x.log for x in rows or []]
+    inp.older = [x.log for x in rows or []]
+    inp.logs = [x for x in inp.older if (today - x.day).days <= HISTORY_DAYS]
     from ironm_agent.plan_layers import load as load_temps
 
     inp.temps = await load_temps(deps.training, user_id)

@@ -19,16 +19,16 @@ def _reps(text: str) -> int:
 
 
 def done_sets(it: LogItem) -> list[tuple[float, int]]:
-    """这个动作做了的组（重量、次数），只算记了重量的；没逐组记的按计划组数和次数算。"""
+    """这个动作做了的组（重量、次数），只算记了重量的，热身不算（§519）；没逐组记的按计划组数和次数算。"""
     if it.done_sets:
-        return [(s.weight_kg, s.reps) for s in it.done_sets if s.weight_kg and s.reps]
+        return [(s.weight_kg, s.reps) for s in it.done_sets if s.weight_kg and s.reps and s.kind != "warmup"]
     if it.weight_kg and _reps(it.reps):
         return [(it.weight_kg, _reps(it.reps))] * (it.sets or 1)
     return []
 
 
 def set_count(log: WorkoutLog) -> int:
-    return sum(len(it.done_sets) or it.sets or 0 for it in log.items)
+    return sum(it.counted() for it in log.items)
 
 
 def volume(log: WorkoutLog) -> float:
@@ -38,6 +38,8 @@ def volume(log: WorkoutLog) -> float:
 
 def best(it: LogItem) -> tuple[float, int] | None:
     """这个动作最好的一组：重的优先，一样重次数多的优先（和战绩页的成就同一个比法）。"""
+    if it.done_sets:  # 递减组不算最好（§519）
+        return max(((s.weight_kg, s.reps) for s in it.performed() if s.weight_kg and s.reps), default=None)
     sets = done_sets(it)
     return max(sets) if sets else None
 

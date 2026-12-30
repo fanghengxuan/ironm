@@ -11,7 +11,7 @@ from __future__ import annotations
 import logging
 from collections.abc import Sequence
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, timedelta
 from typing import Any
 
 from ironm_agent.training import Plan
@@ -29,6 +29,7 @@ class Temp:
     why: str
     ops: tuple[dict[str, Any], ...]
     lines: tuple[str, ...] = ()
+    shift: tuple[date, date] | None = None  # 他自己把哪天的那次挪到哪天（§528）；管家出的临时调整没有
     root: str = ""  # 做这份临时调整时那条计划链的编号；换了新排的计划就不再套（撤销新计划后又回来）
 
     def covers(self, day: date) -> bool:
@@ -51,8 +52,12 @@ def of_draft(d: Any) -> Temp | None:
     ops = tuple(x for x in t.get("ops") or [] if isinstance(x, dict))
     if not ops or end < start:
         return None
+    try:
+        shift = (date.fromisoformat(str(t["shift"][0])), date.fromisoformat(str(t["shift"][1]))) if t.get("shift") else None
+    except (KeyError, IndexError, TypeError, ValueError):
+        shift = None
     return Temp(str(d.id), start, end, str(t.get("why") or ""), ops, tuple(str(x) for x in t.get("lines") or []),
-                str(t.get("root") or ""))  # fmt: skip
+                shift, str(t.get("root") or ""))  # fmt: skip
 
 
 def active(temps: Sequence[Temp], day: date) -> list[Temp]:
@@ -65,6 +70,8 @@ def plan_on(plan: Plan | None, temps: Sequence[Temp], day: date) -> Plan | None:
 
     if plan is None:
         return None
+    if any(t.shift for t in temps):
+        return _by_date(plan, temps, day)
     out = plan
     for t in active(temps, day):
         ops = parse_ops(list(t.ops))
@@ -78,6 +85,47 @@ def plan_on(plan: Plan | None, temps: Sequence[Temp], day: date) -> Plan | None:
         if got.done:
             out = got.plan
     return out
+
+
+def _by_date(plan: Plan, temps: Sequence[Temp], day: date) -> Plan:
+    """有自己挪过的（§528）：一天一天摆在日历上，按确认的先后走一遍，返回 day 这一周的计划。
+    只按星期几套会错：前一次挪动不管 day 这天，后一次就看不到那天已经空出来了，会对调或者丢一次。"""
+    from ironm_agent.plan_ops import Conflict, apply, parse_ops
+
+    monday = day - timedelta(days=day.weekday())
+    lo, hi, use = monday, monday + timedelta(days=6), []
+    for t in reversed(temps):  # 只留影响得到这一周的：从后往前，挪动牵到的日子也算进来
+        if t.start <= hi and t.end >= lo:
+            use.append(t)
+            lo, hi = min(lo, *(t.shift or (lo,))), max(hi, *(t.shift or (hi,)))
+    lo, hi = lo - timedelta(days=lo.weekday()), hi + timedelta(days=6 - hi.weekday())
+    dates = [lo + timedelta(days=i) for i in range((hi - lo).days + 1)]
+    at = {d: plan.session_on(d) for d in dates}
+
+    def week(first: date) -> Plan:
+        got = [(d, at[d]) for d in (first + timedelta(days=i) for i in range(7))]
+        return plan.model_copy(update={"sessions": [s.model_copy(update={"day": d.isoweekday()}) for d, s in got if s]})
+
+    for t in reversed(use):
+        if t.shift:
+            src, dst = t.shift
+            if at[src] is None or at[dst] is not None:  # 前面的撤销了、计划改了，对不上：这次不算
+                continue
+            moved = at[src]
+            at.update({d: s for d, s in ((dst, moved), (src, None)) if t.covers(d)})
+            continue
+        ops = parse_ops(list(t.ops))
+        for first in dates[::7]:
+            if not ops or not any(t.covers(first + timedelta(days=i)) for i in range(7)):
+                continue
+            try:
+                got = apply(week(first), ops)
+            except Conflict:
+                _log.info("temp skipped: conflict")
+                continue
+            if got.done:
+                at.update({d: got.plan.session_on(d) for d in (first + timedelta(days=i) for i in range(7)) if t.covers(d)})
+    return week(monday)
 
 
 def stacked(plan: Plan, temps: Sequence[Temp], start: date, end: date) -> Plan:

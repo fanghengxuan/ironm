@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Collection
 
 from ironm_agent.protools.result import Finding, Result
@@ -17,18 +18,26 @@ SIGNS: dict[str, str] = {
     "swelling_worse": "肿胀越来越重",
     "worsening": "越来越疼，或自己处理几天不见好",
     "morning_worse": "早上起床时的疼和僵硬一周比一周重",
+    "both_legs": "双腿疼痛、麻木或无力",
+    "saddle_numb": "会阴或肛门周围发麻、感觉减退",
+    "bladder_bowel": "排尿排便异常（尿不出、失禁）",
+    "after_trauma": "严重摔伤或事故后开始疼",
 }
-URGENT = frozenset({"snap", "deformity", "cannot_bear", "numbness"})  # 立即就医（K15）
+SPINE = ("both_legs", "saddle_numb", "bladder_bowel", "after_trauma")  # 腰背疼的急症信号（K106）
+_SPINE_PART = re.compile(r"腰|后背|背部|上背|下背|背疼|背痛|脊|^背$|lumbar|back", re.I)  # 手背、脚背不算
+URGENT = frozenset({"snap", "deformity", "cannot_bear", "numbness", *SPINE})  # 立即就医（K15、K106）
 SOON = frozenset(
     {"swelling_worse", "worsening", "morning_worse"}
 )  # 停下这个动作，尽快看医生（K15、K33）
 ALLOWED = 5  # 运动中和运动后疼痛允许到 5 分（K33）
 SEVERE = 8  # 疼痛严重（K15）
 WATCH = "出现断裂声、变形、不能承重、麻木刺痛时立即就医；肿胀加重、越来越疼或几天不见好时去看医生（K15）"
+WATCH_SPINE = ("腰背疼还要问：有没有" + "、".join(SIGNS[s] for s in SPINE) + "；有一条就立即去急诊，不练（K106）")
 
 
 def pain_check(score: int | None, signs: Collection[str] = (), *, part: str = "") -> Result:
     where = f"{part}的" if part else ""
+    watch = (WATCH, WATCH_SPINE) if _SPINE_PART.search(part) else (WATCH,)
     named = [SIGNS[s] for s in signs if s in SIGNS]
     data = (
         f"{where}疼痛"
@@ -41,7 +50,7 @@ def pain_check(score: int | None, signs: Collection[str] = (), *, part: str = ""
         verdict, why, source = (
             "停下，立即就医",
             "有需要立即就医的信号：" + "、".join(SIGNS[s] for s in urgent),
-            "K15",
+            "K106" if any(s in SPINE for s in urgent) else "K15",
         )
     elif soon:
         verdict, why, source = (
@@ -52,7 +61,7 @@ def pain_check(score: int | None, signs: Collection[str] = (), *, part: str = ""
     elif score is None:
         return Result.note(
             "先请他给疼痛打个分（0 不疼，10 最疼），并问有没有断裂声、变形、不能承重、麻木刺痛、肿胀加重。",
-            WATCH,
+            *watch,
         )
     elif not 0 <= score <= 10:
         return Result.note("疼痛分数要在 0 到 10 之间。")
@@ -75,5 +84,5 @@ def pain_check(score: int | None, signs: Collection[str] = (), *, part: str = ""
                 source,
             ),
         ),
-        notes=(WATCH, "这只是运动时怎么办的判断，不是诊断。"),
+        notes=(*watch, "这只是运动时怎么办的判断，不是诊断。"),
     )

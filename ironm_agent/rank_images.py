@@ -3,6 +3,7 @@
 图片来自 Wikimedia Commons，只收允许再用的许可（CC0、CC BY、CC BY-SA、公有领域）；清单（rank_images.yaml）
 记着每张图的作者、许可和来源，条目页署名。图片文件在本机数据目录（scripts/fetch_rank_images.py 下载），
 没下载的不返回，页面就用榜的图标。动作和训练计划用动作库的配图（exercise_images）。
+清单里写 use 的直接用图鉴里那张（§530）：machine:<器械编号>，或饮食配图的键（food:、recipe:、preset:）。
 """
 
 from __future__ import annotations
@@ -17,7 +18,7 @@ from ironm_agent.yamlfile import load_yaml
 
 MANIFEST = Path(__file__).with_name("rank_images.yaml")
 ROOT = Path(__file__).resolve().parents[1]
-FILE_NAME = re.compile(r"^[a-z]+-\d{2}\.(png|jpe?g|webp)$")
+FILE_NAME = re.compile(r"^[a-z]+-\d{2}(-[0-9a-f]{6})?\.(png|jpe?g|webp)$")
 URL = "/iron/api/rank-images/"
 # 允许再用的许可（Commons 的 LicenseShortName）
 LICENSES = re.compile(
@@ -47,6 +48,8 @@ def image_for(key: str) -> dict[str, Any] | None:
     im = manifest().get(key)
     if im is None:
         return None
+    if use := im.get("use"):
+        return _borrowed(use)
     name = str(im.get("file", ""))
     if not FILE_NAME.match(name) or not LICENSES.match(str(im.get("license", ""))):
         return None
@@ -54,6 +57,14 @@ def image_for(key: str) -> dict[str, Any] | None:
         return None
     return {"url": URL + name, "author": im.get("author", ""), "license": im.get("license", ""),
             "license_url": im.get("license_url", ""), "page": im.get("page", "")}  # fmt: skip
+
+
+def _borrowed(use: str) -> dict[str, Any] | None:
+    # 用时再导入：food_images 要用这里的 LICENSES
+    from ironm_agent.exercise_images import machine_picture
+    from ironm_agent.food_images import image_for as food_image
+
+    return machine_picture(use[8:]) if use.startswith("machine:") else food_image(use)
 
 
 def image_path(name: str) -> Path | None:

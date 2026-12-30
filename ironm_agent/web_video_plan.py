@@ -84,7 +84,7 @@ async def who_for(user_id: str, memory: Any, training: Any, pain: Any) -> video_
     from ironm_agent.memory_view import Recall
     from ironm_agent.web_plan import _limits
 
-    equipment, injured, special = await _limits(user_id, memory, pain)
+    equipment, injured, special, _ = await _limits(user_id, memory, pain)
     try:
         items = Recall.of(await memory.items(user_id)).items
     except Exception as e:
@@ -126,7 +126,7 @@ async def _sets(user_id: str, training: Any) -> list[tuple[str, float, int]]:
     out = []
     for w in logs:  # workouts() 返回的是 StoredLog（编号、记录、保存时间），动作在里面那层（§226）
         for it in w.log.items:
-            for st in it.done_sets or []:
+            for st in it.performed() if it.done_sets else []:
                 if st.weight_kg and st.reps:
                     out.append((it.exercise, float(st.weight_kg), int(st.reps)))
     return out

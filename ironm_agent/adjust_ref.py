@@ -39,7 +39,7 @@ def session_load(log: WorkoutLog) -> float | None:
 def _sets(log: WorkoutLog) -> int:
     if not log.done:
         return 0
-    return sum(len(it.performed()) or (it.sets or 0) for it in log.items)
+    return sum(it.counted() for it in log.items)
 
 
 @dataclass(frozen=True)
@@ -84,7 +84,7 @@ def part_lines(logs: Sequence[WorkoutLog], today: date, top: int = 3) -> list[st
             for it in log.items:
                 m = find(it.exercise)
                 if m is not None and m.exercise.part not in ("有氧", "拉伸放松"):
-                    out[m.exercise.part] += len(it.performed()) or (it.sets or 0)
+                    out[m.exercise.part] += it.counted()
         return out
 
     # 只看四周内的：中断很久刚恢复的，四周里只有这几天，不能拿很久以前的第一次当历史够长（12-02 审查）
@@ -143,7 +143,7 @@ def reference(
     if sick:
         return Reference(0, 0, ("正在生病",), rest=True)
     # 病刚好（illness.today_mode，§401）：只写事实，按几成由区间给、管家定（§163）
-    back = {"rest": "发烧今天刚好", "ease": "病刚好、好了以后还没练过"}.get(ill[0], ill[1]) if ill is not None else ""
+    back = {"ease": "病刚好、好了以后还没练过"}.get(ill[0], ill[1]) if ill is not None else ""
     if ill is not None and ill[0] == "rest":
         return Reference(0, 0, (back,), rest=True)
     strong: list[str] = [back] if back else []
@@ -202,21 +202,21 @@ def kcal_line(kg_per_week: float, weight: float, goal: str | None) -> str:
 # ---- 下次目标：最近两次做没做满（§334 需求 7）-----------------------------------------------------------
 
 
-def full_twice(item: PlanItem, logs: Sequence[WorkoutLog]) -> bool | None:
+def full_twice(item: PlanItem, logs: Sequence[WorkoutLog], *, once: bool = False) -> bool | None:
     """最近两次每组都做到计划次数的上限：True；有一次没做满：False；不到两次或按时间计的：None。
-    计划外多做的组（热身组、递减组，多比正式组轻）不算：按重量从重到轻（一样重的照做的先后）取计划组数那几组比次数
-    （12-02 审查）。"""
+    标了热身、递减的不算（§519）；没标的，计划外多做的组（多比正式组轻）不算：按重量从重到轻（一样重的照做的先后）取计划组数那几组比次数
+    （12-02 审查）。once（停练回来还没到原来的重量，§525）：只看最近一次，每组够到计划次数的下限就算。"""
     from ironm_agent.progression import history, rep_range
 
     rng = rep_range(item.reps)
-    hist = history(item.exercise, logs)[:2]
-    if rng is None or len(hist) < 2:
+    hist = history(item.exercise, logs)[: 1 if once else 2]
+    if rng is None or len(hist) < (1 if once else 2):
         return None
 
     def main(sets: Sequence[SetDone]) -> list[SetDone]:
         return sorted(sets, key=lambda s: -(s.weight_kg or 0))[:item.sets]
 
-    return all(len(sets) >= item.sets and all(s.reps >= rng[1] for s in main(sets)) for _, sets in hist)
+    return all(len(sets) >= item.sets and all(s.reps >= rng[0 if once else 1] for s in main(sets)) for _, sets in hist)
 
 
 def full_word(item: PlanItem, logs: Sequence[WorkoutLog]) -> str:

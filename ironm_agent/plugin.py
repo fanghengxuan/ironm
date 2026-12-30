@@ -74,7 +74,7 @@ from ironm_agent.memory import (
 from ironm_agent.memory_prefs import due as prefs_due
 from ironm_agent.memory_store import Item, MemoryStore, default_store
 from ironm_agent.memory_view import Recall
-from ironm_agent.options import OptionStore, default_options
+from ironm_agent.options import OptionStore, ask_options, choices, default_options, says_today
 from ironm_agent.personal import Personal, personal_basics
 from ironm_agent.render import (
     SOURCES_FULL,
@@ -287,6 +287,11 @@ async def _steps_until(
         yield _step_block(getting.result())
     while not steps.empty():
         yield _step_block(steps.get_nowait())
+
+
+def _event(key: str, **args: Any) -> dict[str, Any]:
+    """给页面出按钮、列表用的一条，不进正文。"""
+    return {"type": "tool_call", "id": key, "name": "", "args": args}
 
 
 def _step_block(e: tuple[str, str, str, bool | None]) -> dict[str, Any]:
@@ -1013,7 +1018,7 @@ class IronMAgent:
             if not answering.done():  # 他断开了：这一轮不再往下答
                 answering.cancel()
         c = answering.result()
-        t.run["_offered"] = (c.opinion.options, c.opinion.follow_up)  # §259：回答后存成推荐、待跟进
+        t.run["_offered"] = (c.opinion.options or (), c.opinion.follow_up)  # §259：回答后存成推荐、待跟进
         t.run["data_asked"] = bool(_ASKS_NUMBER.search(t.text))
         if c.opinion.check:  # §270：健康判断的核对只进轨迹（_ 开头不进日志），日志只记有没有
             t.run["_check"], t.run["checked"] = c.opinion.check, True
@@ -1124,6 +1129,8 @@ class IronMAgent:
             blocks = [text_block("\n\n".join(x for x in (t.refusal_fixed, ask, *notes) if x))]
             if lacking:  # 补全档案的按钮（§353）：网页打开建档里缺的那几屏，不调模型
                 blocks.append({"type": "tool_call", "id": "intake", "name": "", "args": {"missing": lacking}})
+            else:  # 条件都齐：两个现成的答案给按钮（§516）
+                blocks.append(_event("choices", choices=["按这个排", "你定"]))
             return Reply([*blocks, *(b for x in keep for b in x.cards)], cards=True)
         return None
 
@@ -1138,6 +1145,8 @@ class IronMAgent:
         def mark(answer: str) -> str:
             return annotate(answer, t.ctx)
 
+        asked = (asyncio.create_task(ask_options(llm, c.opinion.answer))  # 选项没交也补问，和下面的判断一起问（§516）
+                 if c.opinion.options is None and c.opinion.answer and not c.trace.get("record_only") else None)
         lack = [k for k in ("urgent_kind", "health") if getattr(c.opinion, k) is None]
         if lack and not c.trace.get("record_only"):
             v = await judge(llm, t.text, t.history)  # 没交判断的补问一次（§515）
@@ -1162,14 +1171,33 @@ class IronMAgent:
         composed = await add_help(self, t.user_id, t.text, t.run, c, composed, t.snapshot.today)
         composed = drop_doses(t.run, composed, t.kinds)
         prefix = opening(t.run, composed, t.kinds, t.files, None if t.alarm_said else t.alarm)
-        cards = desk.cards  # 动作工具出的预览（§120）：计划在前，训练记录在后
-        composed, prefix = closing(t.run, composed, prefix, desk, t.files, t.case.readiness.facts)
+        danger = c.opinion.urgent_kind in ("身体", "轻生")
+        cards = [] if danger else desk.cards  # 动作工具出的预览（§120）：计划在前，训练记录在后；急症时一张也不给（§516）
+        if danger and desk.cards:
+            t.run["cards_held"] = len(desk.kinds)
+        composed, prefix = closing(t.run, composed, prefix, desk, t.files, t.case.readiness.facts, show=not danger)
         blocks = self._answer(composed, prefix, t.run, t.said)
+        calm, card = not danger and not t.must_block, {"plan", "temp"} & set(desk.kinds)
+        raw, follow = t.run.get("_offered") or ((), ())
+        if asked is not None:
+            raw = await asked
+            t.run["options_asked"] = len(raw)
+        named = composed.text + "".join(str(x.get("exercise") or "") for x in raw)  # 今天的动作有时只写进了 options
+        planned = {x.exercise for s in t.plan.sessions for x in s.items} if t.plan is not None else set()
+        # 急症不给；已经出了预览的在预览里改；计划里本来就有、又不是换掉别的，不是推荐（§516）
+        raw = tuple(x for x in raw if calm and not (x.get("exercise") and (card or (x["exercise"] in planned and not x.get("instead_of"))))
+                    and not (x.get("foods") and "diet" in desk.kinds))
+        t.run["_offered"] = (raw, follow)
         offered = await _offer(self, t.user_id, t.session_id, t.run, t.text, composed.text)
-        if offered:  # 推荐下面的"记这顿""换这个"（§261）：存成编号后跟在回答后面发给页面
-            blocks.insert(1, {"type": "tool_call", "id": "options", "name": "", "args": {"options": offered}})
+        said, here = choices(raw), says_today(named, t.run.get("_today") or {}) if calm else []
+        here = [k for k in here if not (card if k == "train" else "diet" in desk.kinds)]
+        if calm and t.run.get("today_edits") and "train" not in here:  # 这一轮改了今天的训练：列出改完的今天
+            here = ["train", *here]
+        t.run.update({k: len(v) for k, v in (("choices", said), ("today_shown", here)) if v})
+        # 推荐下面的"记这顿""换这个"（§261）、现成答案、今天的动作和四顿（§516）：跟在回答后面发给页面
+        blocks[1:1] = [_event(k, **{k: v}) for k, v in (("options", offered), ("choices", said), ("today", here)) if v]
         tail = 2 if blocks[-1].get("tool_call_id") == SOURCES_ID else 0
-        return Reply([*blocks[: len(blocks) - tail], *cards, *blocks[len(blocks) - tail :]], cards=True, newest=True)
+        return Reply([*blocks[: len(blocks) - tail], *cards, *blocks[len(blocks) - tail :]], cards=not danger, newest=not danger)
 
     async def _drop_older(self, user_id: str, desk: Desk) -> None:
         """同一类只留最新一张待确认（§333 需求 5）：这一轮出了计划、改目标、换饮食、调热量的卡片，

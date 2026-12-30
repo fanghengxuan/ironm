@@ -239,6 +239,7 @@ class FitnessToolsService:
         exercise: str,
         direction: str | None = "any",
         avoid_parts: list[str] | None = None,
+        sore_parts: list[str] | None = None,
     ) -> dict[str, Any]:
         """找替代动作：按同一动作模式、本人有的器械和伤病，找更容易、相近或更难的动作，并写明为什么。
 
@@ -247,9 +248,11 @@ class FitnessToolsService:
             direction: easier（更容易）、similar（相近）、harder（更难）或 any。
             avoid_parts: 要避开的关节编码：joint.knee（膝盖）、joint.lumbar（腰椎）、joint.shoulder（肩关节）、
                 joint.wrist（手腕）、joint.ankle（脚踝）、joint.cervical（颈椎）、joint.elbow（手肘）、joint.hip（髋关节）。
+            sore_parts: 正疼的部位（编码同上）：这个部位先停，会压到它的那几类动作整类不给。
         """
         return await _run("find_substitutes", user_info,
-                          {"exercise": exercise, "direction": direction, "avoid_parts": avoid_parts})  # fmt: skip
+                          {"exercise": exercise, "direction": direction, "avoid_parts": avoid_parts,
+                           "sore_parts": sore_parts})  # fmt: skip
 
     async def nutrition_calc(
         self,
@@ -291,7 +294,8 @@ class FitnessToolsService:
         Args:
             score: 疼痛分数 0–10。
             signs: 就医信号：snap 断裂声、deformity 变形、cannot_bear 不能承重、numbness 麻木刺痛、
-                swelling_worse 肿胀加重、worsening 越来越疼、morning_worse 晨起加重。
+                swelling_worse 肿胀加重、worsening 越来越疼、morning_worse 晨起加重；腰背疼：both_legs 双腿疼麻或无力、
+                saddle_numb 会阴或肛门周围发麻、bladder_bowel 大小便异常、after_trauma 严重摔伤后开始疼。
             part: 哪里疼。
         """
         return await _run("pain_check", user_info, {"score": score, "signs": signs, "part": part})
@@ -326,17 +330,19 @@ class MyFitnessService:
         Args:
             days: 读最近多少天的训练记录（1–120）。
         """
+        from ironm_agent.comeback import back_of
+        from ironm_agent.plan_layers import load as load_temps
         from ironm_agent.progression import targets
+        from ironm_agent.start_weight import LOOKBACK_DAYS
 
         uid = _uid(user_info)
         if not uid:
             return NEED_LOGIN
-        src = sources()
+        src, today = sources(), date.today()
         days = max(1, min(120, days or 30))  # mirobody 没传的参数给 None
         stored = await src.training.plan(uid)
-        logs = [
-            x.log for x in await src.training.workouts(uid, date.today() - timedelta(days=days))
-        ]
+        older = [x.log for x in await src.training.workouts(uid, today - timedelta(days=LOOKBACK_DAYS))]
+        logs = [x for x in older if (today - x.day).days <= days]
         lines = ["当前计划：" + ("；".join(stored.plan.lines()) if stored else "还没有")]
         lines.append(f"最近 {days} 天的训练记录（{len(logs)} 次）：")
         lines += [f"- {x.line()}" for x in sorted(logs, key=lambda x: x.day, reverse=True)]
@@ -344,7 +350,8 @@ class MyFitnessService:
             state = await src.coach.get(uid)
         except Exception:
             state = None
-        found = targets(stored.plan if stored else None, logs, state.decided() if state else None)
+        back = back_of(today, older, stored.plan, await load_temps(src.training, uid)) if stored else None  # §525
+        found = targets(stored.plan if stored else None, logs, state.decided() if state else None, back=back)
         if found:
             lines.append("每个动作的下次目标：")
             lines += [f"- {t.line()}" for t in found.values()]

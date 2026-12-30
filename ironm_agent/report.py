@@ -67,6 +67,7 @@ def streak(
 ) -> int:
     """连续达标几周：从 last 所在的那周往前数；本周还没达标就从上周数起；整周生病的跳过，没计划的停下。"""
     monday = week_start(min(last, today))
+    logs = [x for x in logs if not x.source]  # 导入的旧记录不算连续（§518）
     n = 0
     for k in range(STREAK_WEEKS):
         wk = monday - timedelta(weeks=k)

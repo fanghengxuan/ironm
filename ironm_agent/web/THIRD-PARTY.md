@@ -35,7 +35,7 @@ Feather 部分（MIT License）：Copyright (c) 2013-2022 Cole Bemis
 
 ## 训练和饮食照片（Unsplash、Pexels）
 
-训练（按部位）、推荐食谱、减脂餐、常见食物的照片来自 Unsplash（Unsplash License，https://unsplash.com/license）和 Pexels（Pexels License，https://www.pexels.com/license/），都是免费许可，不收 Unsplash+ 付费图。每张照片的作者、来源页写在 `ironm_agent/food_images.yaml`，页面上署名。照片文件由 `scripts/fetch_stock_images.py` 下载到本机数据目录，不随仓库分发。
+训练（按部位）、推荐食谱、减脂餐、常见食物的照片来自 Unsplash（Unsplash License，https://unsplash.com/license）和 Pexels（Pexels License，https://www.pexels.com/license/），都是免费许可，不收 Unsplash+ 付费图。训练封面、方案图和一部分食物图已换成 IronM 用 AI 生成的（§549），页面写明；这些图没放到服务器时才用这里的照片。每张照片的作者、来源页写在 `ironm_agent/food_images.yaml`，页面上署名。照片文件由 `scripts/fetch_stock_images.py` 下载到本机数据目录，不随仓库分发。
 
 ## 食物营养数据（USDA FoodData Central）
 

@@ -192,11 +192,16 @@ def coach_messages(history: Sequence[Any], undoable: Sequence[str] = ()) -> list
     同一天几个动作的下次目标合成一条（lines 里列每个动作）。
     每条带上 undo：现在还撤不撤得回去（§236、§240）——undoable 是后端说还能撤的编号，
     同一个编号只有最新那条、而且他还没点过的才给。"""
+    from ironm_agent.coach_state import BY_BACK, BY_LAST, NO_PLAN
+
     rows: list[dict[str, Any]] = []
     open_by_key: dict[str, dict[str, Any]] = {}  # 每个编号最近一条还没记上选择的
     targets: dict[Any, dict[str, Any]] = {}  # 哪天 → 那天的"下次目标"那一条
     target_lines: dict[Any, dict[str, str]] = {}  # 哪天 → 每个动作（编号）最新的那一行
+    has_plan = max((c.at for c in history if c.key == "today" and c.after != NO_PLAN), default=None)
     for c in sorted(history, key=lambda c: c.at):
+        if c.key == "today" and c.after == NO_PLAN and has_plan is not None and c.at < has_plan:
+            continue  # 后来有计划了：那句"还没有"不再列（§526）
         if c.change in _CHOICE:
             said = {"decision": _CHOICE[c.change], "at": c.at.isoformat()}
             row = open_by_key.pop(c.key, None)
@@ -206,6 +211,13 @@ def coach_messages(history: Sequence[Any], undoable: Sequence[str] = ()) -> list
                 row["decided"] = said
                 continue
             rows.append({**_row(c), "decided": said})
+            continue
+        if c.kind == "target" and c.basis in (BY_LAST, BY_BACK):  # 照上次的不是调整（§526）；先前定的又回到照上次，那一行也去掉
+            if c.key in target_lines.get(c.day, {}):
+                kept = targets[c.day]
+                del target_lines[c.day][c.key]
+                kept["lines"] = list(target_lines[c.day].values())
+                kept["title"] = f"定了 {len(kept['lines'])} 个动作的下次目标"
             continue
         if c.kind == "target":
             row = targets.get(c.day)
@@ -234,6 +246,7 @@ def coach_messages(history: Sequence[Any], undoable: Sequence[str] = ()) -> list
         row = _row(c)
         rows.append(row)
         open_by_key[c.key] = row
+    rows = [r for r in rows if r["kind"] != "targets" or r["lines"]]
     latest: dict[str, dict[str, Any]] = {}
     for row in rows:  # 每个编号最新的那一条
         if row["key"] and (row["key"] not in latest or row["at"] > latest[row["key"]]["at"]):

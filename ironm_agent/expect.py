@@ -97,7 +97,7 @@ def _best_e1rm(logs: Sequence[WorkoutLog], exercise: str, start: date, end: date
         for item in log.items:
             if item.exercise != exercise and not same(item.exercise, exercise):  # §328
                 continue
-            sets = [(s.weight_kg, s.reps) for s in item.done_sets if s.weight_kg and s.reps]
+            sets = [(s.weight_kg, s.reps) for s in item.performed() if s.weight_kg and s.reps]
             if not sets and item.weight_kg and re.fullmatch(r"\d+", item.reps or ""):
                 sets = [(item.weight_kg, int(item.reps))]
             for w, r in sets:

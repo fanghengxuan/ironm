@@ -73,7 +73,7 @@ class Opinion(ContractModel):
     basis: tuple[str, ...] = ()  # 意见里引用到的编号：K 开头为依据库条目，r 开头为健康数据行
     general: bool = False  # 没有资料依据，只给不带具体数字的一般建议
     # 给了几种可以挑的吃法、替换动作（§259，系统存成带编号的推荐）；答应要跟进的事（当场记成待跟进）
-    options: tuple[dict[str, Any], ...] = ()
+    options: tuple[dict[str, Any], ...] | None = None  # None：没交（§516 补问一次），空的是没有能点的
     follow_up: tuple[dict[str, Any], ...] = ()
     check: str = ""  # 健康判断作答前的逐条核对（§270）：他看不到，只进运行记录
     urgent_kind: Urgent | None = None  # 没交是 None（§515）； 作答的模型判断他本人现在要马上处理（§335 需求 1）：代码再查必须说到的几点

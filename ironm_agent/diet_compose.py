@@ -13,6 +13,7 @@ import math
 import re
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
+from functools import cache
 from itertools import product
 from typing import Any
 
@@ -135,6 +136,50 @@ def plan_avoided(p: Any, avoid: Sequence[str]) -> str:
             if d is not None and (got := avoided(d, avoid)):
                 hits.append(f"{kind}（{d.name}）有{'、'.join(got)}")
     return "；".join(dict.fromkeys(hits))
+
+
+_CANNOT = re.compile(r"过敏|不耐|不能[吃喝]|不[吃喝]|忌口|[^还]不行$|[吃喝].{0,8}(?:会|就).{0,2}(?:拉|吐|疼|痛|胀|痒|起疹|不舒服)")
+_NOT_SO = re.compile(r"没有|不再|不过敏|不会")  # "没有乳糖不耐受""牛奶不过敏"
+
+
+@cache
+def _food_words() -> re.Pattern[str]:
+    """食物的说法：上面的分类、别名和食物库里的名字，长的先认；一个字的要单独站着（"不吃肥肉"不是不吃肉）。"""
+    words = {*GROUPS, *_ALIASES, *(f.name.split("（")[0] for f in by_id().values())}
+    long = "|".join(re.escape(w) for w in sorted((w for w in words if len(w) > 1), key=len, reverse=True))
+    one = "".join(w for w in words if len(w) == 1)
+    return re.compile(rf"{long}|(?:(?<=[吃喝了对忌和、或跟与牛羊鱼])|^)[{one}](?=$|[、和或跟与会就过牛羊鱼虾])")
+
+
+def cannot_eat(items: Iterable[Any]) -> list[str]:
+    """他说过、现在还算数的不能吃的（§526）：只看饮食和喜好类记忆里写明过敏、不耐受、不吃的那半句。"""
+    out: list[str] = []
+    for x in items:
+        if x.status != "active" or x.category not in ("diet", "preference"):
+            continue
+        for part in re.split(r"[，,；;。]", x.content):
+            if _NOT_SO.search(part):
+                continue
+            if re.search(r"素食|吃素|[全纯]素|蛋奶素", part):
+                out += ["肉", "海鲜", *(("蛋", "奶") if re.search(r"[全纯]素", part) else ())]
+            elif _CANNOT.search(part):
+                out += ["乳糖" if w.startswith("乳糖") else w for w in _food_words().findall(part)]
+    if "乳糖" in out:  # "乳糖不耐受，喝牛奶会拉肚子"是一件事
+        out = [w for w in out if w not in ("奶", "牛奶")]
+    return list(dict.fromkeys(out))
+
+
+def plan_clash(p: Any, words: Sequence[str]) -> dict[str, Any]:
+    """这份方案哪几顿有他不能吃的（§526）：meals 是餐次，text 是给他看的半句。"""
+    got: dict[str, list[str]] = {}
+    for meals in p.days.values() if words else ():
+        for kind, slot in meals.items():
+            d = resolve(f"{slot.type}:{slot.id}")
+            if d is not None and (hits := avoided(d, words)):
+                got.setdefault(kind, []).extend(hits)
+    kinds = [k for k in SLOTS if k in got]
+    what = "、".join(dict.fromkeys(w for k in kinds for w in got[k]))
+    return {"meals": kinds, "text": f"{'、'.join(kinds)}有{what}，要换掉" if kinds else ""}
 
 
 def off_card(answer: str, card: str) -> list[str]:

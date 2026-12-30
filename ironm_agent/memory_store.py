@@ -313,7 +313,7 @@ CREATE TABLE IF NOT EXISTS ironm_memory_held (
 
 # content、evidence 是加密后的文字；加密失败时 encrypt_content 返回 NULL，NOT NULL 约束让这一条写不进去
 ARCHIVED = (
-    " AND NOT ((status = 'superseded' AND updated_at < :cut)"
+    " AND NOT ((status = 'superseded' AND category <> 'injury' AND updated_at < :cut)"  # 伤病的旧说法留着：好了以后还要说得出怎么伤的（§540）
     " OR (status = 'resolved' AND category NOT IN ('injury', 'special') AND updated_at < :cut)"
     " OR (category IN ('event', 'followup') AND ((until IS NOT NULL AND until < :cut_day)"
     " OR (until IS NULL AND created_at < :cut_events)))"

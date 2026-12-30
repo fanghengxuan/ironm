@@ -105,7 +105,7 @@ def archived(item: Item, today: date, days: int = ARCHIVE_DAYS) -> bool:
     cut = _midnight(today - timedelta(days=days))
     old_events = _midnight(today - timedelta(days=days + 7))  # 没写结束日的近况、跟进按 7 天算
     return bool(
-        (item.status == "superseded" and item.updated < cut)
+        (item.status == "superseded" and item.category != "injury" and item.updated < cut)
         or (item.status == "resolved" and item.category not in ("injury", "special") and item.updated < cut)
         or (item.category in ("event", "followup")
             and (item.until < today - timedelta(days=days) if item.until is not None else item.created < old_events))

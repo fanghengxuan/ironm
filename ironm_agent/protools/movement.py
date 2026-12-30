@@ -231,6 +231,15 @@ def equipment_of(texts: Iterable[str]) -> frozenset[Equipment] | None:
     return frozenset({"自重", *kinds_in(joined)})
 
 
+@cache
+def _loading(joint: str) -> frozenset[str]:
+    """哪几类动作算压这个部位：这类里过半的动作标了压它（§544）。"""
+    seen: dict[str, list[bool]] = {}
+    for m in moves():
+        seen.setdefault(m.tag.pattern, []).append(joint in m.tag.stress)
+    return frozenset(p for p, hits in seen.items() if sum(hits) * 2 > len(hits))
+
+
 def _reasons(target: Move, m: Move, injured: Collection[str]) -> str:
     out = []
     if m.tag.pattern == target.tag.pattern:
@@ -253,14 +262,18 @@ def ranked(
     *,
     equipment: frozenset[Equipment] | None,
     injured: Collection[str] = (),
+    sore: Collection[str] = (),
     direction: Direction = "any",
     k: int = 4,
 ) -> list[Move]:
-    """按器械、伤处和难度方向给一个动作排出替代动作（第一个最合适）。"""
+    """按器械、伤处和难度方向给一个动作排出替代动作（第一个最合适）。
+    sore 是这几天正疼的部位：先停负重，压它的那几类整类不给，轻一点的同类也不给（§544）。"""
     level = LEVELS[target.exercise.level]
     scored: list[tuple[int, int, Move]] = []
     for i, m in enumerate(moves()):
-        if m is target or not equipment_ok(m, equipment) or stressed(m, injured):
+        if m is target or not equipment_ok(m, equipment) or stressed(m, [*injured, *sore]):
+            continue
+        if any(m.tag.pattern in _loading(j) for j in sore):
             continue
         same = m.tag.pattern == target.tag.pattern
         if not same and (
@@ -284,6 +297,7 @@ def substitutes(
     *,
     equipment: frozenset[Equipment] | None,
     injured: Collection[str] = (),
+    sore: Collection[str] = (),
     direction: Direction = "any",
     k: int = 4,
 ) -> Result:
@@ -292,7 +306,8 @@ def substitutes(
         return Result.note(
             f"动作库里没有「{name}」，找不到它的替代；可以按动作模式凭经验给，并说明是经验。"
         )
-    picked = ranked(target, equipment=equipment, injured=injured, direction=direction, k=k)
+    picked = ranked(target, equipment=equipment, injured=injured, sore=sore, direction=direction, k=k)
+    injured = tuple(dict.fromkeys([*injured, *sore]))
     have = "、".join(sorted(equipment)) if equipment is not None else "不知道（没说过）"
     hurt = "、".join(JOINT_NAMES[j] for j in injured) or "无"
     load = (
@@ -303,11 +318,13 @@ def substitutes(
     head = (
         f"「{target.name}」〔{target.ref}〕是{PATTERN_NAMES[target.tag.pattern]}动作，{load}。"
         f"条件：器械 {have}；伤病部位 {hurt}。"
+        + (f"{'、'.join(JOINT_NAMES[j] for j in sore)}这几天正疼：这个部位先停负重，会压到它的那几类动作都没列，轻一点的同类也先不做。"
+           "只有问清是做某个动作才疼、不超过 5 分、第二天早上前消退、不一周比一周重的，才改着练（K33）。" if sore else "")
     )
-    library_says = f"动作库给它的替代〔{target.ref}〕：更容易 {target.exercise.easier}；更难 {target.exercise.harder}"
+    library_says = "" if sore else f"动作库给它的替代〔{target.ref}〕：更容易 {target.exercise.easier}；更难 {target.exercise.harder}"
     if not picked:
         return Result(
-            notes=(head, "按这些条件，动作库里没有合适的替代动作。", library_says),
+            notes=tuple(x for x in (head, "按这些条件，动作库里没有合适的替代动作" + ("，这几天先练别的部位。" if sore else "。"), library_says) if x),
             entries=(target.ref,),
         )
     lines = [
@@ -315,6 +332,6 @@ def substitutes(
         for m in picked
     ]
     return Result(
-        notes=(head, "可以换成：", *lines, library_says),
+        notes=tuple(x for x in (head, "可以换成：", *lines, library_says) if x),
         entries=(target.ref, *(m.ref for m in picked)),
     )

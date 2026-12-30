@@ -34,7 +34,7 @@ from ironm_agent.clarify import (
 from ironm_agent.constraints import Context
 from ironm_agent.day_state import DayState
 from ironm_agent.day_state import lines as day_lines
-from ironm_agent.gear import FORM, SCREENING
+from ironm_agent.gear import FORM, SCREENING, tiers_of
 from ironm_agent.goal import line as target_line
 from ironm_agent.harness import missing_readings
 from ironm_agent.healthdata import Lab, labs_line, latest_labs
@@ -188,6 +188,7 @@ def _tool_context(
         ),
         readings=snapshot.readings,
         injured=tuple(dict.fromkeys([*case.injuries, *case.sore])),  # 最近说疼的：排计划、换动作也避开（§158）
+        sore=case.sore,
         equipment_items=recall.items,  # 读字段（§150）
         plan=lambda: store.plan(user_id),
         workouts=workouts,
@@ -236,6 +237,21 @@ async def _trial_lines(
         _log.warning("start basis unavailable: error_type=%s", type(e).__name__)
         basis = None
     return trial_lines(plan, [x.log for x in older], today, basis)
+
+
+async def _back(agent: IronMAgent, user_id: str, plan: Plan | None, temps: Sequence[Any], today: date) -> Any:
+    """判断停没停练要看更久以前的记录（§525）；读不到当作没停。"""
+    from ironm_agent.comeback import back_of
+    from ironm_agent.start_weight import LOOKBACK_DAYS
+
+    if plan is None:
+        return None
+    try:
+        older = await agent._training_store().workouts(user_id, today - timedelta(days=LOOKBACK_DAYS))
+    except Exception as e:
+        _log.warning("older workouts unavailable: error_type=%s", type(e).__name__)
+        return None
+    return back_of(today, [x.log for x in older], plan, temps)
 
 
 async def _read_training(
@@ -507,7 +523,7 @@ async def _badges_line(agent: IronMAgent, user_id: str, snapshot: Snapshot) -> s
         return ""
 
 
-async def _diet_plan_line(agent: IronMAgent, user_id: str, today: date | None = None) -> str:
+async def _diet_plan_line(agent: IronMAgent, user_id: str, today: date | None = None, run: dict[str, Any] | None = None) -> str:
     """档案里饮食计划那一行（§190）：一天合计，加上今天照计划每顿吃什么、哪几顿今天已经记了（§257）；读不到时为空。"""
     from ironm_agent.diet_library import SET_NAMES
     from ironm_agent.recipes import set_of
@@ -525,6 +541,8 @@ async def _diet_plan_line(agent: IronMAgent, user_id: str, today: date | None = 
     slots = {k: v for k, v in (sets.get(set_of(today)) or {}).items() if v and not v.get("missing")}
     if not slots:
         return line
+    if run is not None:
+        run.setdefault("_today", {})["eat"] = [v["name"].split("（")[0] for v in slots.values()]
     try:
         eaten = {m.meal.kind for m in await agent._meals_store().day(user_id, today) if m.deleted is None}
     except Exception as e:
@@ -808,8 +826,12 @@ async def _prepare(
         run["_found"] = found
     coach = await _coach_state(agent, user_id)  # 管家练完后定的下次目标（§132）
     decided = coach.decided() if coach is not None else None
+    back = await _back(agent, user_id, plan, temps, snapshot.today)
     target = await _target(agent, user_id, snapshot)  # 目标体重和日期：档案里目标一行带上（§151）
     today_plan = plan_on(plan, temps, snapshot.today)
+    if run is not None:  # 今天排的动作和几顿的名字：回答说到它们时页面列出来能改（§516）
+        now = today_plan.session_on(snapshot.today) if today_plan is not None else None
+        run["_today"] = {"train": [x.exercise for x in now.items] if now is not None else []}
     weights = snapshot.readings.weight
     session = today_line(  # 今天这一次：组次、热身、消耗、减到几组由代码先算好（§362 需求 1）
         plan, today_plan.session_on(snapshot.today) if today_plan is not None else None,
@@ -820,11 +842,11 @@ async def _prepare(
     )  # fmt: skip
     case = build_case(
         snapshot, recall, text,
-        plan=lines + target_lines(plan, steady, snapshot.today, decided)
+        plan=lines + target_lines(plan, steady, snapshot.today, decided, tiers_of(body), back)
         + await _trial_lines(agent, user_id, plan, logs, snapshot, body),
         illness=state, day=today_lines,
         insights=insight_lines, target=target, sore=sore_parts,
-        meals=await _meals_line(agent, user_id, snapshot), diet_plan=await _diet_plan_line(agent, user_id, snapshot.today),
+        meals=await _meals_line(agent, user_id, snapshot), diet_plan=await _diet_plan_line(agent, user_id, snapshot.today, run),
         badges=await _badges_line(agent, user_id, snapshot),
         labs=labs_line(list(snapshot.readings.labs) or await _read_labs(agent, user_id), snapshot.today),  # 快照里读过就不再读（§265）
         city=await _read_city(agent, user_id), session=session,

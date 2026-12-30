@@ -426,6 +426,11 @@ def _per100(n: int, total: int) -> float:
     return round(100 * n / total, 1) if total else 0.0
 
 
+def _named(kind: str) -> tuple[str, str]:
+    """旧轨迹里有已经去掉的信号：不认识就显示原名，别让整页打不开（§510）。"""
+    return SIGNALS.get(kind, ("", kind))
+
+
 def _bad(t: Turn) -> list[dict[str, str]]:
     return [s for s in t.signals if s.get("kind") not in GOOD]
 
@@ -469,9 +474,9 @@ def system_summary(turns: Sequence[Turn]) -> dict[str, Any]:
         "turns": n,
         "paths": {k: _per100(v, n) for k, v in paths.most_common()},
         "ms": {"p50": _pct(ms, 50), "p90": _pct(ms, 90)},
-        "stages": [{"stage": k, "name": STAGE_NAMES[k], "count": v, "per100": _per100(v, n)}
+        "stages": [{"stage": k, "name": STAGE_NAMES.get(k, k), "count": v, "per100": _per100(v, n)}
                    for k, v in stages.most_common()],
-        "signals": [{"kind": k, "stage": SIGNALS[k][0], "name": SIGNALS[k][1], "count": v,
+        "signals": [{"kind": k, "stage": _named(k)[0], "name": _named(k)[1], "count": v,
                      "per100": _per100(v, n)} for k, v in kinds.most_common()],
         "roles": {r: {"name": ROLE_NAMES.get(r, r), "turns": c["turns"], "silent": c["silent"],
                       "failed": c["failed"], "check_fixed": c["check_fixed"],
@@ -560,7 +565,7 @@ def turn_brief(t: Turn) -> dict[str, Any]:
             for x in tr.get("experts") or []
         ],
         "signals": [
-            {"name": SIGNALS[s["kind"]][1], **s} for s in t.signals if s["kind"] not in GOOD
+            {"name": _named(s["kind"])[1], **s} for s in t.signals if s["kind"] not in GOOD
         ],
         "good": [s["kind"] for s in t.signals if s["kind"] in GOOD],
     }
@@ -577,9 +582,9 @@ def person_summary(turns: Sequence[Turn], declined: int = 0) -> dict[str, Any]:
     return {
         "turns": n,
         "stages": [
-            {"stage": k, "name": STAGE_NAMES[k], "count": v} for k, v in stages.most_common()
+            {"stage": k, "name": STAGE_NAMES.get(k, k), "count": v} for k, v in stages.most_common()
         ],
-        "signals": [{"kind": k, "name": SIGNALS[k][1], "count": v} for k, v in kinds.most_common()],
+        "signals": [{"kind": k, "name": _named(k)[1], "count": v} for k, v in kinds.most_common()],
         "rating_down": kinds["rating_down"],
         "rating_up": kinds["rating_up"],
         "rephrase": kinds["rephrase"],

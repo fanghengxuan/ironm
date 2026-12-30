@@ -431,12 +431,6 @@ def _window(text: str, at: int) -> str:
     return ("…" if start else "") + text[start : start + LINE_CHARS] + ("…" if start + LINE_CHARS < len(text) else "")
 
 
-def _words(query: str) -> list[str]:
-    from ironm_agent.memory_extract import norm
-
-    return [w for w in (norm(x) for x in re.split(r"[\s,，、；;/]+", query)) if w]
-
-
 def _said(rows: Sequence[Mapping[str, Any]]) -> list[tuple[str, str]]:
     out: list[tuple[str, str]] = []
     for r in rows:
@@ -451,11 +445,16 @@ def _hit_at(text: str, words: Sequence[str]) -> int:
     """关键词在这句话里大概的位置（取窗口用）；对不上返回 -1。"""
     from ironm_agent.memory_extract import norm
 
-    if not any(w in norm(text) for w in words):
+    whole = norm(text)
+    found = [i for w in words if (i := whole.find(w)) >= 0]
+    if not found:
         return -1
-    low = text.lower()
-    found = [i for w in words if (i := low.find(w)) >= 0]
-    return min(found) if found else 0
+    seen = 0  # 比较时去掉了标点空白，这里数回原话里的位置（§539）
+    for at, ch in enumerate(text):
+        seen += len(norm(ch))
+        if seen > min(found):
+            return at
+    return 0
 
 
 def last_chat(sessions: Sequence[tuple[date, Sequence[Mapping[str, Any]]]]) -> str:
@@ -471,7 +470,9 @@ def last_chat(sessions: Sequence[tuple[date, Sequence[Mapping[str, Any]]]]) -> s
 def earlier_search(sessions: Sequence[tuple[date, Sequence[Mapping[str, Any]]]], query: str) -> str:
     """他以前几次聊天的原文（§287）：找带关键词的话（他说的、你答的都算），连同前后各一句，标上是哪天的聊天；
     新的聊天在前，总共不超过 CHAT_CHARS 字。"""
-    words = _words(query)
+    from ironm_agent.memory_extract import query_words
+
+    words = query_words(query)
     if not words:
         return EARLIER_NEEDS_WORDS
     blocks: list[str] = []
@@ -499,22 +500,16 @@ def earlier_search(sessions: Sequence[tuple[date, Sequence[Mapping[str, Any]]]],
 
 
 def chat_search(rows: Sequence[Mapping[str, Any]], query: str, turns: int, current: str) -> str:
-    """本会话前面的原文：有关键词就找带这个词的话（他说的、你答的都算），没有就给最近几轮；按先后排，
+    """本会话前面的原文：有关键词就找带其中任何一个词的话（他说的、你答的都算），没有就给最近几轮；按先后排，
     总共不超过 CHAT_CHARS 字（超了留最近的）。这一轮的问题不算在内。"""
-    from ironm_agent.memory_extract import norm
+    from ironm_agent.memory_extract import query_words
 
-    said: list[tuple[str, str]] = []
-    for r in rows:
-        content = r.get("content")
-        who = USER if r.get("role") == "user" else "教练：" if r.get("role") == "assistant" else ""
-        if who and isinstance(content, str) and content.strip():
-            said.append((who, " ".join(content.split())))
+    said = _said(rows)
     if said and said[-1] == (USER, " ".join(current.split())):
         said.pop()  # 本轮的问题已经先存进去了
-    q = norm(query)
-    if q:
-        picked = [(who, _window(text, max(0, text.lower().find(query.strip().lower()))))
-                  for who, text in said if q in norm(text)]  # fmt: skip
+    words = query_words(query)
+    if words:
+        picked = [(who, _window(text, at)) for who, text in said if (at := _hit_at(text, words)) >= 0]
     else:
         users = [i for i, (who, _) in enumerate(said) if who == USER]
         n = max(1, min(turns, 10))
@@ -597,6 +592,8 @@ def chat_tool(
     默认查这一次聊天；scope=earlier 查他以前几次聊天（§287），不含替别人问的那些。"""
 
     async def earlier(owner: str, session: str, args: Mapping[str, Any]) -> str:
+        from ironm_agent.memory_extract import query_words
+
         query = str(args.get("query") or "")
         try:
             days = max(1, min(int(args.get("days") or EARLIER_DAYS), EARLIER_MAX_DAYS))
@@ -622,7 +619,7 @@ def chat_tool(
         got = await asyncio.gather(*(reader(owner, sid) for _, _, sid in picked), return_exceptions=True)
         loaded = [(day, rows) for (_, day, _), rows in zip(picked, got, strict=True) if not isinstance(rows, BaseException)]
         last = last_chat(loaded)
-        if not _words(query):  # 没写关键词：看上一次聊天（§299）
+        if not query_words(query):  # 没写关键词：看上一次聊天（§299）
             return last or EARLIER_NOT_FOUND.format(n=len(loaded))
         found = earlier_search(loaded, query)
         if found:

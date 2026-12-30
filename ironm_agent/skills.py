@@ -65,7 +65,7 @@ class Skill(ContractModel):
     # 文件夹规程（§76）：SKILL.md 的正文（完整流程）和它用到的工具、MCP
     body: str = ""
     toolset: tuple[str, ...] = ()
-    # 决策卡（§99）或步骤卡（§110）：正文最前面那一段；装载时只放它和分节目录，细节按节取
+    # 决策卡（§99）或步骤卡（§110）：正文最前面那一段；装载时和正文一起给（§541），页面功能单独读它
     card: str = Field(default="", max_length=CARD_MAX)
     card_kind: str = "决策卡"
     # 第 2 层的参考段（§110）：基础规程写在 YAML 里；文件夹规程是正文里"## 参考：…"那几节
@@ -127,13 +127,9 @@ class Skill(ContractModel):
             # 步骤卡每一步写明了调哪个工具（§111），不再另列一行
             uses = (f"\n（这份规程用到的工具：{'、'.join(self.toolset)}）"
                     if self.toolset and self.card_kind != "步骤卡" else "")  # fmt: skip
-            if self.card and not full:
-                return (
-                    f"【{self.name}】（{self.card_kind}）\n{self.card.strip()}\n"
-                    f"（细节分节：{self.index()}。要用时 load_skill 带 id={self.id} 和 section 取那一节，"
-                    f"section 写「{ALL}」取整份）{uses}"
-                )
-            return f"【{self.name}】\n{self.body.strip()}{uses}"
+            # 步骤卡和正文一次给全（§541）：有的规则只写在卡上，有的只写在正文里
+            card = f"## {self.card_kind}\n{self.card.strip()}\n\n" if self.card else ""
+            return f"【{self.name}】\n{card}{self.body.strip()}{uses}"
         parts = [f"【{self.name}】"]
         if self.core:  # 每轮只带思考顺序、原则、工具（§110）；参考段和示例按需取，取整份时都带
             parts.append(f"- 思考顺序：{self.order}")

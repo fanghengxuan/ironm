@@ -11,7 +11,16 @@ from fastapi import APIRouter, Depends, HTTPException
 from ironm_agent import web_more
 from ironm_agent.share import week_report, workout_card
 from ironm_agent.training import TrainingStore, week_start
-from ironm_agent.web_more import ILLNESS, MEALS, PHOTOS, TRAINING, _verify, _web, checkin_streak
+from ironm_agent.web_more import (
+    ILLNESS,
+    MEALS,
+    PHOTOS,
+    TRAINING,
+    _verify,
+    _web,
+    checkin_days,
+    checkin_streak,
+)
 
 _log = logging.getLogger(__name__)
 HISTORY_DAYS = 365  # 算破纪录往前看多久
@@ -32,7 +41,7 @@ async def share_workout(
     hit = next((x for x in rows if x.id == log_id), None)
     if hit is None or not hit.log.done:
         raise HTTPException(404, "没有这次训练")
-    days = {x.log.day for x in rows if x.log.done or x.log.rest}  # 同战绩页：练了或记了没练都算
+    days = checkin_days(x.log for x in rows)
     has_photo = False
     try:
         has_photo = log_id in await photos.having(user_id, [log_id])
